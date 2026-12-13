@@ -5,7 +5,37 @@ import ImageIO
 
 @main
 enum OfflineChecks {
+    static func checkBallSkills() {
+        // Midpoint sampling covers the shipped tables without random failures.
+        let expected = [
+            [(2000,3600),(3500,2925),(6000,4000)],
+            [(1500,3570),(3000,2940),(5400,4370)],
+            [(1200,3520),(2500,3000),(4500,4675)],
+            [(1000,3420),(2000,3040),(3600,4480)]
+        ]
+        for level in 0..<4 {
+            let rules = BallSkills(level)
+            let slack = [10.0,8,7,6][level]
+            let extra = [6.0,6,5,5][level]
+            for jump in [false,true] {
+                let edge = 12 + slack + (jump ? extra:0)
+                precondition(rules.closeEnough(mine:edge,theirs:12,jumping:jump))
+                precondition(!rules.closeEnough(mine:edge+0.001,theirs:12,jumping:jump))
+            }
+            for kind in 0..<3 {
+                var picks = 0, breakups = 0
+                for i in 0..<10000 {
+                    let result = rules.result(contested:kind != 2,jumping:kind == 1,roll:(Double(i)+0.5)/10000)
+                    if result == .pick { picks += 1 }
+                    if result == .breakup { breakups += 1 }
+                }
+                precondition(picks == expected[level][kind].0 && breakups == expected[level][kind].1)
+            }
+        }
+        print("Checked 120000 defender outcomes and 16 contest boundaries")
+    }
     static func main() throws {
+        checkBallSkills()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {
             let source = CGImageSourceCreateWithData(data as CFData,nil)!
