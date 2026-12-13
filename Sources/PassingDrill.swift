@@ -435,10 +435,36 @@ enum Playbook {
     }
 }
 
+// catching.js uses one roll per pass. Breakup odds apply only after a
+// missed interception. The selected defender has a separate jump window.
+struct BallSkills {
+    let level: Int
+    init(_ level: Int) { self.level = max(0,min(3,level)) }
+    func closeEnough(mine: Double, theirs: Double, jumping: Bool) -> Bool {
+        let slack = [10.0,8,7,6][level]
+        let extra = jumping ? [6.0,6,5,5][level] : 0
+        return mine <= theirs + slack + extra
+    }
+    func result(contested: Bool, jumping: Bool, roll: Double) -> PassingDrill.Outcome? {
+        let pick: Double
+        let breakup: Double
+        if contested {
+            pick = jumping ? [0.35,0.30,0.25,0.20][level] : [0.20,0.15,0.12,0.10][level]
+            breakup = [0.45,0.42,0.40,0.38][level]
+        } else {
+            pick = 0.60 * [1.0,0.9,0.75,0.6][level]
+            breakup = [1.0,0.95,0.85,0.70][level]
+        }
+        if roll < pick { return .pick }
+        if roll < pick + (1-pick)*breakup { return .breakup }
+        return nil
+    }
+}
+
 struct PassingDrill {
     enum Phase { case ready, aiming, inFlight, running, dead }
     enum Outcome: String {
-        case complete = "COMPLETE", touchdown = "TOUCHDOWN", pick = "INTERCEPTED"
+        case complete = "COMPLETE", touchdown = "TOUCHDOWN", pick = "INTERCEPTED", breakup = "BROKEN UP"
         case miss = "INCOMPLETE", sack = "SACK", keeper = "QB RUN", out = "OUT OF BOUNDS"
     }
     static let playNames = Playbook.templates.map { $0.name }
@@ -452,6 +478,8 @@ struct PassingDrill {
     let pace: Double
     let contested: Bool
     let scheme: Int
+    private let ballSkills: BallSkills
+    private var challenged = false
     var defender: Int?
     private var manual = Point.zero
     private var dive = 0, evade = 0, freeze = 0, leap = 0
@@ -501,6 +529,9 @@ struct PassingDrill {
         self.extended = extended
         self.contested = contest
         self.scheme = scheme
+        // The model receives the offensive difficulty. When the player is
+        // defending, Desk.snap has already inverted the user's setting.
+        ballSkills = BallSkills(3-difficulty)
         let line = 300 + 20 * Double(yard)
         scrimmage = line
         self.formation = formation
@@ -773,24 +804,48 @@ struct PassingDrill {
         flight = f
         let ball = f.ground
         if ball.y < 72 || ball.y > 408 || ball.x > 2500 { end(.out); return }
-        if coverage.indices.contains(where: {
-            let jumping = defender == $0 && leap > 0
-            return f.height <= (jumping ? 47 : 30) && (coverage[$0].pos - ball).length < (jumping ? 26 : 14.5)
-        }) {
-            end(.pick, at:ball); return
-        }
-        // Detect a catch during flight, including a low bullet on the way past.
-        // The landing window rejects a receiver far in front of a deep pass.
+        // Resolve the nearest playable receiver and defender in the same tick.
+        // The previous first-contact rule always gave a tie to the defense.
+        var target: Int?
+        var separation = Double.infinity
         if f.vertical < 0 && f.height <= 30 {
+            let reach = defender == nil ? (contested ? 20.0:19.0) : 25.0
             for i in receivers.indices {
                 let pos = receivers[i].pos
-                if (pos - ball).length <= 19 && (pos - landing).length <= 100 {
-                    carrier = i
-                    if pos.x >= Self.goal { end(.touchdown, at: pos) }
-                    else { phase = .running }
-                    return
+                let distance = (pos - ball).length
+                if distance <= reach && distance < separation && (pos - landing).length <= 100 {
+                    target = i; separation = distance
                 }
             }
+        }
+        if !challenged && (ball-qb.pos).length >= 100 {
+            if let i = defender, freeze == 0 {
+                let mine = (coverage[i].pos-ball).length
+                let jumping = leap > 0
+                let contest = target != nil && ballSkills.closeEnough(mine:mine,theirs:separation,jumping:jumping)
+                let contact = mine <= (jumping ? 20.0:17.0) && f.height <= (jumping ? 60.0:30.0)
+                if contest || (target == nil && contact) {
+                    challenged = true
+                    if let outcome = ballSkills.result(contested:contest,jumping:jumping,roll:Double.random(in:0..<1)) {
+                        if outcome == .pick { end(.pick,at:ball) } else { end(.breakup) }
+                        return
+                    }
+                }
+            }
+            if !challenged && f.height <= 30 && coverage.indices.contains(where: {
+                $0 != defender && (coverage[$0].pos-ball).length <= 17
+            }) {
+                // The remaining CPU defenders use a simplified collision.
+                if Double.random(in:0..<1) < 0.6 { end(.pick,at:ball) } else { end(.breakup) }
+                return
+            }
+        }
+        if let i = target {
+            carrier = i
+            let pos = receivers[i].pos
+            if pos.x >= Self.goal { end(.touchdown, at: pos) }
+            else { phase = .running }
+            return
         }
         if f.height <= 1 || f.tick >= 300 { end(.miss) }
     }
