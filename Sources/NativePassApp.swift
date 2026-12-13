@@ -1,182 +1,305 @@
 import SwiftUI
+import UIKit
 import SpriteKit
+import CoreText
+import UniformTypeIdentifiers
+import AVFoundation
 
 @main
 struct NativePassApp: App {
+    init() {
+        if let provider = CGDataProvider(data:Pack.operatorFont as CFData), let font = CGFont(provider) {
+            CTFontManagerRegisterGraphicsFont(font,nil)
+        }
+    }
     var body: some Scene {
-        WindowGroup {
-            PlayView()
-                .statusBarHidden(true)
-        }
+        WindowGroup { NativeRoot().ignoresSafeArea().statusBarHidden(true).persistentSystemOverlays(.hidden) }
     }
 }
 
-// Native adaptation of the uploaded launcher's 480 × 270 canvas, stepped
-// white outline, navy fill, gold accent and down-left press effect.
-private let navy = Color(red: 5.0/255, green: 50.0/255, blue: 110.0/255)
-private let gold = Color(red: 1.0, green: 0.81, blue: 0.33)
+struct NativeRoot: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Desk { Desk() }
+    func updateUIViewController(_ controller: Desk, context: Context) {}
+}
 
-private struct StepFrame: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        var p = Path()
-        p.addLines([CGPoint(x:4,y:0), CGPoint(x:w-4,y:0), CGPoint(x:w-4,y:2),
-                    CGPoint(x:w-2,y:2), CGPoint(x:w-2,y:4), CGPoint(x:w,y:4),
-                    CGPoint(x:w,y:h-4), CGPoint(x:w-2,y:h-4), CGPoint(x:w-2,y:h-2),
-                    CGPoint(x:w-4,y:h-2), CGPoint(x:w-4,y:h), CGPoint(x:4,y:h),
-                    CGPoint(x:4,y:h-2), CGPoint(x:2,y:h-2), CGPoint(x:2,y:h-4),
-                    CGPoint(x:0,y:h-4), CGPoint(x:0,y:4), CGPoint(x:2,y:4),
-                    CGPoint(x:2,y:2), CGPoint(x:4,y:2)])
-        p.closeSubpath()
-        return p
+struct Preferences: Codable {
+    var minutes = 2, difficulty = 1, weather = 0, slot = 0, scheme = 0
+    var defense = true, extended = true, steer = true, returns = true, vibration = true
+    var labels = true, replay = true, slow = false
+}
+
+struct Slot: Codable {
+    var program: Program
+    var match: Match?
+}
+
+struct Storage {
+    static let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+    static func url(_ id: Int) -> URL { root.appendingPathComponent("NativePass-\(id+1).json") }
+    static func read(_ id: Int) -> Slot? {
+        guard let bytes = try? Data(contentsOf:url(id)) else { return nil }
+        return try? decode(bytes,career:id>=5)
+    }
+    static func decode(_ data: Data, career: Bool) throws -> Slot {
+        guard data.count < 8_000_000 else { throw CocoaError(.fileReadCorruptFile) }
+        let file = try JSONDecoder().decode(Slot.self,from:data)
+        let p = file.program
+        func legal(_ player: Athlete) -> Bool {
+            player.traits.count==4 && player.ceiling.count==4 && (1...5).contains(player.year)
+                && player.traits.allSatisfy { (1...10).contains($0) }
+        }
+        guard p.career == career, p.team.id == p.school, (24...30).contains(p.roster.count),
+              p.roster.allSatisfy(legal), p.prospects.allSatisfy({ legal($0.player) }),
+              (0...5).contains(p.phase), p.staff.count==2, (1...9999).contains(p.year),
+              (1...40).contains(p.week), p.totals.receiving.count==5, p.totals.catches.count==5,
+              p.totals.scores.count==5, (!p.career || p.phase==0 || p.phase==5)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        if let game = file.match {
+            guard (0...1).contains(game.side), game.score.count==2, game.stats.count==2, game.timeouts.count==2,
+                  (1...4).contains(game.downs), (1...100).contains(game.quarter), (1...99).contains(game.ball),
+                  game.stats.allSatisfy({$0.receiving.count==5 && $0.catches.count==5 && $0.scores.count==5})
+            else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return file
+    }
+    static func write(_ slot: Slot,_ id: Int) throws {
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        try JSONEncoder().encode(slot).write(to:url(id),options:.atomic)
     }
 }
 
-private struct ArcadeButton: ButtonStyle {
-    var primary: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        let down = configuration.isPressed
-        return ZStack {
-            StepFrame().fill(Color.black.opacity(0.48)).offset(x: -2, y: 3)
-            StepFrame().fill(primary ? gold : navy)
-                .overlay(StepFrame().stroke(.white, lineWidth: 2))
-                .overlay(configuration.label.font(.system(size: 12, weight: .black, design: .monospaced))
-                            .foregroundColor(primary ? navy : .white))
-                .offset(x: down ? -2 : 0, y: down ? 3 : 0)
+let navy = 0x0b3069, gold = 0xffd23f, sand = 0xb59f65, dim = 0xa8bac2, white = 0xffffff
+let ink = 0x111721, muted = 0x383a40, blue = 0x2475cd
+func rgba(_ c: Int) -> UIColor { FieldArt.color(c) }
+func pixel(_ size: CGFloat) -> UIFont {
+    UIFont(name:"PixelOperator8-Bold",size:size) ?? UIFont.monospacedSystemFont(ofSize:size,weight:.bold)
+}
+func box(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat) -> CGRect { CGRect(x:x,y:y,width:w,height:h) }
+
+final class Tile: UIButton {
+    var fill = navy, rim = white
+    override var isHighlighted: Bool { didSet { setNeedsDisplay(); transform = isHighlighted ? CGAffineTransform(translationX:-1,y:1):.identity } }
+    override func draw(_ rect: CGRect) {
+        func layer(_ bounds: CGRect,_ color: UIColor) {
+            let p = UIBezierPath()
+            let x = bounds.minX, y = bounds.minY, a = bounds.maxX, b = bounds.maxY
+            p.move(to:CGPoint(x:x+3,y:y))
+            let corners: [(CGFloat,CGFloat)] = [(a-3,y),(a-3,y+1),(a-1,y+1),(a-1,y+3),(a,y+3),(a,b-3),(a-1,b-3),(a-1,b-1),(a-3,b-1),(a-3,b),(x+3,b),(x+3,b-1),(x+1,b-1),(x+1,b-3),(x,b-3),(x,y+3),(x+1,y+3),(x+1,y+1),(x+3,y+1)]
+            for c in corners { p.addLine(to:CGPoint(x:c.0,y:c.1)) }
+            p.close(); color.setFill(); p.fill()
         }
-        .frame(width: 132, height: 34)
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
+        layer(rect,rgba(rim)); layer(rect.insetBy(dx:2,dy:2),rgba(isHighlighted ? 0x767f90:fill))
     }
 }
 
-private struct PlayView: View {
-    @StateObject private var scene = FieldScene(size: CGSize(width: 480, height: 270))
-    @Environment(\.scenePhase) private var life
-
-    var body: some View {
-        GeometryReader { geo in
-            let scale = min(geo.size.width / 480, geo.size.height / 270)
-            ZStack {
-                SpriteView(scene: scene, preferredFramesPerSecond: 60)
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .allowsHitTesting(scene.screen == .playing)
-                    .onAppear { scene.fit(geo.size) }
-                    .onChange(of: geo.size) { value in scene.fit(value) }
-                    .accessibilityLabel("Pull left on the field and lift to throw.")
-                if scene.screen == .playing {
-                    Button(action: scene.pauseGame) {
-                        Image(systemName: "pause.fill")
-                            .font(.system(size: 11 * scale, weight: .black))
-                            .foregroundColor(.white)
-                            .frame(width: 31 * scale, height: 20 * scale)
-                            .background(navy)
-                            .frame(width: max(44, 42 * scale), height: max(44, 28 * scale))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Pause")
-                    .position(x: geo.size.width/2 + 192*scale, y: geo.size.height/2 - 122*scale)
-                } else {
-                    Color.black.opacity(0.52)
-                    if scene.screen == .menu {
-                        menu.frame(width: 480, height: 270).scaleEffect(scale)
-                    } else {
-                        timeout.frame(width: 480, height: 270).scaleEffect(scale)
-                    }
-                }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .ignoresSafeArea()
-        .onChange(of: life) { phase in
-            if phase != .active { scene.pauseGame() }
+final class Desk: UIViewController, UIDocumentPickerDelegate {
+    let board = UIView(frame:box(0,0,480,270))
+    let pitch = SKView(frame:box(0,0,480,270))
+    let scene = FieldScene(size:CGSize(width:480,height:270))
+    let cover = UIImage(data:Pack.cover)!
+    let atlas = UIImage(data:Pack.marks)!.cgImage!
+    var prefs = (UserDefaults.standard.data(forKey:"options").flatMap { try? JSONDecoder().decode(Preferences.self,from:$0) }) ?? Preferences()
+    var slots = (0..<10).map(Storage.read)
+    var current = 0, importIndex = 0
+    var program: Program!
+    var linked = false, drill = false, againstCPU = false, defensive = false
+    var match = Match(), teams = [141,35], kits = [1,0], humans = [true,false]
+    var rosters = [[Athlete]](), stadiumID = 1, ballKind = 0
+    var concept = 0, arm = 8, calls = 3, coverage = 0, highMode = false
+    var activeTab = 0, playing = false, runningReturn = false
+    var phaseButton: UIView?, scoreLabel: UILabel?, snapBar: UIView?
+    var lastReplay = false, timer: Timer?, meterStart = 0.0, power: Double?
+    var setupName = "", starCount = 3, favorite = 64
+    var newSchool = 141, isSenior = false
+    var backdrop = navy, filter = "", selectedGroup = "", searchField: UITextField?
+    var importCareer = false
+    var inGame: Bool { pitch.superview != nil && !pitch.isHidden }
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.addSubview(board); board.clipsToBounds = true
+        pitch.preferredFramesPerSecond = 60; pitch.isMultipleTouchEnabled = true
+        board.addSubview(pitch); pitch.presentScene(scene)
+        NotificationCenter.default.addObserver(self,selector:#selector(resign),name:UIApplication.willResignActiveNotification,object:nil)
+        current = bound(prefs.slot,0,9)
+        titlePage()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-OfflineSmoke") { smoke() }
+        #endif
+    }
+    @objc func resign() { if playing && !scene.endPlay { pausePage() } }
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let s = min(view.bounds.width/480,view.bounds.height/270)
+        board.transform = CGAffineTransform(scaleX:s,y:s)
+        board.center = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
+    }
+    func savePrefs() { UserDefaults.standard.set(try? JSONEncoder().encode(prefs),forKey:"options") }
+    func save(_ match: Match? = nil) {
+        guard let p = program else { return }
+        let file = Slot(program:p,match:match)
+        do { try Storage.write(file,current); slots[current] = file }
+        catch { notify("SAVE FAILED","Your changes are still in memory. Check available device storage.") }
+    }
+    func notify(_ title: String,_ body: String,_ ok: String = "OK", _ done: (() -> Void)? = nil) {
+        let a = UIAlertController(title:title,message:body,preferredStyle:.alert)
+        if done != nil { a.addAction(UIAlertAction(title:"Cancel",style:.cancel)) }
+        a.addAction(UIAlertAction(title:ok,style:.default) { _ in done?() })
+        present(a,animated:true)
+    }
+    func screen(_ color: Int = navy,field: Bool = false) {
+        timer?.invalidate(); timer = nil; playing = false
+        board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
+        phaseButton = nil; scoreLabel = nil; snapBar = nil; searchField = nil
+        pitch.isHidden = !field
+        pitch.isPaused = !field
+        backdrop = color; view.backgroundColor = rgba(color); board.backgroundColor = rgba(color)
+    }
+    @discardableResult func panel(_ r: CGRect,_ c: Int,_ a: CGFloat = 1,_ parent: UIView? = nil) -> UIView {
+        let v = UIView(frame:r); v.backgroundColor = rgba(c).withAlphaComponent(a)
+        (parent ?? board).addSubview(v); return v
+    }
+    @discardableResult func text(_ str: String,_ r: CGRect,_ size: CGFloat = 8,_ color: Int = white,_ parent: UIView? = nil,_ align: NSTextAlignment = .center) -> UILabel {
+        let l = UILabel(frame:r); l.text = str; l.textColor = rgba(color); l.textAlignment = align
+        l.font = pixel(size); l.adjustsFontSizeToFitWidth = true; l.minimumScaleFactor = 0.36
+        l.numberOfLines = str.contains("\n") ? 0:1
+        (parent ?? board).addSubview(l); return l
+    }
+    @discardableResult func key(_ str: String, _ r: CGRect, _ fill: Int? = nil, _ size: CGFloat = 8, _ parent: UIView? = nil, _ action: @escaping () -> Void) -> Tile {
+        let b = Tile(frame:r); b.fill = fill ?? backdrop
+        b.backgroundColor = .clear; b.isOpaque = false
+        b.layer.shadowColor = UIColor.black.cgColor; b.layer.shadowOpacity = 0.54
+        b.layer.shadowRadius = 0; b.layer.shadowOffset = CGSize(width:-1.7,height:2)
+        b.accessibilityLabel = str.replacingOccurrences(of:"\n",with:" ")
+        b.addAction(UIAction { _ in action() },for:.touchUpInside)
+        (parent ?? board).addSubview(b)
+        text(str,b.bounds.insetBy(dx:3,dy:1),size,fill == gold ? ink:white,b)
+        return b
+    }
+    func symbol(_ name: String,_ x: CGFloat,_ y: CGFloat,_ action: @escaping ()->Void) {
+        let b = key("",box(x,y,32,31),nil,8,nil,action)
+        b.accessibilityLabel = name
+        let i = UIImageView(image:UIImage(systemName:name)); i.contentMode = .scaleAspectFit
+        i.frame = b.bounds.insetBy(dx:7,dy:7); i.tintColor = .white; b.addSubview(i)
+    }
+    func photo(_ image: UIImage,_ r: CGRect,_ parent: UIView? = nil, flip: Bool = false) {
+        let v = UIImageView(image:image); v.frame = r; v.contentMode = .scaleAspectFit
+        v.layer.magnificationFilter = .nearest
+        if flip { v.transform = CGAffineTransform(scaleX:-1,y:1) }
+        (parent ?? board).addSubview(v)
+    }
+    func mark(_ id: Int) -> UIImage? {
+        let n = id - 32
+        guard n >= 0 && n < 427, let crop = atlas.cropping(to:box(CGFloat(n%20)*32,CGFloat(n/20)*32,32,32)) else { return nil }
+        return UIImage(cgImage:crop)
+    }
+    func logo(_ id: Int,_ r: CGRect,_ parent: UIView? = nil) {
+        if let image = mark(id) { photo(image,r,parent) }
+        else {
+            let team = Campus.team(id)
+            let patch = panel(r,team.color,1,parent); patch.isUserInteractionEnabled = false
+            text(team.abbr,patch.bounds,9,white,patch)
         }
     }
-
-    private func setting(_ text: String, _ value: String, width: CGFloat,
-                         action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Text(text)
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white)
-                Text(value)
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .foregroundColor(gold)
-            }
-            .frame(width: width, height: 39)
-            .background(Color.black.opacity(0.24))
-            .overlay(StepFrame().stroke(.white.opacity(0.65), lineWidth: 1.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    func frame(_ name: String,_ r: CGRect) {
+        let outline = panel(r,backdrop); outline.layer.borderWidth = 2; outline.layer.borderColor = UIColor.white.cgColor
+        outline.layer.cornerRadius = 4; outline.isUserInteractionEnabled = false
+        let width = min(r.width-6,CGFloat(name.count*9+10))
+        text(name,box(r.midX-width/2,r.minY-6,width,12)).backgroundColor = rgba(backdrop)
     }
-
-    private var menu: some View {
-        ZStack {
-            StepFrame().fill(navy)
-            StepFrame().stroke(.white, lineWidth: 2)
-            VStack(spacing: 10) {
-                Text("NATIVE PASS")
-                    .font(.system(size: 24, weight: .black, design: .monospaced))
-                    .foregroundColor(gold)
-                VStack(spacing: 4) {
-                    Text("Pull left to snap. Lift to throw.")
-                    Text("Pull farther for depth. Tap a second finger for a bullet.")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                }
-                HStack(spacing: 9) {
-                    setting("ROUTE  ›", PassingDrill.playNames[scene.concept].uppercased(), width: 124) {
-                        scene.concept = (scene.concept + 1) % PassingDrill.playNames.count
-                    }
-                    setting("QB ARM  ›", "\(scene.strength) / 10", width: 78) {
-                        scene.strength = scene.strength % 10 + 1
-                    }
-                    setting("PASS STYLE  ›", scene.extended ? "EXTENDED" : "ORIGINAL", width: 108) {
-                        scene.extended.toggle()
-                    }
-                }
-                Text(scene.extended ? "NORMAL  ›  BULLET  ›  LOB  ›  NORMAL" : "NORMAL  ›  BULLET  ›  NORMAL")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                HStack(spacing: 19) {
-                    Button("DRILLS") { scene.start(live: false) }.buttonStyle(ArcadeButton(primary: true))
-                    Button("LIVE") { scene.start(live: true) }.buttonStyle(ArcadeButton(primary: false))
-                }
-                Text("DRILLS  Free practice      LIVE  Coverage + pressure")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-            }
-            .foregroundColor(.white)
-            .font(.system(size: 12, weight: .bold, design: .monospaced))
-        }
-        .frame(width: 394, height: 222)
-        .overlay(alignment: .top) {
-            Text("  PASSING PRACTICE  •  0.2  ")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.white)
-                .background(navy)
-                .offset(y: -6)
-        }
+    func header(_ str: String,_ back: @escaping ()->Void) {
+        text(str,box(22,4,436,24),15)
+        symbol("arrow.left",8,232,back)
     }
-
-    private var timeout: some View {
-        ZStack {
-            StepFrame().fill(navy)
-            StepFrame().stroke(.white, lineWidth: 2)
-            VStack(spacing: 12) {
-                Text("TIMEOUT")
-                    .font(.system(size: 21, weight: .black, design: .monospaced))
-                    .foregroundColor(gold)
-                Text("Pull down-left to throw toward the top right.")
-                Text("Slide back to the start and lift for a QB run.")
-                HStack(spacing: 16) {
-                    Button("MENU", action: scene.home).buttonStyle(ArcadeButton(primary: false))
-                    Button("RESUME", action: scene.resumeGame).buttonStyle(ArcadeButton(primary: true))
-                }
-            }
-            .font(.system(size: 11, weight: .bold, design: .monospaced))
-            .foregroundColor(.white)
+    func scroll(_ r: CGRect, _ count: Int, _ height: CGFloat = 26) -> UIScrollView {
+        let s = UIScrollView(frame:r); s.contentSize = CGSize(width:r.width,height:CGFloat(count)*height+3)
+        s.showsVerticalScrollIndicator = true; s.indicatorStyle = .white
+        s.delaysContentTouches = false; board.addSubview(s); return s
+    }
+    func community(_ index: Int) {
+        let links = ["https://ko-fi.com/thefloridamancustoms","https://discord.gg/wmXmG7zDSy","https://github.com/JohnJailbreak/NativePass/releases/latest"]
+        if let url = URL(string:links[index]) { UIApplication.shared.open(url) }
+    }
+    func turf(_ r: CGRect,_ parent: UIView) {
+        let v = panel(r,0x3e8e38,1,parent); v.isUserInteractionEnabled = false
+        let count = Int(r.width/30)
+        for i in 0...count { panel(box(CGFloat(i)*r.width/CGFloat(count)-0.5,0,1,r.height),white,0.82,v) }
+    }
+    func titlePage() {
+        screen()
+        photo(cover,box(85,36,40,40))
+        text("TFM'S",box(0,18,480,12),8,gold)
+        text("RETRO BOWL",box(135,29,258,30),24,white,nil,.left)
+        text("COLLEGE",box(135,57,126,21),15,white,nil,.left)
+        text("27",box(263,57,38,21),15,gold)
+        turf(box(0,100,480,64),board)
+        let title = text("TAP TO START",box(16,100,448,64),26)
+        title.layer.shadowOffset = CGSize(width:-2,height:2); title.layer.shadowOpacity = 1; title.layer.shadowRadius = 0
+        UIView.animate(withDuration:0.85,delay:0,options:[.repeat,.autoreverse,.allowUserInteraction]) { title.alpha = 0.28 }
+        let start = UIButton(frame:box(0,0,480,193)); start.accessibilityLabel = "Tap to start"
+        start.addAction(UIAction { _ in self.home() },for:.touchUpInside); board.addSubview(start)
+        for (i,s) in ["KO-FI","DISCORD","GET THE APP"].enumerated() {
+            key(s,box(54+CGFloat(i)*130,198,112,26),[0xc84d4d,0x4853bf,sand][i]) { self.community(i) }
         }
-        .frame(width: 368, height: 160)
+        text("SUPPORT THE GAME · JOIN THE COMMUNITY · PLAY OFFLINE",box(8,238,464,14),8,dim)
+        text("NATIVEPASS · 0.3",box(270,255,204,12),8,dim,nil,.right)
+    }
+    func home(_ tab: Int = 0) {
+        linked = false; drill = false; activeTab = tab
+        let s = slots[current]?.program
+        screen(s?.team.color ?? navy)
+        panel(box(0,0,480,40),0,0.26)
+        photo(cover,box(12,8,24,24)); text("RBC",box(42,7,54,26),16)
+        text("27",box(101,7,34,26),16,gold)
+        let xs: [CGFloat] = [196,264,328,404,474]
+        for (i,label) in ["HOME","PLAY","ONLINE","EXTRAS"].enumerated() {
+            let b = key(label,box(xs[i],9,xs[i+1]-xs[i]-6,22),i==tab ? 0x999da5:nil) { self.home(i) }
+            if i == 2 { b.isEnabled = false; b.alpha = 0.48 }
+        }
+        symbol("wrench.fill",5,230) { self.options { self.home(tab) } }
+        if tab != 3 { key("CREDITS",box(200,232,80,30)) { self.credits() } }
+        if tab == 0 {
+            let hero = key("",box(14,48,226,176)) {
+                if self.slots[self.current] == nil { self.slotPage(false) } else { self.openSlot(self.current) }
+            }
+            text(s == nil ? "DYNASTY" : (s!.career ? "CONTINUE CAREER":"CONTINUE DYNASTY"),box(0,4,226,12),8,dim,hero)
+            if let p = s { logo(p.school,box(12,18,44,42),hero) } else { photo(cover,box(12,18,44,42),hero) }
+            text(s?.team.name.uppercased() ?? "NEW GAME",box(63,15,155,24),15,white,hero,.left)
+            text(s.map { $0.record+"  "+$0.team.conference } ?? "BUILD A PROGRAM",box(64,37,152,14),8,white,hero,.left)
+            text(s.map { "YEAR \($0.year) · \($0.stageTitle)" } ?? "PICK A SCHOOL",box(64,51,154,12),8,dim,hero,.left)
+            turf(box(8,70,210,50),hero)
+            logo(s?.school ?? 141,box(32,76,40,38),hero)
+            logo(s.flatMap { $0.next?.other($0.school) } ?? 35,box(154,76,40,38),hero)
+            text("VS",box(75,78,76,32),16,white,hero)
+            let next = s.flatMap { $0.next?.other($0.school) }
+            text(next.map { "NEXT · VS "+Campus.team($0).name.uppercased() } ?? (s == nil ? "TAP TO BEGIN":"OPEN HUB"),box(6,124,214,16),8,white,hero)
+            key("SLOT \(current+1) › SWITCH",box(44,190,166,26)) { self.slotPage(self.current>=5) }
+            let career = key("",box(250,48,104,84)) { self.slotPage(true) }
+            let tag = panel(box(35,7,34,34),0x5fc5f3,1,career); tag.isUserInteractionEnabled = false
+            text("QB",box(3,1,22,12),8,white,tag)
+            text("CAREER",box(3,42,98,22),16,white,career); text("DEMO",box(2,65,100,14),8,gold,career)
+            let ex = key("",box(362,48,104,84)) { self.exhibition(true) }
+            logo(64,box(25,9,25,25),ex); logo(71,box(53,9,25,25),ex)
+            text("PLAY",box(0,38,104,20),16,white,ex); text("EXHIBITION",box(3,62,98,13),8,dim,ex)
+            let online = key("1v1\nONLINE\nHEAD 2 HEAD",box(250,140,104,84),muted,10) {}
+            online.isEnabled = false; online.alpha = 0.65
+            let mascot = key("?  ?\nMASCOT\nMASHUP\nCOMING SOON",box(362,140,104,84),0x222222,9) {}
+            mascot.isEnabled = false
+            text(" NEW ",box(424,136,32,12),8,ink).backgroundColor = rgba(gold)
+        } else if tab == 1 {
+            text("FRANCHISE",box(14,45,135,12),8,dim,nil,.left)
+            key("DYNASTY\nBUILD A PROGRAM",box(14,60,218,66),nil,12) { self.slotPage(false) }
+            key("QB CAREER\nDEMO",box(245,60,218,66),nil,12) { self.slotPage(true) }
+            text("QUICK PLAY",box(14,135,135,12),8,dim,nil,.left)
+            key("EXHIBITION\nANY TWO SCHOOLS, ONE GAME",box(14,151,218,66),nil,10) { self.exhibition(true) }
+            key("PRACTICE\nPASSING DRILLS",box(245,151,218,66),nil,11) { self.practice() }
+        } else {
+            key("?\nHOW TO PLAY",box(13,58,105,100),nil,10) { self.guide(0) }
+            key("TROPHY\nROOM",box(129,58,105,100),nil,11) { self.trophies() }
+            key("SAVES &\nBACKUPS",box(245,58,105,100),nil,11) { self.slotPage(false,true) }
+            key("CREDITS\nRBC 27",box(361,58,105,100),nil,11) { self.credits() }
+            key("KO-FI",box(118,186,112,28),0xc84d4d) { self.community(0) }
+            key("DISCORD",box(248,186,112,28),0x4853bf) { self.community(1) }
+        }
     }
 }
