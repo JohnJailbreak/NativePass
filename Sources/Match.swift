@@ -169,8 +169,10 @@ struct Match: Codable {
             else { change(75) }
             return
         }
-        var p = PassingDrill(concept:Int.random(in:0..<5),strength:attack,live:true,extended:true,
-                             yard:ball,contest:true,speed:attack,edge:attack-defense)
+        let play = Playbook.choose(down:downs,need:distance,yard:ball)
+        var p = PassingDrill(concept:play,strength:attack,live:true,extended:true,
+                             yard:ball,contest:true,speed:attack,edge:attack-defense,
+                             formation:Int.random(in:0..<10),flipped:Bool.random())
         p.snapCPU(run:Int.random(in:0..<100)<32)
         p.advance(Double.random(in:1.1...2.35))
         p.throwCPU()
