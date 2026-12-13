@@ -222,25 +222,57 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         if let url = URL(string:links[index]) { UIApplication.shared.open(url) }
     }
     func turf(_ r: CGRect,_ parent: UIView) {
-        let v = panel(r,0x3e8e38,1,parent); v.isUserInteractionEnabled = false
-        let count = Int(r.width/30)
-        for i in 0...count { panel(box(CGFloat(i)*r.width/CGFloat(count)-0.5,0,1,r.height),white,0.82,v) }
+        let home = parent !== board
+        let v = panel(r,home ? 0x3f8f3a:0x3d8f3a,1,parent)
+        v.isUserInteractionEnabled = false
+        v.clipsToBounds = true
+        let width: CGFloat = home ? 20:30
+        for i in 0..<Int(ceil(r.width/width)) {
+            let x = CGFloat(i)*width
+            if home && i%2 == 1 { panel(box(x,0,width,r.height),0x3a8435,1,v) }
+            panel(box(x+width-1,0,1,r.height),white,home ? 0.75:1,v)
+        }
+    }
+    private func qbCard(_ parent: Tile) {
+        let card = panel(box(parent.bounds.midX-17,6,34,34),0x5cc8ff,1,parent)
+        card.isUserInteractionEnabled = false
+        card.clipsToBounds = true
+        for i in -2...2 {
+            let band = panel(box(-18,14+CGFloat(i)*17,70,6),0x57bcf0,1,card)
+            band.transform = CGAffineTransform(rotationAngle: -.pi/4)
+        }
+        text("QB",box(3,1,22,12),8,white,card,.left)
+        text("CAREER",box(3,42,parent.bounds.width-6,22),16,white,parent)
+        text("DEMO",box(2,65,parent.bounds.width-4,14),8,0xffda55,parent)
+        parent.accessibilityLabel = "Quarterback Career demo"
     }
     func titlePage() {
         screen()
+        func spaced(_ label: UILabel,_ kern: CGFloat) {
+            label.attributedText = NSAttributedString(string:label.text ?? "",attributes:[.kern:kern])
+        }
         photo(cover,box(85,36,40,40))
-        text("TFM'S",box(0,18,480,12),8,gold)
-        text("RETRO BOWL",box(135,29,258,30),24,white,nil,.left)
-        text("COLLEGE",box(135,57,126,21),15,white,nil,.left)
-        text("27",box(263,57,38,21),15,gold)
+        text("TFM'S",box(0,19,480,12),8,0xe8c86a)
+        spaced(text("RETRO BOWL",box(135,32,270,30),24,white,nil,.left),3)
+        spaced(text("COLLEGE",box(135,60,132,21),15,white,nil,.left),2)
+        spaced(text("27",box(271,60,38,21),15,gold),2)
         turf(box(0,100,480,64),board)
         let title = text("TAP TO START",box(16,100,448,64),26)
+        spaced(title,2)
         title.layer.shadowOffset = CGSize(width:-2,height:2); title.layer.shadowOpacity = 1; title.layer.shadowRadius = 0
-        UIView.animate(withDuration:0.85,delay:0,options:[.repeat,.autoreverse,.allowUserInteraction]) { title.alpha = 0.28 }
+        if !UIAccessibility.isReduceMotionEnabled {
+            let flash = CAKeyframeAnimation(keyPath:"opacity")
+            flash.values = [1.0,0.35,1.0]
+            flash.keyTimes = [0,0.5,1]
+            flash.calculationMode = .discrete
+            flash.duration = 1.2
+            flash.repeatCount = .infinity
+            title.layer.add(flash,forKey:"start")
+        }
         let start = UIButton(frame:box(0,0,480,193)); start.accessibilityLabel = "Tap to start"
         start.addAction(UIAction { _ in Audio.shared.cue("co_brass1",0.23); self.home() },for:.touchUpInside); board.addSubview(start)
         for (i,s) in ["KO-FI","DISCORD","GET THE APP"].enumerated() {
-            key(s,box(54+CGFloat(i)*130,198,112,26),[0xc84d4d,0x4853bf,sand][i]) { self.community(i) }
+            key(s,box(54+CGFloat(i)*130,198,112,26),[0xc94f4c,0x4752c4,0xb59e65][i]) { self.community(i) }
         }
         text("SUPPORT THE GAME · JOIN THE COMMUNITY · PLAY OFFLINE",box(8,238,464,14),8,dim)
         text("NATIVEPASS · 0.3",box(270,255,204,12),8,dim,nil,.right)
@@ -267,47 +299,96 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         audioToggle()
         if tab != 3 { key("CREDITS",box(200,232,80,30)) { self.credits() } }
         if tab == 0 {
-            let hero = key("",box(14,48,226,176)) {
-                if self.slots[self.current] == nil { self.slotPage(false) } else { self.openSlot(self.current) }
-            }
-            text(s == nil ? "DYNASTY" : (s!.career ? "CONTINUE CAREER":"CONTINUE DYNASTY"),box(0,4,226,12),8,dim,hero)
+            let careerSlot = current >= 5
+            let hero = key("",box(14,48,226,176)) { self.openSlot(self.current) }
+            let mode = careerSlot ? "CAREER":"DYNASTY"
+            let headline = (s == nil ? "NEW ":"CONTINUE ") + mode
+            hero.accessibilityLabel = headline
+            text(headline,box(0,4,226,12),8,dim,hero)
             if let p = s { logo(p.school,box(12,18,44,42),hero) } else { photo(cover,box(12,18,44,42),hero) }
-            text(s?.team.name.uppercased() ?? "NEW GAME",box(63,15,155,24),15,white,hero,.left)
-            text(s.map { $0.record+"  "+$0.team.conference } ?? "BUILD A PROGRAM",box(64,37,152,14),8,white,hero,.left)
-            text(s.map { "YEAR \($0.year) · \($0.stageTitle)" } ?? "PICK A SCHOOL",box(64,51,154,12),8,dim,hero,.left)
-            turf(box(8,70,210,50),hero)
-            logo(s?.school ?? 141,box(32,76,40,38),hero)
-            logo(s.flatMap { $0.next?.other($0.school) } ?? 35,box(154,76,40,38),hero)
-            text("VS",box(75,78,76,32),16,white,hero)
+            let name = s?.team.name.uppercased() ?? "WELCOME"
+            text(name,box(64,16,156,24),name.count > 9 ? 8:16,white,hero,.left)
+            let intro = careerSlot ? "YOUR SENIOR YEAR":"PICK A SCHOOL"
+            let tagline = careerSlot ? "OFFERS AWAIT":"BUILD A PROGRAM"
+            text(s.map { $0.record+"  "+$0.team.conference } ?? intro,box(64,37,152,14),8,white,hero,.left)
+            text(s.map { "YEAR \($0.year) · \($0.stageTitle)" } ?? tagline,box(64,51,154,12),8,dim,hero,.left)
             let next = s.flatMap { $0.next?.other($0.school) }
-            text(next.map { "NEXT · VS "+Campus.team($0).name.uppercased() } ?? (s == nil ? "TAP TO BEGIN":"OPEN HUB"),box(6,124,214,16),8,white,hero)
-            key("SLOT \(current+1) › SWITCH",box(44,190,166,26)) { self.slotPage(self.current>=5) }
-            let career = key("",box(250,48,104,84)) { self.slotPage(true) }
-            let tag = panel(box(35,7,34,34),0x5fc5f3,1,career); tag.isUserInteractionEnabled = false
-            text("QB",box(3,1,22,12),8,white,tag)
-            text("CAREER",box(3,42,98,22),16,white,career); text("DEMO",box(2,65,100,14),8,gold,career)
+            if s == nil || next != nil { turf(box(8,70,210,50),hero) }
+            if let school = s?.school, let id = next {
+                logo(school,box(32,76,40,38),hero)
+                logo(id,box(154,76,40,38),hero)
+                text("NEXT · VS "+Campus.team(id).name.uppercased(),box(6,124,214,16),8,white,hero)
+            }
+            let call = next != nil ? "VS" : (s == nil ? "TAP TO START":"OPEN HUB")
+            let fieldLabel = text(call,box(8,79,210,32),16,white,hero)
+            fieldLabel.layer.shadowOffset = CGSize(width:1,height:1)
+            fieldLabel.layer.shadowOpacity = 1; fieldLabel.layer.shadowRadius = 0
+            key("SLOT \(current%5+1)  >  SWITCH",box(44,190,166,26)) { self.slotPage(careerSlot) }
+            qbCard(key("",box(250,48,104,84)) { self.slotPage(true) })
             let ex = key("",box(362,48,104,84)) { self.exhibition(true) }
-            logo(64,box(25,9,25,25),ex); logo(71,box(53,9,25,25),ex)
+            ex.accessibilityLabel = "Play Exhibition"
+            logo(64,box(25,9,26,26),ex); logo(71,box(53,9,26,26),ex)
             text("PLAY",box(0,38,104,20),16,white,ex); text("EXHIBITION",box(3,62,98,13),8,dim,ex)
-            let online = key("1v1\nONLINE\nHEAD 2 HEAD",box(250,140,104,84),muted,10) {}
+            let online = key("",box(250,140,104,84),muted) {}
+            text("1v1",box(2,6,100,30),24,white,online)
+            text("ONLINE",box(2,38,100,20),16,white,online)
+            text("HEAD 2 HEAD",box(2,62,100,13),8,dim,online)
+            online.accessibilityLabel = "Online head to head unavailable"
             online.isEnabled = false; online.alpha = 0.65
-            let mascot = key("?  ?\nMASCOT\nMASHUP\nCOMING SOON",box(362,140,104,84),0x222222,9) {}
+            let mascot = key("",box(362,140,104,84),0x222222) {}
+            for x in [24,54] {
+                text("?",box(CGFloat(x),8,26,26),16,0x777777,mascot).backgroundColor = rgba(0x2c2c2c)
+            }
+            text("MASCOT\nMASHUP",box(2,37,100,25),9,0x8a8a8a,mascot)
+            text("COMING SOON",box(2,64,100,13),8,0x8a8a8a,mascot)
+            mascot.accessibilityLabel = "Mascot Mashup coming soon"
             mascot.isEnabled = false
-            text(" NEW ",box(424,136,32,12),8,ink).backgroundColor = rgba(gold)
+            text(" NEW ",box(424,136,32,12),8,ink).backgroundColor = rgba(0xe8c86a)
         } else if tab == 1 {
             text("FRANCHISE",box(14,45,135,12),8,dim,nil,.left)
-            key("DYNASTY\nBUILD A PROGRAM",box(14,60,218,66),nil,12) { self.slotPage(false) }
-            key("QB CAREER\nDEMO",box(245,60,218,66),nil,12) { self.slotPage(true) }
-            text("QUICK PLAY",box(14,135,135,12),8,dim,nil,.left)
-            key("EXHIBITION\nANY TWO SCHOOLS, ONE GAME",box(14,151,218,66),nil,10) { self.exhibition(true) }
-            key("PRACTICE\nPASSING DRILLS",box(245,151,218,66),nil,11) { self.practice() }
+            let dynasty = key("",box(14,58,222,84)) { self.slotPage(false) }
+            dynasty.accessibilityLabel = "Dynasty"
+            if let p = s, !p.career { logo(p.school,box(94,6,34,34),dynasty) }
+            else { photo(cover,box(94,6,34,34),dynasty) }
+            text("DYNASTY",box(2,42,218,22),16,white,dynasty)
+            text("BUILD A PROGRAM",box(2,65,218,14),8,dim,dynasty)
+            qbCard(key("",box(244,58,222,84)) { self.slotPage(true) })
+            text("QUICK PLAY",box(14,149,135,12),8,dim,nil,.left)
+            for (i,name) in ["EXHIBITION","PRACTICE"].enumerated() {
+                let b = key("",box(14+CGFloat(i)*230,162,222,62)) {
+                    if i==0 { self.exhibition(true) } else { self.practice() }
+                }
+                b.accessibilityLabel = name
+                text(name,box(2,12,218,22),16,white,b)
+                text(i==0 ? "ANY TWO SCHOOLS, ONE GAME":"PASSING DRILLS",box(2,36,218,14),8,dim,b)
+            }
         } else {
-            key("?\nHOW TO PLAY",box(13,58,105,100),nil,10) { self.guide(0) }
-            key("TROPHY\nROOM",box(129,58,105,100),nil,11) { self.trophies() }
-            key("SAVES &\nBACKUPS",box(245,58,105,100),nil,11) { self.slotPage(false,true) }
-            key("CREDITS\nRBC 27",box(361,58,105,100),nil,11) { self.credits() }
-            key("KO-FI",box(118,186,112,28),0xc84d4d) { self.community(0) }
-            key("DISCORD",box(248,186,112,28),0x4853bf) { self.community(1) }
+            let labels = ["HOW TO\nPLAY","TROPHY\nROOM","SAVES &\nBACKUPS"]
+            for i in labels.indices {
+                let b = key("",box(14+CGFloat(i)*154,48,144,84)) {
+                    switch i {
+                    case 0: self.guide(0)
+                    case 1: self.trophies()
+                    default: self.slotPage(false,true)
+                    }
+                }
+                b.accessibilityLabel = labels[i].replacingOccurrences(of:"\n",with:" ")
+                if i==0 { text("?",box(2,6,140,30),24,white,b) }
+                else if let icon = UIImage(systemName:i==1 ? "trophy.fill":"line.3.horizontal") {
+                    photo(icon.withTintColor(i==1 ? rgba(gold):.white,renderingMode:.alwaysOriginal),box(59,8,26,26),b)
+                }
+                text(labels[i],box(2,36,140,26),9,white,b)
+                text(["CONTROLS · TIPS","RECORDS","IMPORT · EXPORT"][i],box(2,63,140,14),8,dim,b)
+            }
+            let creditsTile = key("",box(14,140,222,84)) { self.credits() }
+            creditsTile.accessibilityLabel = "Credits"
+            text("★",box(4,5,214,30),23,gold,creditsTile)
+            text("CREDITS",box(4,37,214,22),16,white,creditsTile)
+            text("THE RBC 27 TEAM",box(4,62,214,14),8,dim,creditsTile)
+            frame("COMMUNITY",box(244,144,222,80))
+            key("KO-FI",box(256,160,198,26)) { self.community(0) }
+            key("DISCORD",box(256,192,198,26)) { self.community(1) }
+            text("NATIVEPASS · 0.3",box(236,245,193,14),8,dim,nil,.right)
         }
     }
 }
