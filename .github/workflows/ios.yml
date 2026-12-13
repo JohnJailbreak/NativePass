@@ -41,3 +41,38 @@ jobs:
           name: NativePass-unsigned
           path: NativePass-unsigned.ipa
           if-no-files-found: error
+
+
+  release:
+    name: Publish IPA to Releases
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: NativePass-unsigned
+          path: dist
+      - name: Publish the tested IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ipa=dist/NativePass-unsigned.ipa
+          test -s "$ipa"
+          unzip -tq "$ipa"
+          unzip -Z1 "$ipa" | grep -Fx 'Payload/NativePass.app/NativePass'
+          build="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          tag="build-$build"
+          latest=true
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then latest=false; fi
+          sha256=$(sha256sum "$ipa" | cut -d' ' -f1)
+          printf 'Unsigned iOS build. Sign the IPA for your device before installing.\n\nCommit %s\n\nSHA-256 %s\n' "$GITHUB_SHA" "$sha256" > notes.md
+          gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "NativePass build $build" \
+            --notes-file notes.md --latest="$latest"
+          echo "[Download NativePass-unsigned.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/NativePass-unsigned.ipa)" >> "$GITHUB_STEP_SUMMARY"
