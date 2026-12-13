@@ -108,7 +108,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var concept = 0, arm = 8, calls = 3, coverage = 0, highMode = false
     var activeTab = 0, playing = false, runningReturn = false
     var phaseButton: UIView?, scoreLabel: UILabel?, snapBar: UIView?
-    var lastReplay = false, timer: Timer?, meterStart = 0.0, power: Double?
+    var passed = false, timer: Timer?, meterStart = 0.0, power: Double?
     var setupName = "", starCount = 3, favorite = 64
     var newSchool = 141, isSenior = false
     var backdrop = navy, filter = "", selectedGroup = "", searchField: UITextField?
@@ -151,6 +151,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         timer?.invalidate(); timer = nil; playing = false
         board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
         phaseButton = nil; scoreLabel = nil; snapBar = nil; searchField = nil
+        Audio.shared.stadium(field && !drill)
         pitch.isHidden = !field
         pitch.isPaused = !field
         backdrop = color; view.backgroundColor = rgba(color); board.backgroundColor = rgba(color)
@@ -171,7 +172,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         b.layer.shadowColor = UIColor.black.cgColor; b.layer.shadowOpacity = 0.54
         b.layer.shadowRadius = 0; b.layer.shadowOffset = CGSize(width:-1.7,height:2)
         b.accessibilityLabel = str.replacingOccurrences(of:"\n",with:" ")
-        b.addAction(UIAction { _ in action() },for:.touchUpInside)
+        b.addAction(UIAction { _ in Audio.shared.cue("click",0.18); action() },for:.touchUpInside)
         (parent ?? board).addSubview(b)
         text(str,b.bounds.insetBy(dx:3,dy:1),size,fill == gold ? ink:white,b)
         return b
@@ -237,7 +238,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         title.layer.shadowOffset = CGSize(width:-2,height:2); title.layer.shadowOpacity = 1; title.layer.shadowRadius = 0
         UIView.animate(withDuration:0.85,delay:0,options:[.repeat,.autoreverse,.allowUserInteraction]) { title.alpha = 0.28 }
         let start = UIButton(frame:box(0,0,480,193)); start.accessibilityLabel = "Tap to start"
-        start.addAction(UIAction { _ in self.home() },for:.touchUpInside); board.addSubview(start)
+        start.addAction(UIAction { _ in Audio.shared.cue("co_brass1",0.23); self.home() },for:.touchUpInside); board.addSubview(start)
         for (i,s) in ["KO-FI","DISCORD","GET THE APP"].enumerated() {
             key(s,box(54+CGFloat(i)*130,198,112,26),[0xc84d4d,0x4853bf,sand][i]) { self.community(i) }
         }
@@ -257,6 +258,13 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             if i == 2 { b.isEnabled = false; b.alpha = 0.48 }
         }
         symbol("wrench.fill",5,230) { self.options { self.home(tab) } }
+        func audioToggle() {
+            symbol(Audio.shared.enabled ? "speaker.wave.2.fill":"speaker.slash.fill",443,230) {
+                Audio.shared.enabled.toggle()
+                self.home(tab)
+            }
+        }
+        audioToggle()
         if tab != 3 { key("CREDITS",box(200,232,80,30)) { self.credits() } }
         if tab == 0 {
             let hero = key("",box(14,48,226,176)) {
