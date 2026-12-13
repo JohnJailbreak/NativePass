@@ -216,7 +216,22 @@ struct PassingDrill {
     static let snap = Point(1740, 240)
     static let goal = 2300.0
     static let step = 1.0 / 60
-    static let routeSpeeds = [0.147, 0.138, 0.124, 0.147]
+    static let routeSpeeds = [0.147, 0.138, 0.124, 0.147, 0.142]
+    let scrimmage: Double
+    let pressure: Int
+    let pace: Double
+    let contested: Bool
+    let scheme: Int
+    var defender: Int?
+    private var manual = Point.zero
+    private var dive = 0, evade = 0, freeze = 0, leap = 0
+    private var fatigue = 0
+    var handoff = false
+    var returning = false
+    var outOfBounds = false
+    var tackling: Bool { leap > 0 }
+    var diving: Bool { dive > 0 }
+    var takeoff: Point { Point(scrimmage - 60, 240) }
 
     let arm: Arm
     let live: Bool
@@ -248,21 +263,116 @@ struct PassingDrill {
         return flight?.ground ?? qb.pos
     }
 
-    init(concept: Int = 0, strength: Int = 8, live: Bool = false, extended: Bool = false) {
+    init(concept: Int = 0, strength: Int = 8, live: Bool = false, extended: Bool = false,
+         yard: Int = 75, contest: Bool = false, difficulty: Int = 1, scheme: Int = 0,
+         accuracy: Int = 8, speed: Int = 7, edge: Int = 0) {
         self.live = live
         self.extended = extended
-        arm = Arm(strength: strength)
+        self.contested = contest
+        self.scheme = scheme
+        let line = 300 + 20 * Double(yard)
+        scrimmage = line
+        qb = Runner(Point(line - 60, 240))
+        pressure = contest ? max(124, 325 - difficulty*32 - (scheme == 3 ? 60 : 0) + edge*6) : 300
+        pace = contest ? 0.88 + Double(speed)*0.018 : 1
+        arm = Arm(strength: strength, skill: accuracy)
         self.concept = concept
-        let paths = Self.play(concept)
+        var paths = Self.play(concept, line: line)
+        if contest {
+            paths.append(Route(points: [Point(line-135,240),Point(line-55,240),Point(line-25,150),Point(line+72,96)], continuesDownfield: true))
+        }
         routes = paths
         receivers = paths.map { Runner($0.points[0]) }
-        coverage = live ? [Runner(Point(1890, 352), facing: -1), Runner(Point(1890, 129), facing: -1),
-                           Runner(Point(1980, 242), facing: -1), Runner(Point(2110, 280), facing: -1)] : []
+        coverage = live ? [Runner(Point(line+90,352), facing: -1), Runner(Point(line+90,129), facing: -1),
+                           Runner(Point(line+180,242), facing: -1), Runner(Point(line+310,280), facing: -1)] : []
+        if contest && live {
+            coverage += [Runner(Point(line+80,298),facing:-1),Runner(Point(line+80,185),facing:-1)]
+        }
+    }
+
+    mutating func giveBall(returnKick: Bool = false) {
+        guard phase == .ready, receivers.count == 5 else { return }
+        handoff = true
+        returning = returnKick
+        carrier = 4
+        if returnKick {
+            receivers[4] = Runner(Point(scrimmage,240))
+            for i in coverage.indices {
+                coverage[i] = Runner(Point(scrimmage + 550 + Double(i%2)*110, 98 + 54*Double(i)), facing: -1)
+            }
+        }
+        phase = .running
+    }
+
+    mutating func select(_ i: Int) {
+        guard coverage.indices.contains(i) else { return }
+        defender = i
+        manual = .zero
+    }
+    mutating func switchPlayer() {
+        if let i = coverage.indices.filter({ $0 != defender }).min(by: {
+            (coverage[$0].pos-ballSpot).length < (coverage[$1].pos-ballSpot).length
+        }) { select(i) }
+    }
+    mutating func control(_ dir: Point) { manual = dir.unit }
+    mutating func tackle() {
+        if leap == 0 && freeze == 0 { leap = 17 }
+    }
+    mutating func moveRunner(_ flick: Point) {
+        guard phase == .running && dive == 0 else { return }
+        var impulse = Point.zero
+        if abs(flick.y) > abs(flick.x) {
+            let power = max(1.4, 4.8 - Double(fatigue)/15)
+            impulse = Point(0, flick.y < 0 ? -power : power)
+            evade = 9
+            fatigue = 50
+        } else if flick.x > 0 {
+            dive = 18
+            impulse = Point(3,0)
+        } else {
+            impulse = Point(-2.8,0)
+        }
+        if let i = carrier {
+            if i < 0 { qb.velocity = impulse }
+            else { receivers[i].velocity = impulse }
+        }
+        runHeading = Point(1,0)
+    }
+
+    // A CPU read projects each route to the likely catch tick, then chooses
+    // the most open receiver and solves for the needed pull.
+    mutating func snapCPU(run: Bool) {
+        if run { giveBall(); return }
+        touchDown(Point(300,140))
+        drag(Point(245,140))
+    }
+    mutating func throwCPU() {
+        guard phase == .aiming else { return }
+        var best = -Double.infinity
+        var aimPoint = Point(135,60)
+        for i in receivers.indices {
+            var runner = receivers[i]
+            for _ in 0..<47 { runner.follow(routes[i], acceleration: Self.routeSpeeds[i]*pace) }
+            let target = Point(min(2390,runner.pos.x), min(395,max(85,runner.pos.y)))
+            let d = target - qb.pos
+            let space = coverage.map { ($0.pos-target).length }.min() ?? 120
+            let score = min(150,space) + min(270,d.x)*0.18 - max(0,d.length-arm.maxRange)
+            if score > best && d.x > 20 { best = score; aimPoint = d }
+        }
+        var low = 20.01, high = 100.0
+        for _ in 0..<9 {
+            let mid = (low+high)/2
+            let trial = arm.launch(from: .zero, pull: Point(mid,0), mode: .normal)
+            if trial.projectedCatch.x < aimPoint.length { low = mid } else { high = mid }
+        }
+        let touch = Point(300,140) - aimPoint.unit*high
+        drag(touch)
+        lift(touch)
     }
 
     // Four releases. Depth is measured from the line in yards, lateral cuts
     // in room units. The first point is the receiver's alignment.
-    private static func play(_ index: Int) -> [Route] {
+    private static func play(_ index: Int, line: Double) -> [Route] {
         let plays = [
             ["go","seam","seam","go"], ["post","dig","slant","flat"],
             ["go","out","flat","drag"], ["quick","quick","quick","quick"],
@@ -359,7 +469,14 @@ struct PassingDrill {
 
     mutating func cancelGesture() {
         guard phase == .aiming || phase == .ready else { return }
-        self = PassingDrill(concept: concept, strength: arm.strength, live: live, extended: extended)
+        if contested {
+            pull = nil
+            dots = []
+            aim = nil
+            if phase == .aiming { carrier = -1; phase = .running }
+        } else {
+            self = PassingDrill(concept: concept, strength: arm.strength, live: live, extended: extended)
+        }
     }
 
     mutating func advance(_ dt: Double) {
@@ -374,48 +491,81 @@ struct PassingDrill {
     private mutating func tick() {
         ticks += 1
         if phase == .aiming {
-            qb.chase(Point(Self.snap.x - 64, Self.snap.y), acceleration: 0.104)
+            qb.chase(Point(takeoff.x - 64, takeoff.y), acceleration: 0.104)
             qb.facing = 1
-            if live && ticks >= 300 { end(.sack); return }
+            if live && ticks >= pressure { end(.sack, at: qb.pos); return }
         }
         if phase == .running {
             runAge += 1
+            if fatigue > 0 { fatigue -= 1 }
+            if evade > 0 { evade -= 1 }
+            if dive > 0 {
+                dive -= 1
+                if dive == 0 { end(handoff || carrier == -1 ? .keeper : .complete, at: ballSpot); return }
+            }
             if let i = carrier {
                 let destination = ballSpot + runHeading * 100
                 if i == -1 { qb.chase(destination, acceleration: 0.107) }
-                else { receivers[i].chase(destination, acceleration: 0.138) }
+                else { receivers[i].chase(destination, acceleration: 0.138 * pace) }
             }
         }
         let air = phase == .inFlight
         for i in receivers.indices where carrier != i {
             let d = (landing - receivers[i].pos).length
             if air && d < 100 {
-                receivers[i].chase(landing, acceleration: Self.routeSpeeds[i], adjustingToBall: true)
+                receivers[i].chase(landing, acceleration: Self.routeSpeeds[i]*pace, adjustingToBall: true)
             } else {
-                receivers[i].follow(routes[i], acceleration: Self.routeSpeeds[i])
+                receivers[i].follow(routes[i], acceleration: Self.routeSpeeds[i]*pace)
             }
         }
         for i in coverage.indices {
             let pos = coverage[i].pos
             let target: Point
-            if phase == .running { target = ballSpot }
+            if defender == i && freeze > 0 { continue }
+            if defender == i && leap > 0 {
+                target = air ? landing : ballSpot
+            } else if defender == i && manual.length > 0.01 {
+                target = pos + manual * 70
+            } else if phase == .running { target = ballSpot }
             else if air && (landing - pos).length < 148 { target = landing }
-            else if i < 2 {
+            else if scheme == 1 && i < 5 {
+                target = receivers[i].pos + Point(14,0)
+            } else if scheme == 2 && i < 4 {
+                target = Point(scrimmage+220,105+Double(i)*88)
+            } else if scheme == 3 && i == 2 {
+                target = qb.pos
+                if (pos-qb.pos).length < 17 && !air { end(.sack, at:qb.pos); return }
+            } else if i > 3 {
+                target = receivers[i-3].pos + Point(35,0)
+            } else if i < 2 {
                 let receiver = receivers[i == 0 ? 0 : 3].pos
-                target = Point(max(Self.line + 52, receiver.x + 25), receiver.y + (i == 0 ? -19 : 19))
+                target = Point(max(scrimmage + 52, receiver.x + 25), receiver.y + (i == 0 ? -19 : 19))
             } else if i == 2 {
-                target = Point(1930 + 20 * sin(Double(ticks) / 48), 240 + 45 * sin(Double(ticks) / 42))
+                target = Point(scrimmage + 130 + 20 * sin(Double(ticks) / 48), 240 + 45 * sin(Double(ticks) / 42))
             } else {
-                target = Point(2110 + min(180, Double(ticks) * 0.65), 252 + 59 * cos(Double(ticks) / 60))
+                target = Point(scrimmage + 310 + min(180, Double(ticks) * 0.65), 252 + 59 * cos(Double(ticks) / 60))
             }
-            coverage[i].chase(target, acceleration: i == 2 ? 0.103 : 0.127)
+            let base = i == 2 ? 0.103 : 0.127
+            let boost = defender == i ? (leap > 0 ? 1.9 : 1.15) : (contested ? min(1.2, 0.80 + 60/Double(pressure)) : 1)
+            coverage[i].chase(target, acceleration: base*boost)
+            coverage[i].pos.y = max(69,min(411,coverage[i].pos.y))
+        }
+        if freeze > 0 { freeze -= 1 }
+        if leap > 0 {
+            leap -= 1
+            if leap == 0 && !air { freeze = 40 }
+
         }
         if phase == .running {
             let pos = ballSpot
             if pos.x >= Self.goal { end(.touchdown, at: pos); return }
-            let tackled = runAge > 7 && coverage.contains { ($0.pos - pos).length < 17 }
-            if pos.y < 72 || pos.y > 408 || tackled || runAge >= (live ? 300 : 66) {
-                end(carrier == -1 ? .keeper : .complete, at: pos)
+            let tackled = runAge > 7 && evade == 0 && coverage.indices.contains {
+                if defender == $0 && freeze > 0 { return false }
+                return (coverage[$0].pos - pos).length < (defender == $0 && leap > 0 ? 31 : 17)
+            }
+            outOfBounds = pos.y < 72 || pos.y > 408
+            if pos.y < 72 || pos.y > 408 || tackled || pos.x < 110 || runAge >= (contested ? 1200 : (live ? 300 : 66)) {
+                end(handoff || carrier == -1 ? .keeper : .complete, at: pos)
             }
             return
         }
@@ -424,8 +574,11 @@ struct PassingDrill {
         flight = f
         let ball = f.ground
         if ball.y < 72 || ball.y > 408 || ball.x > 2500 { end(.out); return }
-        if f.height <= 30 && coverage.contains(where: { ($0.pos - ball).length < 14.5 }) {
-            end(.pick); return
+        if coverage.indices.contains(where: {
+            let jumping = defender == $0 && leap > 0
+            return f.height <= (jumping ? 47 : 30) && (coverage[$0].pos - ball).length < (jumping ? 26 : 14.5)
+        }) {
+            end(.pick, at:ball); return
         }
         // Detect a catch during flight, including a low bullet on the way past.
         // The landing window rejects a receiver far in front of a deep pass.
@@ -446,7 +599,7 @@ struct PassingDrill {
     private mutating func end(_ outcome: Outcome, at pos: Point? = nil) {
         phase = .dead
         result = outcome
-        if let p = pos { gained = Int(((min(Self.goal, p.x) - Self.line) / 20).rounded()) }
+        if let p = pos { gained = Int(((min(Self.goal, p.x) - scrimmage) / 20).rounded()) }
         dots = []
     }
 }
