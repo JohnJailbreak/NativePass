@@ -1,0 +1,43 @@
+name: Build native iOS demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run Swift gameplay checks
+        run: |
+          set -euo pipefail
+          xcrun swiftc Sources/PassingDrill.swift Tests/main.swift -o "$RUNNER_TEMP/drill-tests"
+          "$RUNNER_TEMP/drill-tests"
+      - name: Compile the iOS app
+        run: |
+          set -euo pipefail
+          xcodebuild -project NativePass.xcodeproj -scheme NativePass \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package unsigned app
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/NativePass.app"
+          test -x "$app/NativePass"
+          plutil -lint "$app/Info.plist"
+          mkdir -p Payload
+          ditto "$app" Payload/NativePass.app
+          ditto -c -k --keepParent Payload NativePass-unsigned.ipa
+          unzip -tq NativePass-unsigned.ipa
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NativePass-unsigned
+          path: NativePass-unsigned.ipa
+          if-no-files-found: error
