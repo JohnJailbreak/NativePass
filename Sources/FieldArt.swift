@@ -32,14 +32,17 @@ final class FieldArt {
     let grass: SKTexture
     let crowd: SKTexture
     private var teams = [[String: [Pose]]]()
-    init() {
-        grass = Self.texture(Self.grassPNG)
-        crowd = Self.texture(Self.crowdPNG)
+    private(set) var previews = [UIImage]()
+    private static let field = texture(grassPNG)
+    private static let fans = texture(crowdPNG)
+    init(kits: [[Int]] = [], ballColor: Int = 0) {
+        grass = Self.field
+        crowd = Self.fans
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         for home in [true, false] {
             // Helmet, stripe, sweater, pants, socks and trim.
-            let colors: [Int:Int] = [
+            var colors: [Int:Int] = [
                 0xff0000: home ? 0xffc82a : 0xda2426,
                 0x800000: home ? 0xbb7812 : 0x8c1320,
                 0x8080ff: home ? 0x143568 : 0xfdfcf3,
@@ -50,6 +53,18 @@ final class FieldArt {
                 0x007f00: home ? 0x102448 : 0xa39c93,
                 0xffff00: 0x151b27, 0x0000ff: 0xb97144, 0x000080: 0x744229
             ]
+            if kits.count == 2 {
+                let k = kits[home ? 0:1]
+                func shade(_ v: Int) -> Int { (v >> 1) & 0x7f7f7f }
+                colors[0xff0000] = k[0]; colors[0x800000] = shade(k[0])
+                colors[0x8080ff] = k[1]; colors[0xff00ff] = k[2]; colors[0x800080] = shade(k[2])
+                colors[0x00ff00] = k[3]; colors[0x008000] = k[4]; colors[0x007f00] = k[4]
+                colors[0xffffff] = k[5]
+            }
+            if ballColor != 0 {
+                colors[0x4c1f11] = ballColor
+                colors[0x762018] = ballColor
+            }
             let palette = Self.rgb.map { Self.color(colors[$0] ?? $0) }
             var dict = [String: [Pose]]()
             for (key, strip) in Self.strips {
@@ -70,6 +85,7 @@ final class FieldArt {
                             }
                         }
                     }
+                    if key == "stand" && frame == 0 { previews.append(img) }
                     let t = SKTexture(image: img)
                     t.filteringMode = .nearest
                     let pivot = CGPoint(x: CGFloat(strip.ox) / size.width, y: 1 - CGFloat(strip.oy) / size.height)
