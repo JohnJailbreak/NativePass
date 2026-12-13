@@ -50,6 +50,7 @@ final class FieldScene: SKScene, ObservableObject {
     var result: PassingDrill { finalFrame ?? model }
 
     func stadium(_ team: School, _ logo: UIImage?, weather condition: Int) {
+        midfield.isHidden = logo == nil
         midfield.texture = logo.map { SKTexture(image:$0) }
         midfield.texture?.filteringMode = .nearest
         midfield.size = CGSize(width:106,height:106)
@@ -173,8 +174,13 @@ final class FieldScene: SKScene, ObservableObject {
             n.zPosition = 2.8; turf.addChild(n)
         }
         for n in targets {
-            n.fontSize = 12; n.zPosition = 13; n.fontColor = .black
-            n.horizontalAlignmentMode = .right; turf.addChild(n)
+            n.fontSize = 13; n.zPosition = 13; n.fontColor = .white
+            n.horizontalAlignmentMode = .right
+            let background = SKSpriteNode(color: .black.withAlphaComponent(0.74),size:CGSize(width:43,height:17))
+            background.position = CGPoint(x:-18,y:5)
+            background.zPosition = -0.5
+            n.addChild(background)
+            turf.addChild(n)
         }
         for (x, color) in [(1800, 0x1579eb), (2000, 0xffcb1b)] {
             let stripe = SKSpriteNode(color: FieldArt.color(color), size: CGSize(width: 3, height: 336))
@@ -260,6 +266,12 @@ final class FieldScene: SKScene, ObservableObject {
         mirroredKits = false
         shade.alpha = 0
         weather?.removeFromParent()
+        weather = nil
+        midfield.texture = nil
+        midfield.isHidden = true
+        for sign in signs { sign.text = nil }
+        yardLine = 2000
+        names = []
         self.live = live
         catches = 0
         attempts = 0
@@ -268,15 +280,8 @@ final class FieldScene: SKScene, ObservableObject {
     }
 
     private func reset() {
-        mainTouch = nil
-        modeTouch = nil
-        steerOrigin = nil
-        lastTime = nil
-        idle = 0
         model = PassingDrill(concept: concept, strength: strength, live: live, extended: extended)
-        drawRoutes()
-        pan(reset: true, delta: 0)
-        render()
+        begin()
     }
 
     func pauseGame() {
@@ -299,7 +304,7 @@ final class FieldScene: SKScene, ObservableObject {
         routes.removeAllChildren()
         for (i,route) in model.routes.enumerated() {
             let points = route.points
-            guard let first = points.first, let last = points.last else { continue }
+            guard points.count > 1, let first = points.first, let last = points.last else { continue }
             let path = CGMutablePath()
             path.move(to: first.cg)
             for p in points.dropFirst() { path.addLine(to: p.cg) }
@@ -400,7 +405,7 @@ final class FieldScene: SKScene, ObservableObject {
         }
         for n in rings { n.isHidden = true }
         for i in targets.indices {
-            targets[i].isHidden = !ready || defending || !contest
+            targets[i].isHidden = !ready || defending || !contest || !names.indices.contains(i) || names[i].isEmpty
             targets[i].text = names.indices.contains(i) ? names[i] : ""
             targets[i].position = (model.receivers[i].pos + Point(-15,13)).cg
         }
