@@ -18,6 +18,24 @@ enum OfflineChecks {
             precondition(Campus.roster(t.id).count == 24 && t.kits.count == 4)
         }
         print("427 colleges, 13579 high schools, 2954 player overrides, 16 schedules verified")
+        precondition(Playbook.templates.count == 103 && Playbook.formations.count == 10)
+        var layouts = 0
+        for play in Playbook.templates.indices {
+            for formation in Playbook.formations.indices {
+                for yard in [1,50,99] {
+                    for flipped in [false,true] {
+                        let snap = PassingDrill(concept:play,live:true,yard:yard,contest:true,formation:formation,flipped:flipped)
+                        precondition(snap.routes.count == 5 && snap.coverage.count == 6)
+                        for route in snap.routes {
+                            precondition(route.points.count >= 2)
+                            precondition(route.points.allSatisfy { (100...2500).contains($0.x) && (72...408).contains($0.y) })
+                        }
+                        layouts += 1
+                    }
+                }
+            }
+        }
+        print("Checked \(layouts) layouts for all formations and passing concepts")
         var game = Match()
         game.series(25)
         for _ in 0..<4 {
