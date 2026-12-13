@@ -1,5 +1,5 @@
-import SpriteKit
 import Combine
+import SpriteKit
 import UIKit
 
 private extension Point {
@@ -8,201 +8,410 @@ private extension Point {
 }
 
 final class FieldScene: SKScene, ObservableObject {
-    enum Screen { case menu, playing, paused, result }
+    enum Screen { case menu, playing, paused }
     @Published private(set) var screen = Screen.menu
-    private(set) var drill = PassingDrill()
-    private(set) var best = UserDefaults.standard.integer(forKey: "bestDrive")
+    @Published var strength = 8
+    @Published var extended = false
+    @Published var concept = 0
+    private(set) var live = false
+    private var model = PassingDrill()
+    private var attempts = 0
+    private var catches = 0
     private var lastTime: TimeInterval?
-    private weak var finger: UITouch?
-    private var players: [SKSpriteNode] = []
-    private var shadows: [SKSpriteNode] = []
-    private var frames: [[SKTexture]] = []
-    private let ballNode = SKSpriteNode()
-    private let groundBall = SKSpriteNode(color: .black.withAlphaComponent(0.26), size: CGSize(width: 9, height: 3))
-    private let guide = SKNode()
-    private let status = SKLabelNode(fontNamed: "Menlo-Bold")
-    private let hint = SKLabelNode(fontNamed: "Menlo-Bold")
-    private let clockBar = SKSpriteNode(color: FieldArt.gold, size: CGSize(width: 480, height: 2))
+    private var idle = 0.0
+    private weak var mainTouch: UITouch?
+    private weak var modeTouch: UITouch?
+    private var steerOrigin: Point?
+    private let art = FieldArt()
+    private let turf = SKNode()
+    private let routes = SKNode()
+    private var players = [SKSpriteNode]()
+    private var shadows = [SKSpriteNode]()
+    private let football = SKSpriteNode()
+    private let marker = SKSpriteNode()
+    private let ballShadow = SKSpriteNode(color: .black.withAlphaComponent(0.4), size: CGSize(width: 9, height: 4))
+    private var dots = [SKSpriteNode]()
+    private var dotShadows = [SKSpriteNode]()
+    private let star = SKSpriteNode()
+    private let topLabel = SKLabelNode(fontNamed: "Menlo-Bold")
+    private let bottomLabel = SKLabelNode(fontNamed: "Menlo-Bold")
+    private let topPanel = SKSpriteNode(color: FieldArt.color(0x0b2543), size: CGSize(width: 302, height: 20))
+    private let bottomPanel = SKSpriteNode(color: FieldArt.color(0x0b2543), size: CGSize(width: 320, height: 17))
+    private let gold = FieldArt.color(0xffd052)
+    private var zoom = 2.0
+    private var cameraOrigin = Point.zero
 
     override init(size: CGSize) {
         super.init(size: size)
-        backgroundColor = FieldArt.ink
         scaleMode = .aspectFit
+        backgroundColor = FieldArt.color(0x07192b)
         isUserInteractionEnabled = true
     }
     required init?(coder aDecoder: NSCoder) { fatalError("Use init(size:)") }
 
+    func fit(_ available: CGSize) {
+        guard available.height > 0 else { return }
+        size = CGSize(width: max(480, 270 * available.width / available.height), height: 270)
+        placeHUD()
+        pan(reset: true, delta: 0)
+    }
+
     override func didMove(to view: SKView) {
+        view.isMultipleTouchEnabled = true
         guard players.isEmpty else { return }
-        view.isMultipleTouchEnabled = false
-        let field = SKSpriteNode(texture: FieldArt.field())
-        field.position = CGPoint(x: 240, y: 135)
-        addChild(field)
-        let zone = SKLabelNode(fontNamed: "Menlo-Bold")
-        zone.fontColor = FieldArt.gold
-        zone.fontSize = 20
-        zone.verticalAlignmentMode = .center
-        zone.text = "END ZONE"
-        zone.position = CGPoint(x: 439, y: 135)
-        zone.zRotation = .pi / 2
-        zone.zPosition = 1
-        addChild(zone)
-        for side in [true, false] {
-            frames.append((0...2).map { FieldArt.athlete(home: side, stride: $0) })
+        addChild(turf)
+        func layer(_ texture: SKTexture, _ y: CGFloat) {
+            let sprite = SKSpriteNode(texture: texture)
+            sprite.anchorPoint = .zero
+            sprite.setScale(2)
+            sprite.position.y = y
+            turf.addChild(sprite)
         }
-        for i in 0..<6 {
-            let shade = SKSpriteNode(color: UIColor.black.withAlphaComponent(0.22),
-                                     size: CGSize(width: 15, height: 4))
-            shade.zPosition = 2
-            addChild(shade)
-            shadows.append(shade)
-            let athlete = SKSpriteNode(texture: frames[i < 3 ? 0 : 1][0])
-            athlete.setScale(1.35)
-            if i >= 3 { athlete.xScale *= -1 }
-            athlete.zPosition = 4
-            addChild(athlete)
-            players.append(athlete)
+        layer(art.grass, 0)
+        layer(art.crowd, 474)
+        for (x, color) in [(1800, 0x1579eb), (2000, 0xffcb1b)] {
+            let stripe = SKSpriteNode(color: FieldArt.color(color), size: CGSize(width: 3, height: 336))
+            stripe.position = CGPoint(x: CGFloat(x), y: 240)
+            stripe.zPosition = 1
+            stripe.alpha = 0.8
+            turf.addChild(stripe)
         }
-        groundBall.zPosition = 3
-        addChild(groundBall)
-        ballNode.texture = FieldArt.football()
-        ballNode.size = CGSize(width: 11, height: 7)
-        ballNode.zPosition = 6
-        addChild(ballNode)
-        guide.zPosition = 5
-        addChild(guide)
-        for _ in 0..<12 {
-            let dot = SKSpriteNode(color: FieldArt.paper, size: CGSize(width: 2, height: 2))
-            guide.addChild(dot)
+        routes.zPosition = 2
+        turf.addChild(routes)
+        // QB, four targets, four coverage players, five blockers and five rushers.
+        for _ in 0..<19 {
+            let shadow = SKSpriteNode(color: .black.withAlphaComponent(0.30), size: CGSize(width: 20, height: 5))
+            shadow.zPosition = 3
+            turf.addChild(shadow)
+            shadows.append(shadow)
+            let node = SKSpriteNode()
+            turf.addChild(node)
+            players.append(node)
         }
-        let ring = SKShapeNode(circleOfRadius: 12)
-        ring.lineWidth = 2
-        ring.strokeColor = FieldArt.gold
-        guide.addChild(ring)
-        for label in [status, hint] {
-            label.fontSize = 10
-            label.fontColor = FieldArt.paper
+        for _ in 0..<20 {
+            let dot = SKSpriteNode()
+            setPose(dot, art.pose("aim"))
+            dot.zPosition = 16
+            turf.addChild(dot)
+            dots.append(dot)
+            let ground = SKSpriteNode(color: .black.withAlphaComponent(0.55), size: CGSize(width: 3, height: 3))
+            ground.zPosition = 3
+            turf.addChild(ground)
+            dotShadows.append(ground)
+        }
+        setPose(marker, art.pose("bouncespot"))
+        marker.colorBlendFactor = 1
+        marker.color = gold
+        marker.alpha = 0.72
+        marker.zPosition = 3
+        setPose(star, art.pose("star_s"))
+        star.colorBlendFactor = 1
+        star.color = gold
+        star.zPosition = 14
+        football.zPosition = 15
+        ballShadow.zPosition = 3
+        for n in [marker, star, football, ballShadow] { turf.addChild(n) }
+        for panel in [topPanel, bottomPanel] {
+            panel.zPosition = 40
+            panel.alpha = 0.95
+            addChild(panel)
+        }
+        for label in [topLabel, bottomLabel] {
+            label.zPosition = 41
+            label.fontColor = .white
             label.verticalAlignmentMode = .center
-            label.zPosition = 7
+            label.fontSize = 9
             addChild(label)
         }
-        status.position = CGPoint(x: 218, y: 257)
-        hint.position = CGPoint(x: 240, y: 13)
-        clockBar.anchorPoint = .zero
-        clockBar.position = CGPoint(x: 0, y: 244)
-        clockBar.zPosition = 8
-        addChild(clockBar)
-        drawPlay()
+        topLabel.fontSize = 10
+        placeHUD()
+        drawRoutes()
+        pan(reset: true, delta: 0)
+        render()
     }
 
-    func newDrive() {
-        drill = PassingDrill()
-        beginSnap()
+    private func placeHUD() {
+        topPanel.position = CGPoint(x: size.width / 2, y: 257)
+        topLabel.position = topPanel.position
+        bottomPanel.position = CGPoint(x: size.width / 2, y: 15)
+        bottomLabel.position = bottomPanel.position
     }
 
-    func nextSnap() {
-        drill.nextPlay()
-        beginSnap()
+    private func setPose(_ node: SKSpriteNode, _ pose: FieldArt.Pose, facing: Double = 1) {
+        if node.texture !== pose.texture {
+            node.texture = pose.texture
+            node.size = pose.texture.size()
+            node.anchorPoint = pose.pivot
+        }
+        node.xScale = facing < 0 ? -2 : 2
+        node.yScale = 2
     }
 
-    private func beginSnap() {
-        finger = nil
-        lastTime = nil
+    func start(live: Bool) {
+        self.live = live
+        catches = 0
+        attempts = 0
+        reset()
         screen = .playing
-        drawPlay()
+    }
+
+    private func reset() {
+        mainTouch = nil
+        modeTouch = nil
+        steerOrigin = nil
+        lastTime = nil
+        idle = 0
+        model = PassingDrill(concept: concept, strength: strength, live: live, extended: extended)
+        drawRoutes()
+        pan(reset: true, delta: 0)
+        render()
     }
 
     func pauseGame() {
         guard screen == .playing else { return }
-        finger = nil
-        if drill.phase == .aiming { drill.resetSnap() }
+        if model.phase == .aiming || model.phase == .ready { reset() }
+        mainTouch = nil
+        modeTouch = nil
+        steerOrigin = nil
         screen = .paused
     }
 
-    func resumeGame() { beginSnap() }
+    func resumeGame() {
+        lastTime = nil
+        screen = .playing
+    }
 
-    func home() {
-        finger = nil
-        screen = .menu
+    func home() { screen = .menu }
+
+    private func drawRoutes() {
+        routes.removeAllChildren()
+        for route in model.routes {
+            let points = route.points
+            guard let first = points.first, let last = points.last else { continue }
+            let path = CGMutablePath()
+            path.move(to: first.cg)
+            for p in points.dropFirst() { path.addLine(to: p.cg) }
+            let direction = (last - points[points.count-2]).unit
+            let end = last - direction * 13
+            let normal = Point(-direction.y, direction.x) * 8
+            path.move(to: (end + normal).cg)
+            path.addLine(to: last.cg)
+            path.addLine(to: (end - normal).cg)
+            for back in [true, false] {
+                let line = SKShapeNode(path: path)
+                line.strokeColor = back ? .black : gold
+                line.alpha = back ? 0.43 : 0.95
+                line.lineJoin = .round
+                line.lineCap = .round
+                line.lineWidth = back ? 7 : 4.5
+                line.position.y = back ? -2 : 0
+                line.zPosition = back ? 0 : 0.1
+                routes.addChild(line)
+            }
+        }
+    }
+
+    private func pan(reset: Bool, delta: Double) {
+        let aiming = model.phase == .ready || model.phase == .aiming
+        let ball = model.ballSpot
+        let farthest = model.receivers.map { ($0.pos - model.qb.pos).length }.max() ?? 300
+        let aimZoom = min(2, max(1.6, 3.2 - 360 / max(1, farthest)))
+        let ideal = aiming ? aimZoom : 1.2
+        if reset { zoom = 2 }
+        else { zoom += (ideal - zoom) * (1 - pow(0.98, delta * 60)) }
+        let w = Double(size.width) * zoom, h = 270 * zoom
+        let requested = Point(ball.x - w * (aiming ? 0.4 : 0.5), (aiming ? 260 : ball.y) - h / 2)
+        let gain = reset ? 1 : 1 - pow(0.97, delta * 60)
+        let p = cameraOrigin + (requested - cameraOrigin) * gain
+        cameraOrigin = Point(max(0, min(2600 - w, p.x)), max(0, min(540 - h, p.y)))
+        turf.setScale(CGFloat(1 / zoom))
+        turf.position = (cameraOrigin * (-1 / zoom)).cg
     }
 
     override func update(_ currentTime: TimeInterval) {
         guard screen == .playing else { return }
-        let delta = max(0, min(currentTime - (lastTime ?? currentTime), 0.1))
+        let dt = max(0, min(currentTime - (lastTime ?? currentTime), 0.12))
         lastTime = currentTime
-        guard drill.phase == .inFlight || drill.phase == .aiming else { return }
-        drill.advance(delta)
-        drawPlay()
-        if drill.phase == .dead {
-            finger = nil
-            if drill.points > best {
-                best = drill.points
-                UserDefaults.standard.set(best, forKey: "bestDrive")
-            }
-            screen = .result
+        if model.phase == .dead { idle += dt; return }
+        if model.phase == .ready { return }
+        model.advance(dt)
+        if model.phase == .dead {
+            attempts += 1
+            if let i = model.carrier, i >= 0 { catches += 1 }
+            mainTouch = nil
+            modeTouch = nil
+            steerOrigin = nil
+            idle = 0
         }
+        pan(reset: false, delta: dt)
+        render()
     }
 
-    private func drawPlay() {
-        guard players.count == 6 else { return }
-        let locations = [PassingDrill.passer] + drill.receivers(at: drill.clock) + drill.defenders(at: drill.clock)
-        let animated = drill.phase == .aiming || drill.phase == .inFlight
-        for i in locations.indices {
-            var pos = locations[i].cg
-            pos.x.round()
-            pos.y.round()
-            players[i].position = pos
-            shadows[i].position = CGPoint(x: pos.x + 2, y: pos.y - 11)
-            let stride = animated && i > 0 ? 1 + (Int(drill.clock * 9) + i) % 2 : 0
-            players[i].texture = frames[i < 3 ? 0 : 1][stride]
+    private func showPlayer(_ index: Int, _ p: Point, _ key: String, frame: Int = 0,
+                            facing: Double = 1, away: Bool = false) {
+        let n = players[index]
+        n.isHidden = false
+        setPose(n, art.pose(key, frame: frame, away: away), facing: facing)
+        n.position = p.cg
+        n.zPosition = 10 - CGFloat(p.y / 100)
+        shadows[index].position = p.cg
+        shadows[index].isHidden = false
+    }
+
+    private func render() {
+        guard players.count == 19 else { return }
+        let ready = model.phase == .ready, air = model.phase == .inFlight
+        let aiming = model.phase == .aiming, dead = model.phase == .dead
+        let t = model.ticks
+        routes.isHidden = !ready
+        let qb = model.qb.pos
+        if model.carrier == -1 {
+            showPlayer(0, qb, "run_ball", frame: t / 6, facing: model.qb.facing)
+        } else if ready {
+            showPlayer(0, qb, "stand_ball")
+        } else if aiming {
+            let long = (model.pull?.vector.length ?? 0) > 85
+            showPlayer(0, qb, long && t > 30 ? "qb_aim" : "qb_walk", frame: long && t > 30 ? 0 : t / 10)
+        } else {
+            showPlayer(0, qb, t - model.releasedAt < 13 ? "qb_throw" : "stand")
         }
-        let point = drill.ball.cg
-        ballNode.position = CGPoint(x: point.x + (drill.phase == .inFlight ? 0 : 5),
-                                    y: point.y + CGFloat(drill.height))
-        ballNode.zRotation = drill.phase == .inFlight ? CGFloat(drill.fraction * 12) : 0.4
-        groundBall.position = CGPoint(x: point.x, y: point.y - 9)
-        guide.isHidden = drill.phase != .aiming
-        if !guide.isHidden {
-            for (i, dot) in guide.children.enumerated() {
-                let t = Double(i + 1) / Double(guide.children.count)
-                dot.position = PassingDrill.passer.towards(drill.target, fraction: t).cg
+        for (i, r) in model.receivers.enumerated() {
+            let key = model.carrier == i ? "run_ball" : (ready || r.velocity.length < 0.13 ? "stand" : "run")
+            showPlayer(i + 1, r.pos, key, frame: Int(r.stride / 9), facing: r.facing)
+        }
+        for i in 5...8 {
+            players[i].isHidden = true
+            shadows[i].isHidden = true
+        }
+        for (i, db) in model.coverage.enumerated() {
+            let look = ready ? "stand" : (aiming && i < 2 ? "jockey" : "run")
+            showPlayer(5 + i, db.pos, look, frame: Int(db.stride / 10), facing: ready || aiming ? -1 : db.facing, away: true)
+        }
+        for i in 0..<5 {
+            let side = Double(i - 2)
+            let y = 240 + 21 * side
+            let drift = ready ? 0 : min(Double(t) * 0.26, 26) + 4 * sin(Double(t)/11 + side)
+            let x = PassingDrill.line - 11 - drift
+            let frame = (t / 11 + i) % 2
+            showPlayer(9 + i, Point(x, y), ready ? "stand" : "wrestle", frame: frame)
+            if live {
+                let rush = (i == 0 || i == 4) ? max(0, Double(t - 190)) / 110 : 0
+                let pressure = aiming ? min(1, rush) : 0
+                let start = Point(x + (ready ? 31 : 19), y)
+                let defender = start + (qb - start) * pressure
+                showPlayer(14 + i, defender, ready ? "stand" : (pressure > 0 ? "run" : "wrestle"),
+                           frame: frame, facing: -1, away: true)
+            } else {
+                players[14 + i].isHidden = true
+                shadows[14 + i].isHidden = true
             }
         }
-        clockBar.xScale = CGFloat(max(0, 1 - drill.clock / PassingDrill.pocket))
-        clockBar.color = clockBar.xScale < 0.25 ? .systemRed : FieldArt.gold
-        status.text = "PASS  \(drill.attempt)/5      CATCHES  \(drill.completions)      PTS  \(drill.points)      BEST  \(best)"
-        switch drill.phase {
-        case .ready: hint.text = "HOLD THE FIELD TO START  •  DRAG TO AIM  •  LIFT TO PASS"
-        case .aiming: hint.text = "LEAD A GOLD RECEIVER  •  RELEASE BEFORE THE BAR RUNS OUT"
-        case .inFlight: hint.text = "PASS IN FLIGHT"
-        case .dead: hint.text = drill.outcome?.rawValue.uppercased()
+        star.position = (model.ballSpot + Point(0, 41)).cg
+        star.isHidden = air || dead
+        for i in dots.indices {
+            let visible = aiming && i < model.dots.count
+            dots[i].isHidden = !visible
+            dotShadows[i].isHidden = !visible
+            if visible {
+                let f = model.dots[i]
+                dotShadows[i].position = (qb + f.ground).cg
+                dots[i].position = (qb + f.ground + Point(0, f.height)).cg
+            }
+        }
+        marker.isHidden = !air
+        marker.position = (model.landing - Point(16, 0)).cg
+        let showBall = model.flight != nil && model.carrier == nil
+        football.isHidden = !showBall
+        ballShadow.isHidden = !showBall
+        if showBall, let f = model.flight {
+            setPose(football, art.pose("ball1", frame: f.tick / 3))
+            football.position = (f.ground + Point(0, max(0, f.height))).cg
+            ballShadow.position = f.ground.cg
+            football.zRotation = CGFloat(atan2(f.heading.y * f.speed + f.vertical, f.heading.x * f.speed))
+        }
+        let label = PassingDrill.playNames[concept].uppercased()
+        let pass = model.mode.rawValue
+        let tally = "\(catches)/\(attempts)"
+        topLabel.text = "\(label)    •    \(pass)    •    REC  \(tally)"
+        bottomLabel.fontColor = .white
+        if let result = model.result {
+            let yards = model.carrier != nil ? "  \(model.gained) YD" : ""
+            bottomLabel.text = result.rawValue + yards + "    •    TAP TO REPEAT"
+            bottomLabel.fontColor = gold
+        } else if ready {
+            bottomLabel.text = "PULL LEFT TO SNAP    •    LIFT TO THROW"
+        } else if aiming {
+            if model.pull?.keeper == true {
+                bottomLabel.text = "RELEASE FOR QB RUN"
+            } else {
+                let strength = Int(min(100, model.pull?.vector.length ?? 0))
+                let next = model.mode.cycled(extended: extended).rawValue
+                bottomLabel.text = "\(strength)%    •    TAP 2ND FINGER FOR \(next)"
+            }
+        } else if air {
+            bottomLabel.text = "PASS IN FLIGHT"
+        } else {
+            bottomLabel.text = "DRAG TO RUN"
         }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard screen == .playing, drill.phase == .ready, let t = touches.first else { return }
-        let loc = t.location(in: self)
-        guard loc.y > 28 && loc.y < 242 else { return }
-        finger = t
-        drill.aim(at: Point(loc))
-        drawPlay()
+        guard screen == .playing else { return }
+        for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+            if model.phase == .dead {
+                guard idle > 0.18 else { continue }
+                reset()
+            }
+            if mainTouch == nil {
+                let spot = Point(touch.location(in: self))
+                if model.phase == .running {
+                    mainTouch = touch
+                    steerOrigin = spot
+                } else if model.phase == .ready {
+                    mainTouch = touch
+                    model.touchDown(spot)
+                }
+            } else if modeTouch == nil && model.phase != .running {
+                modeTouch = touch
+            }
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = finger, touches.contains(t) else { return }
-        drill.aim(at: Point(t.location(in: self)))
+        guard screen == .playing, let touch = mainTouch, touches.contains(touch) else { return }
+        let point = Point(touch.location(in: self))
+        if let origin = steerOrigin {
+            let offset = point - origin
+            model.steer(offset)
+            if offset.length > 36 { steerOrigin = point - offset.unit * 36 }
+        } else {
+            model.drag(point)
+            render()
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = finger, touches.contains(t) else { return }
-        drill.release(at: Point(t.location(in: self)))
-        finger = nil
+        guard screen == .playing else { return }
+        if let secondary = modeTouch, touches.contains(secondary) {
+            modeTouch = nil
+            if let primary = mainTouch, !touches.contains(primary) { model.secondFinger() }
+        }
+        if let touch = mainTouch, touches.contains(touch) {
+            if steerOrigin == nil { model.lift(Point(touch.location(in: self))) }
+            mainTouch = nil
+            modeTouch = nil
+            steerOrigin = nil
+        }
+        render()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard finger != nil else { return }
-        finger = nil
-        drill.resetSnap()
-        drawPlay()
+        if let secondary = modeTouch, touches.contains(secondary) { modeTouch = nil }
+        guard let touch = mainTouch, touches.contains(touch) else { return }
+        mainTouch = nil
+        modeTouch = nil
+        steerOrigin = nil
+        model.cancelGesture()
+        render()
     }
 }

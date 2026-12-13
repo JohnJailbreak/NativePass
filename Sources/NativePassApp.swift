@@ -58,96 +58,125 @@ private struct PlayView: View {
         GeometryReader { geo in
             let scale = min(geo.size.width / 480, geo.size.height / 270)
             ZStack {
-                Color(FieldArt.ink).ignoresSafeArea()
                 SpriteView(scene: scene, preferredFramesPerSecond: 60)
-                    .frame(width: 480 * scale, height: 270 * scale)
+                    .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(scene.screen == .playing)
-                    .accessibilityLabel("Passing drill. Hold on the field, drag to aim, then lift to pass.")
+                    .onAppear { scene.fit(geo.size) }
+                    .onChange(of: geo.size) { value in scene.fit(value) }
+                    .accessibilityLabel("Pull left on the field and lift to throw.")
                 if scene.screen == .playing {
                     Button(action: scene.pauseGame) {
                         Image(systemName: "pause.fill")
                             .font(.system(size: 11 * scale, weight: .black))
                             .foregroundColor(.white)
-                            .frame(width: max(44, 39 * scale), height: max(44, 27 * scale))
+                            .frame(width: 31 * scale, height: 20 * scale)
+                            .background(navy)
+                            .frame(width: max(44, 42 * scale), height: max(44, 28 * scale))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Pause")
-                    .position(x: geo.size.width/2 + 214*scale, y: geo.size.height/2 - 122*scale)
+                    .position(x: geo.size.width/2 + 192*scale, y: geo.size.height/2 - 122*scale)
                 } else {
-                    panel.frame(width: 480, height: 270).scaleEffect(scale)
+                    Color.black.opacity(0.52)
+                    if scene.screen == .menu {
+                        menu.frame(width: 480, height: 270).scaleEffect(scale)
+                    } else {
+                        timeout.frame(width: 480, height: 270).scaleEffect(scale)
+                    }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea()
         .onChange(of: life) { phase in
             if phase != .active { scene.pauseGame() }
         }
     }
 
-    private var heading: String {
-        switch scene.screen {
-        case .paused: return "TIMEOUT"
-        case .result: return scene.drill.outcome?.rawValue.uppercased() ?? "PLAY OVER"
-        default: return "PASSING DRILL"
+    private func setting(_ text: String, _ value: String, width: CGFloat,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Text(text)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
+                Text(value)
+                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                    .foregroundColor(gold)
+            }
+            .frame(width: width, height: 39)
+            .background(Color.black.opacity(0.24))
+            .overlay(StepFrame().stroke(.white.opacity(0.65), lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var menu: some View {
+        ZStack {
+            StepFrame().fill(navy)
+            StepFrame().stroke(.white, lineWidth: 2)
+            VStack(spacing: 10) {
+                Text("NATIVE PASS")
+                    .font(.system(size: 24, weight: .black, design: .monospaced))
+                    .foregroundColor(gold)
+                VStack(spacing: 4) {
+                    Text("Pull left to snap. Lift to throw.")
+                    Text("Pull farther for depth. Tap a second finger for a bullet.")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                }
+                HStack(spacing: 9) {
+                    setting("ROUTE  ›", PassingDrill.playNames[scene.concept].uppercased(), width: 124) {
+                        scene.concept = (scene.concept + 1) % PassingDrill.playNames.count
+                    }
+                    setting("QB ARM  ›", "\(scene.strength) / 10", width: 78) {
+                        scene.strength = scene.strength % 10 + 1
+                    }
+                    setting("PASS STYLE  ›", scene.extended ? "EXTENDED" : "ORIGINAL", width: 108) {
+                        scene.extended.toggle()
+                    }
+                }
+                Text(scene.extended ? "NORMAL  ›  BULLET  ›  LOB  ›  NORMAL" : "NORMAL  ›  BULLET  ›  NORMAL")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                HStack(spacing: 19) {
+                    Button("DRILLS") { scene.start(live: false) }.buttonStyle(ArcadeButton(primary: true))
+                    Button("LIVE") { scene.start(live: true) }.buttonStyle(ArcadeButton(primary: false))
+                }
+                Text("DRILLS  Free practice      LIVE  Coverage + pressure")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+            }
+            .foregroundColor(.white)
+            .font(.system(size: 12, weight: .bold, design: .monospaced))
+        }
+        .frame(width: 394, height: 222)
+        .overlay(alignment: .top) {
+            Text("  PASSING PRACTICE  •  0.2  ")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundColor(.white)
+                .background(navy)
+                .offset(y: -6)
         }
     }
 
-    private var panel: some View {
-        let game = scene.drill
-        let menu = scene.screen == .menu
-        let end = scene.screen == .result && game.finalPlay
-        return ZStack {
-            if menu { navy } else { Color.black.opacity(0.54) }
-            VStack(spacing: 15) {
-                ZStack {
-                    StepFrame().fill(navy)
-                    StepFrame().stroke(.white, lineWidth: 2)
-                    VStack(spacing: 8) {
-                        Text(heading)
-                            .font(.system(size: 26, weight: .black, design: .monospaced))
-                            .foregroundColor(gold)
-                        if menu {
-                            Text("Hold on the field to start a play.")
-                            Text("Drag ahead of a gold jersey and lift to throw.")
-                            Text("5 PASSES    •    60 PTS PER TD    •    BEST  \(scene.best)")
-                                .foregroundColor(gold)
-                        } else if scene.screen == .paused {
-                            Text("PASS  \(game.attempt) / 5     •     \(game.points) PTS")
-                            Text("Aim ahead of your receiver. Avoid red jerseys.")
-                        } else {
-                            Text("+\(game.gained) PTS     •     \(game.completions) / \(game.attempt) CAUGHT")
-                            Text("\(end ? "FINAL" : "SCORE")  \(game.points)     •     BEST  \(scene.best)")
-                                .foregroundColor(gold)
-                        }
-                    }
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 8)
-                }
-                .frame(width: 362, height: 132)
-                .overlay(alignment: .top) {
-                    Text(menu ? "NATIVE PASS" : (end ? "DRIVE COMPLETE" : "PASS  \(game.attempt) / 5"))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 9)
-                        .background(navy)
-                        .offset(y: -7)
-                }
+    private var timeout: some View {
+        ZStack {
+            StepFrame().fill(navy)
+            StepFrame().stroke(.white, lineWidth: 2)
+            VStack(spacing: 12) {
+                Text("TIMEOUT")
+                    .font(.system(size: 21, weight: .black, design: .monospaced))
+                    .foregroundColor(gold)
+                Text("Pull down-left to throw toward the top right.")
+                Text("Slide back to the start and lift for a QB run.")
                 HStack(spacing: 16) {
-                    if !menu {
-                        Button("MENU", action: scene.home).buttonStyle(ArcadeButton(primary: false))
-                    }
-                    if scene.screen == .paused {
-                        Button("RESUME", action: scene.resumeGame).buttonStyle(ArcadeButton(primary: true))
-                    } else if menu || end {
-                        Button(menu ? "START" : "PLAY AGAIN", action: scene.newDrive)
-                            .buttonStyle(ArcadeButton(primary: true))
-                    } else {
-                        Button("NEXT PASS", action: scene.nextSnap).buttonStyle(ArcadeButton(primary: true))
-                    }
+                    Button("MENU", action: scene.home).buttonStyle(ArcadeButton(primary: false))
+                    Button("RESUME", action: scene.resumeGame).buttonStyle(ArcadeButton(primary: true))
                 }
             }
+            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .foregroundColor(.white)
         }
+        .frame(width: 368, height: 160)
     }
 }
