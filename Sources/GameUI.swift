@@ -14,12 +14,25 @@ extension Desk {
             return substitute
         }
     }
+    func pickRoute() {
+        screen(); header("PASSING CONCEPTS") { self.practice() }
+        let list = scroll(box(9,33,462,189),(Playbook.templates.count+2)/3,30)
+        for (i,play) in Playbook.templates.enumerated() {
+            let color = [0x1f6953,0x245b9b,0x813951][play.group]
+            key(play.name.uppercased(),box(4+CGFloat(i%3)*153,CGFloat(i/3)*30,146,25),i==concept ? gold:color,8,list) {
+                self.concept = i; self.practice()
+            }
+        }
+        for (i,name) in ["QUICK","INTERMEDIATE","DEEP"].enumerated() {
+            text(name,box(63+CGFloat(i)*132,236,126,21),8).backgroundColor = rgba([0x1f6953,0x245b9b,0x813951][i])
+        }
+    }
     func practice() {
         screen(); drill = true; linked = false
         header("PASSING PRACTICE") { self.home(1) }
         frame("SETUP",box(53,58,374,108))
         key("ROUTE\n"+PassingDrill.playNames[concept].uppercased(),box(65,80,118,52)) {
-            self.concept = (self.concept+1)%PassingDrill.playNames.count; self.practice()
+            self.pickRoute()
         }
         key("ARM\n\(arm) / 10",box(193,80,87,52)) { self.arm = self.arm%10+1; self.practice() }
         key("STYLE\n"+(prefs.extended ? "EXTENDED":"ORIGINAL"),box(290,80,118,52)) {
@@ -109,7 +122,8 @@ extension Desk {
         snap()
     }
     func snap(returning: Bool = false,change: Bool = true) {
-        if change { concept = Int.random(in:0..<PassingDrill.playNames.count) }
+        if change { concept = Playbook.choose(down:match.downs,need:match.distance,yard:match.ball,avoiding:concept) }
+        let formation = change ? Int.random(in:0..<10):scene.result.formation
         let side = match.side
         let offense = rosters[side]
         let qb = offense.first { $0.position == "QB" && $0.eligible }
@@ -123,8 +137,9 @@ extension Desk {
         let pattern = defensive ? coverage : Int.random(in:0...2)
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,
-                                 accuracy:ratings[0],speed:pace,edge:edge)
+                                 accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0)
         if returning { model.giveBall(returnKick:true) }
+        passed = false
         scene.play(model,side:side,defense:defensive,line:match.line,labels:prefs.labels ? shortNames:[],steer:prefs.steer)
         liveHUD()
     }
@@ -166,17 +181,22 @@ extension Desk {
             phaseButton = key(defensive ? "CALL · "+name:name,box(7,7,108,21),ink,7) {
                 guard self.scene.preSnap else { return }
                 if self.defensive { self.coverage = (self.coverage+1)%4 }
-                else if self.calls>0 { self.calls -= 1; self.concept = (self.concept+1)%5 }
+                else if self.calls>0 { self.calls -= 1; self.concept = Playbook.choose(down:self.match.downs,need:self.match.distance,yard:self.match.ball,avoiding:self.concept) }
                 else { return }
+                Audio.shared.cue("audible")
                 self.snap(change:false)
             }
-            let hint = defensive ? "TAP A DEFENDER TO SNAP":(humans[0] && humans[1] ? "PLAYER \(match.side+1)  ·  OFFENSE":PassingDrill.playNames[concept].uppercased())
+            let hint = defensive ? "TAP A DEFENDER TO SNAP":(humans[0] && humans[1] ? "PLAYER \(match.side+1)  ·  OFFENSE":(Playbook.formations[scene.result.formation]+" · "+PassingDrill.playNames[concept]).uppercased())
             text(hint,box(120,5,241,22),8,white,bar).backgroundColor = UIColor.black.withAlphaComponent(0.58)
         }
         timer = Timer.scheduledTimer(withTimeInterval:0.045,repeats:true) { [weak self] _ in self?.watchPlay() }
     }
     func watchPlay() {
         if scene.replaying { return }
+        if !passed && scene.result.flight != nil {
+            passed = true
+            Audio.shared.cue("throw")
+        }
         if !scene.preSnap { snapBar?.removeFromSuperview(); phaseButton?.removeFromSuperview() }
         if !match.ot && !match.tryPlay {
             let t = max(0,match.clock-scene.elapsed)
@@ -185,12 +205,17 @@ extension Desk {
         if scene.endPlay {
             timer?.invalidate(); timer = nil
             if prefs.vibration { UIImpactFeedbackGenerator(style:.light).impactOccurred() }
+            let play = scene.result
+            if play.result == .touchdown { Audio.shared.cue("audience_fg",0.62) }
+            else if play.result == .pick || play.result == .miss { Audio.shared.cue("audience_dis",0.32) }
+            else if play.carrier != nil || play.result == .sack { Audio.shared.cue("tackle",0.76) }
             postPlay()
         }
     }
     func postPlay() {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
-        let p = scene.result, result = p.result?.rawValue ?? "DOWN"
+        let p = scene.result
+        let result = p.result == .keeper && p.handoff ? (p.returning ? "KICK RETURN":"RUSH") : (p.result?.rawValue ?? "DOWN")
         let yards = p.carrier != nil || p.result == .sack ? "   \(p.gained) YD":""
         let b = panel(box(108,12,264,28),0,0.83)
         text(result+yards,b.bounds,11,gold,b)
@@ -214,6 +239,7 @@ extension Desk {
         scoreBug()
     }
     func pausePage() {
+        Audio.shared.cue("timeout",0.35)
         scene.pauseGame(); screen(); text("TIMEOUT",box(20,23,440,30),16,gold)
         key("RESUME",box(146,68,188,30),sand) { self.scene.resumeGame(); self.liveHUD() }
         if drill { key("PRACTICE",box(146,115,188,30)) { self.practice() }; return }
@@ -251,6 +277,7 @@ extension Desk {
             let value = Double(marker.frame.minX-60)/356
             if let strength = self.power {
                 self.timer?.invalidate()
+                Audio.shared.cue("kick")
                 let accuracy = abs(value-0.5)
                 let pos = punt ? "P":"K"
                 let skill = self.rosters[self.match.side].first { $0.position==pos }?.rating ?? 5
@@ -272,6 +299,7 @@ extension Desk {
         }
     }
     func finalScore() {
+        Audio.shared.cue("success")
         if linked { save(match) }
         boxScore(true)
     }
