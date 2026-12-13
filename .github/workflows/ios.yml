@@ -31,6 +31,38 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/Derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Exercise the native screens in an iPhone simulator
+        if: github.ref == 'refs/heads/native-offline'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list -j devices available | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(i["udid"] for k in sorted(d,reverse=True) if "iOS" in k for i in d[k] if i["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
+          xcodebuild -quiet -project NativePass.xcodeproj -scheme NativePass -configuration Debug \
+            -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/Smoke" build
+          app="$RUNNER_TEMP/Smoke/Build/Products/Debug-iphonesimulator/NativePass.app"
+          bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          xcrun simctl bootstatus "$device"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/stdout.log" --stderr="$RUNNER_TEMP/stderr.log" "$device" "$bundle" -OfflineSmoke
+          dir=$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents
+          for attempt in {1..45}; do
+            if test -f "$dir/smoke-ok.txt"; then break; fi
+            sleep 1
+          done
+          ls -lh "$dir"
+          tail -50 "$RUNNER_TEMP/stderr.log" || true
+          test -f "$dir/smoke-ok.txt"
+          mkdir -p "$RUNNER_TEMP/screens"
+          cp "$dir"/*.png "$RUNNER_TEMP/screens/"
+          xcrun simctl shutdown "$device"
+      - name: Keep test screenshots
+        if: github.ref == 'refs/heads/native-offline'
+        uses: actions/upload-artifact@v6
+        with:
+          name: NativePass-simulator
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
       - name: Package unsigned app
         run: |
           set -euo pipefail
