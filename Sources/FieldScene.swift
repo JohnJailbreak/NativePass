@@ -23,6 +23,7 @@ final class FieldScene: SKScene, ObservableObject {
     private weak var modeTouch: UITouch?
     private var steerOrigin: Point?
     var art = FieldArt()
+    var timeScale = 1.0
     @Published var preSnap = false
     @Published var endPlay = false
     @Published var replaying = false
@@ -355,7 +356,7 @@ final class FieldScene: SKScene, ObservableObject {
         if model.phase == .ready { return }
         if contest && preSnap { preSnap = false }
         if defending && model.phase == .aiming && model.ticks >= cpuTicks { model.throwCPU() }
-        model.advance(dt)
+        model.advance(dt * timeScale)
         if contest {
             if (frames.last?.ticks ?? -3) + 3 <= model.ticks { frames.append(model) }
             if elapsed != model.ticks/60 { elapsed = model.ticks/60 }
