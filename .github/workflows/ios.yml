@@ -1,15 +1,15 @@
-name: Build native iOS demo
+name: NativePass iOS
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, native-offline]
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-latest
-    timeout-minutes: 15
+    runs-on: macos-15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
         with:
@@ -19,6 +19,11 @@ jobs:
           set -euo pipefail
           xcrun swiftc Sources/PassingDrill.swift Tests/main.swift -o "$RUNNER_TEMP/drill-tests"
           "$RUNNER_TEMP/drill-tests"
+      - name: Validate offline tables and full season simulations
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O Sources/{PassingDrill,Match,CollegeData,SchoolData,College}.swift Tests/Offline.swift -o "$RUNNER_TEMP/season-tests"
+          "$RUNNER_TEMP/season-tests"
       - name: Compile the iOS app
         run: |
           set -euo pipefail
@@ -26,11 +31,69 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/Derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Exercise the native screens in an iPhone simulator
+        if: github.ref == 'refs/heads/native-offline'
+        timeout-minutes: 11
+        run: |
+          set -euo pipefail
+          echo "Building the simulator app"
+          xcodebuild -quiet -project NativePass.xcodeproj -scheme NativePass -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -sdk iphonesimulator \
+            -derivedDataPath "$RUNNER_TEMP/Smoke" ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" build
+          app="$RUNNER_TEMP/Smoke/Build/Products/Debug-iphonesimulator/NativePass.app"
+          bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          xcrun simctl list runtimes
+          device=$(xcrun simctl list -j devices available | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(i["udid"] for k in sorted(d,key=lambda x:("iOS-18-" not in x,x)) if "iOS-" in k for i in d[k] if i["name"].startswith("iPhone")))')
+          xcrun simctl list devices available | grep "$device"
+          echo "Booting $device"
+          xcrun simctl bootstatus "$device" -b
+          echo "Installing $bundle"
+          xcrun simctl install "$device" "$app"
+          echo "Launching the offline smoke checks"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/stdout.log" --stderr="$RUNNER_TEMP/stderr.log" "$device" "$bundle" -OfflineSmoke
+          dir=$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents
+          for attempt in {1..100}; do
+            if test -f "$dir/smoke-ok.txt"; then break; fi
+            sleep 1
+          done
+          ls -lh "$dir"
+          tail -50 "$RUNNER_TEMP/stderr.log" || true
+          test -f "$dir/smoke-ok.txt"
+          mkdir -p "$RUNNER_TEMP/screens"
+          cp "$dir"/*.png "$RUNNER_TEMP/screens/"
+          xcrun simctl shutdown "$device"
+      - name: Keep test screenshots
+        if: github.ref == 'refs/heads/native-offline'
+        uses: actions/upload-artifact@v6
+        with:
+          name: NativePass-simulator
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
       - name: Package unsigned app
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/NativePass.app"
           test -x "$app/NativePass"
+          # Create the loose icon set from the same cover the app displays.
+          python3 - "$app" <<'PY'
+          import base64, pathlib, plistlib, re, subprocess, sys, tempfile, zlib
+          app = pathlib.Path(sys.argv[1])
+          table = pathlib.Path("Sources/CollegeData.swift").read_text()
+          raw = re.search(r'let cover = unpack\(\d+, """(.*?)"""', table, re.S)[1]
+          with tempfile.TemporaryDirectory() as temp:
+              cover = pathlib.Path(temp) / "Cover.png"
+              cover.write_bytes(zlib.decompress(base64.b64decode(raw), -15))
+              icons = {"AppIcon60@2x":120, "AppIcon60@3x":180, "AppIcon76@2x~ipad":152, "AppIcon83.5@2x~ipad":167}
+              for name, size in icons.items():
+                  output = app / (name + ".png")
+                  subprocess.run(["sips", "-z", str(size), str(size), str(cover), "--out", str(output)], check=True)
+                  assert output.read_bytes().startswith(b"\x89PNG")
+          info = app / "Info.plist"
+          plist = plistlib.loads(info.read_bytes())
+          plist["CFBundleIcons"] = {"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60"]}}
+          plist["CFBundleIcons~ipad"] = {"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon76","AppIcon83.5"]}}
+          info.write_bytes(plistlib.dumps(plist, fmt=plistlib.FMT_BINARY))
+          PY
           plutil -lint "$app/Info.plist"
           mkdir -p Payload
           ditto "$app" Payload/NativePass.app
@@ -41,7 +104,6 @@ jobs:
           name: NativePass-unsigned
           path: NativePass-unsigned.ipa
           if-no-files-found: error
-
 
   release:
     name: Publish IPA to Releases

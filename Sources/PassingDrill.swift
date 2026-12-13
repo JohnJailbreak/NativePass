@@ -205,18 +205,292 @@ struct Runner {
     }
 }
 
+// passConcepts, expandedConceptGroup, formationPoints and customRoutePoints
+// in offense-rework.js. Convert the original downward Y axis to SpriteKit.
+enum Playbook {
+    static let formations = ["Spread Gun","Trips Shotgun","Ace / Singleback","Pistol H-Back",
+                             "Spread Empty","Gun Bunch","I-Form Flex","Gun Stack",
+                             "Pistol Sniffer","Empty Double Stack"]
+    static let templates: [(name:String,group:Int,weight:Int,pattern:String)] = [
+        ("Verticals", 2, 7, "streak seam seam streak"),
+        ("Post dig", 2, 7, "post dig1 slant flat"),
+        ("Flood", 1, 7, "streak out3 flat drag"),
+        ("Slants", 0, 7, "quick_slant quick_slant quick_slant quick_slant"),
+        ("Drive", 1, 7, "dig2 drag streak flat"),
+        ("Stick", 0, 7, "hitch out1 slant flat"),
+        ("Bench", 0, 7, "out2 out1 out2 out1"),
+        ("Spacing", 0, 7, "spacing_sit spacing_sit spacing_sit flat"),
+        ("Mesh", 1, 7, "mesh_low mesh_high out2 corner"),
+        ("Quick outs", 0, 2, "out1 out2 slant drag"),
+        ("Curl flat", 0, 7, "dig1 flat drag slant"),
+        ("Levels", 1, 7, "dig1 dig3 flat drag"),
+        ("Comeback", 1, 7, "comeback flat slant drag"),
+        ("Vertical mix", 2, 2, "streak post corner dig2"),
+        ("Shallow cross", 1, 7, "drag dig2 streak flat"),
+        ("Mesh sit", 0, 2, "mesh_low mesh_high hitch out2"),
+        ("Slant flat", 0, 7, "quick_slant flat quick_slant hitch"),
+        ("Smash", 1, 7, "smash hitch drag flat"),
+        ("Scissors", 2, 7, "corner post out1 drag"),
+        ("Double move", 1, 2, "sluggo inout drag hitch"),
+        ("Snag", 1, 7, "corner short_comeback flat quick_slant"),
+        ("Dagger", 2, 7, "seam dig2 drag hitch"),
+        ("Whip", 0, 2, "inout quick_slant out1 drag"),
+        ("Drive mesh", 1, 2, "mesh_low mesh_high dig1 flat"),
+        ("Sail", 1, 7, "streak corner flat drag"),
+        ("Quick game", 0, 2, "short_comeback quick_slant out1 drag"),
+        ("Quick stick out", 0, 2, "short_comeback out1 flat quick_slant"),
+        ("Double speed out", 0, 2, "out1 out1 quick_slant flat"),
+        ("Double quick slant", 0, 7, "quick_slant quick_slant out1 drag"),
+        ("Short snag", 0, 2, "short_comeback quick_slant out2 flat"),
+        ("Slant return", 0, 2, "quick_slant slant inout flat"),
+        ("Quick spacing", 0, 7, "spacing_sit spacing_sit spacing_sit out1"),
+        ("Angle spacing", 0, 2, "short_comeback angle quick_slant flat"),
+        ("Quick cross out", 0, 2, "drag out1 out2 short_comeback"),
+        ("Quick cross flat", 0, 2, "drag quick_slant flat dig1"),
+        ("Quick drive", 0, 2, "drag slant out1 flat"),
+        ("Double flat", 0, 2, "flat flat quick_slant short_comeback"),
+        ("Quick bench", 0, 7, "out1 out2 quick_slant flat"),
+        ("Quick dig out", 0, 2, "dig1 quick_slant out1 flat"),
+        ("Shallow whip", 0, 2, "inout drag flat short_comeback"),
+        ("Quick return", 0, 2, "inout short_comeback quick_slant out1"),
+        ("Short curl cross", 0, 2, "dig1 short_comeback drag out1"),
+        ("Slant out switch", 0, 2, "slant slant2 out1 out2"),
+        ("Double short out", 0, 2, "out1 out1 short_comeback drag"),
+        ("Quick pivot", 0, 2, "inout out1 flat quick_slant"),
+        ("Short cross levels", 0, 2, "drag dig1 short_comeback flat"),
+        ("Bench cross", 1, 2, "out2 out3 drag flat"),
+        ("Bench return", 1, 2, "out2 out3 short_comeback quick_slant"),
+        ("Dig flat", 1, 2, "dig1 dig2 flat short_comeback"),
+        ("Dig out", 1, 2, "dig1 dig2 out1 drag"),
+        ("Double dig", 1, 2, "dig2 dig2 quick_slant flat"),
+        ("Deep levels", 1, 2, "dig3 dig1 dig2 flat"),
+        ("Levels cross", 1, 2, "dig2 dig1 drag out2"),
+        ("Cross comeback", 1, 2, "comeback drag out1 flat"),
+        ("Comeback levels", 1, 2, "comeback dig2 short_comeback flat"),
+        ("Curl dig", 1, 2, "dig2 dig1 out2 flat"),
+        ("Curl drag", 1, 2, "dig1 dig2 drag out2"),
+        ("Corner flat", 1, 2, "corner out1 flat drag"),
+        ("Corner curl", 1, 2, "corner dig1 out2 drag"),
+        ("Corner slant", 1, 2, "corner slant out2 short_comeback"),
+        ("Corner dig", 1, 2, "corner dig1 out1 quick_slant"),
+        ("Double corner", 1, 2, "corner corner out1 flat"),
+        ("Post flat", 1, 2, "post out2 flat drag"),
+        ("Post curl", 1, 2, "post dig1 out1 drag"),
+        ("Post cross", 1, 2, "post drag dig1 out2"),
+        ("Post out", 1, 2, "post out3 quick_slant flat"),
+        ("Sail cross", 1, 2, "corner out3 drag short_comeback"),
+        ("Sail return", 1, 2, "smash inout out3 drag"),
+        ("Split levels", 1, 2, "dig3 out3 short_comeback drag"),
+        ("Split outs", 1, 2, "out3 out2 dig1 quick_slant"),
+        ("Return drive", 1, 2, "inout dig1 drag flat"),
+        ("Return corner", 1, 2, "inout corner out2 quick_slant"),
+        ("Double return", 1, 2, "inout inout dig1 flat"),
+        ("Cross switch", 1, 2, "slant2 drag dig2 short_comeback"),
+        ("Slant dig switch", 1, 2, "slant2 dig2 out3 flat"),
+        ("Staggered cross", 1, 2, "drag dig3 out1 quick_slant"),
+        ("Post streak", 2, 2, "post streak out2 flat"),
+        ("Deep over", 2, 2, "post dig3 drag flat"),
+        ("Deep scissors", 2, 2, "post corner dig1 flat"),
+        ("Double post", 2, 7, "post post out2 drag"),
+        ("Vertical dig", 2, 2, "streak dig3 out2 short_comeback"),
+        ("Vertical out", 2, 2, "streak out3 post flat"),
+        ("Sluggo cross", 2, 2, "sluggo dig2 drag flat"),
+        ("Sluggo corner", 2, 2, "sluggo corner out1 quick_slant"),
+        ("Double move deep", 2, 2, "sluggo corner out2 flat"),
+        ("Deep comeback", 2, 2, "streak comeback dig2 drag"),
+        ("Y cross", 1, 7, "deep_over streak flat post"),
+        ("Yankee", 2, 7, "post deep_over drag flat"),
+        ("Hoss", 1, 7, "hitch seam hitch seam"),
+        ("Ohio", 1, 7, "streak out2 hitch drag"),
+        ("China", 1, 7, "china corner hitch flat"),
+        ("Post wheel", 2, 7, "post wheel hitch drag"),
+        ("Curl wheel", 1, 7, "dig1 wheel slant flat"),
+        ("Slant wheel", 1, 7, "quick_slant wheel hitch drag"),
+        ("Switch verts", 2, 7, "switch_inside switch_outside streak seam"),
+        ("Divide", 2, 7, "streak bender seam streak"),
+        ("Slot fade", 1, 7, "hitch fade quick_slant flat"),
+        ("All hitches", 0, 7, "hitch hitch hitch hitch"),
+        ("All curls", 0, 7, "dig1 dig2 dig1 dig2"),
+        ("Follow", 1, 7, "drag dig1 streak flat"),
+        ("Texas", 1, 7, "angle streak out2 hitch"),
+        ("Seam comeback", 1, 7, "comeback seam quick_slant flat"),
+        ("Hank", 0, 7, "dig1 flat spacing_sit drag"),
+    ]
+
+    static func choose(down: Int, need: Int, yard: Int, avoiding: Int = -1) -> Int {
+        let mix: [Int]
+        if yard >= 92 { mix = [58,42,0] }
+        else if down>=3 && need<=2 { mix = [52,38,10] }
+        else if down>=3 && need>=8 { mix = [26,48,26] }
+        else if down==2 && need<=3 { mix = [38,43,19] }
+        else if need<=4 { mix = [45,42,13] }
+        else if need>=12 { mix = [30,46,24] }
+        else { mix = [40,45,15] }
+        let roll = Int.random(in:0..<100)
+        let group = roll < mix[0] ? 0 : (roll < mix[0]+mix[1] ? 1:2)
+        let choices = templates.indices.filter { templates[$0].group==group && $0 != avoiding }
+        var pick = Int.random(in:0..<choices.reduce(0) { $0 + templates[$1].weight })
+        for i in choices {
+            pick -= templates[i].weight
+            if pick<0 { return i }
+        }
+        return choices[0]
+    }
+
+    static func alignment(_ set: Int,_ line: Double,_ flipped: Bool) -> (qb:Point,back:Point,eligible:[Point]) {
+        func spot(_ depth: Double,_ across: Double) -> Point {
+            Point(line-depth,240 + (flipped ? -across:across))
+        }
+        var qb = spot(80,0), back = spot(120,58)
+        var wr = [spot(20,145),spot(20,95),spot(20,-145)]
+        var tight = spot(10,46)
+        switch set {
+        case 0: tight = spot(10,-46)
+        case 1:
+            wr = [spot(18,78),spot(25,105),spot(32,132)]
+            back = spot(120,-52); tight = spot(10,-64)
+        case 2,6:
+            qb = spot(28,0); back = spot(140,0)
+            if set==6 { tight = spot(60,0) }
+        case 3,8:
+            qb = spot(60,0); back = spot(140,0)
+            if set==8 { tight = spot(30,18) }
+        case 4: back = spot(120,-52); tight = spot(34,-48)
+        case 5:
+            wr = [spot(18,78),spot(31,100),spot(18,122)]; tight = spot(42,-60)
+        case 7:
+            wr = [spot(15,100),spot(35,100),spot(20,-150)]; tight = spot(10,-46)
+        case 9:
+            wr = [spot(20,-150),spot(17,120),spot(37,120)]
+            back = spot(120,-52); tight = spot(34,54)
+        default: break
+        }
+        let low = wr.map { $0.y }.min()!, high = wr.map { $0.y }.max()!
+        let shift = max(0,104-low) + min(0,376-high-max(0,104-low))
+        for i in wr.indices { wr[i].y += shift }
+        return (qb,back,[wr[0],wr[1],tight,wr[2]])
+    }
+
+    static func routes(_ index: Int,_ line: Double,_ starts: [Point]) -> [Route] {
+        let roles = templates[index].pattern.split(separator:" ").map(String.init)
+        var lanes = [Double]()
+        return (0..<4).map { i in
+            var points = [starts[i]]
+            let name = roles[i], y = starts[i].y
+            let inside = y>=240 ? -1.0:1.0, far = y>=240 ? 104.0:376.0
+            let near = y>=240 ? 383.0:97.0, room = abs(y-near)
+            func inward(_ amount: Double) -> Double { y+inside*min(amount,abs(far-y)) }
+            func outside(_ amount: Double) -> Double { y-inside*min(amount,room) }
+            func add(_ d: Double,_ yy: Double) {
+                let p = Point(min(2485,line+max(0.75,d)*20),min(386,max(94,yy)))
+                if (p-points.last!).length >= 3 { points.append(p) }
+            }
+            var vertical = false
+            switch name {
+            case "deep_over": add(4.5,y); add(7,inward(52)); add(9.5,far)
+            case "wheel": add(1.25,outside(38)); add(3,near); add(12,near); vertical = true
+            case "switch_inside","switch_outside":
+                let yy = name=="switch_inside" ? inward(42):outside(42)
+                add(2,yy); add(12,yy); vertical = true
+            case "fade": add(2.5,outside(20)); add(13,outside(40)); vertical = true
+            case "angle": add(1,outside(25)); add(3.5,inward(48)); add(6,inward(95))
+            case "bender": add(4.5,y); add(11,inward(65))
+            case "china": add(2.5,y); add(4.5,inward(65)); add(5.5,inward(110))
+            case "spacing_sit": add(2.5,y); add(3.25,inward(60))
+            case "flat": add(1,outside(18)); add(2,outside(70))
+            case "out1","out2","out3":
+                let d = name=="out1" ? 2.75:(name=="out2" ? 4.75:7)
+                add(d,y); add(d,room<24 ? inward(36):outside(65))
+            case "dig1","dig2","dig3":
+                let d = name=="dig1" ? 3.75:(name=="dig2" ? 5.75:8)
+                add(d,y); add(d,far)
+            case "streak","seam": add(name=="seam" ? 12:16,y); vertical = true
+            case "post": add(4.5,y); add(12,inward(110)); vertical = true
+            case "corner": add(4,y); add(10,room<24 ? inward(40):outside(90))
+            case "comeback","short_comeback":
+                let short = name=="short_comeback", distance = name=="short_comeback" ? 26.0:30.0
+                add(short ? 3.25:5,y); add(short ? 2.25:3.5,room>=12 ? outside(distance):inward(distance))
+            case "hitch": add(2.75,y); add(2.25,inward(45))
+            case "inout": add(1.75,y); add(3.25,inward(35)); add(3.75,outside(42))
+            case "drag": add(1.75,inward(32)); add(1.75,far)
+            case "quick_slant","slant","slant2":
+                let a = name=="quick_slant" ? 0.75:(name=="slant" ? 1.25:2)
+                let b = name=="quick_slant" ? 3.0:(name=="slant" ? 4:5)
+                add(a,y); add(b,inward(78)); add(b+2,far)
+            case "sluggo": add(0.75,y); add(3,inward(48)); add(12,inward(48)); vertical = true
+            case "smash": add(4,y); add(8,room<24 ? inward(42):outside(74))
+            case "mesh_low","mesh_high":
+                let d = name=="mesh_low" ? 2.5:4.25
+                add(d,inward(26)); add(d,far)
+            default: preconditionFailure("Unknown pass route")
+            }
+            if vertical, let last = points.last {
+                if lanes.contains(where:{abs($0-last.y)<18}) {
+                    points[points.count-1].y = min(386,max(94,last.y+inside*25))
+                }
+                lanes.append(points.last!.y)
+            }
+            return Route(points:points,continuesDownfield:vertical)
+        }
+    }
+}
+
+// catching.js uses one roll per pass. Breakup odds apply only after a
+// missed interception. The selected defender has a separate jump window.
+struct BallSkills {
+    let level: Int
+    init(_ level: Int) { self.level = max(0,min(3,level)) }
+    func closeEnough(mine: Double, theirs: Double, jumping: Bool) -> Bool {
+        let slack = [10.0,8,7,6][level]
+        let extra = jumping ? [6.0,6,5,5][level] : 0
+        return mine <= theirs + slack + extra
+    }
+    func result(contested: Bool, jumping: Bool, roll: Double) -> PassingDrill.Outcome? {
+        let pick: Double
+        let breakup: Double
+        if contested {
+            pick = jumping ? [0.35,0.30,0.25,0.20][level] : [0.20,0.15,0.12,0.10][level]
+            breakup = [0.45,0.42,0.40,0.38][level]
+        } else {
+            pick = 0.60 * [1.0,0.9,0.75,0.6][level]
+            breakup = [1.0,0.95,0.85,0.70][level]
+        }
+        if roll < pick { return .pick }
+        if roll < pick + (1-pick)*breakup { return .breakup }
+        return nil
+    }
+}
+
 struct PassingDrill {
     enum Phase { case ready, aiming, inFlight, running, dead }
     enum Outcome: String {
-        case complete = "COMPLETE", touchdown = "TOUCHDOWN", pick = "INTERCEPTED"
+        case complete = "COMPLETE", touchdown = "TOUCHDOWN", pick = "INTERCEPTED", breakup = "BROKEN UP"
         case miss = "INCOMPLETE", sack = "SACK", keeper = "QB RUN", out = "OUT OF BOUNDS"
     }
-    static let playNames = ["Verticals", "Post dig", "Flood", "Slants", "Drive"]
+    static let playNames = Playbook.templates.map { $0.name }
     static let line = 1800.0
     static let snap = Point(1740, 240)
     static let goal = 2300.0
     static let step = 1.0 / 60
-    static let routeSpeeds = [0.147, 0.138, 0.124, 0.147]
+    static let routeSpeeds = [0.147, 0.138, 0.124, 0.147, 0.142]
+    let scrimmage: Double
+    let pressure: Int
+    let pace: Double
+    let contested: Bool
+    let scheme: Int
+    private let ballSkills: BallSkills
+    private var challenged = false
+    var defender: Int?
+    private var manual = Point.zero
+    private var dive = 0, evade = 0, freeze = 0, leap = 0
+    private var fatigue = 0
+    var handoff = false
+    var returning = false
+    var outOfBounds = false
+    var tackling: Bool { leap > 0 }
+    var diving: Bool { dive > 0 }
+    let takeoff: Point
+    let formation: Int
 
     let arm: Arm
     let live: Bool
@@ -248,53 +522,119 @@ struct PassingDrill {
         return flight?.ground ?? qb.pos
     }
 
-    init(concept: Int = 0, strength: Int = 8, live: Bool = false, extended: Bool = false) {
+    init(concept: Int = 0, strength: Int = 8, live: Bool = false, extended: Bool = false,
+         yard: Int = 75, contest: Bool = false, difficulty: Int = 1, scheme: Int = 0,
+         accuracy: Int = 8, speed: Int = 7, edge: Int = 0, formation: Int = 0, flipped: Bool = false) {
         self.live = live
         self.extended = extended
-        arm = Arm(strength: strength)
+        self.contested = contest
+        self.scheme = scheme
+        // The model receives the offensive difficulty. When the player is
+        // defending, Desk.snap has already inverted the user's setting.
+        ballSkills = BallSkills(3-difficulty)
+        let line = 300 + 20 * Double(yard)
+        scrimmage = line
+        self.formation = formation
+        let set = Playbook.alignment(formation, line, flipped)
+        takeoff = contest ? set.qb : Point(line-60,240)
+        qb = Runner(takeoff)
+        pressure = contest ? max(124, 325 - difficulty*32 - (scheme == 3 ? 60 : 0) + edge*6) : 300
+        pace = contest ? 0.88 + Double(speed)*0.018 : 1
+        arm = Arm(strength: strength, skill: accuracy)
         self.concept = concept
-        let paths = Self.play(concept)
+        let starts = contest ? set.eligible : [Point(line-12,365),Point(line-33,300),Point(line-33,187),Point(line-12,115)]
+        var paths = Playbook.routes(concept,line,starts)
+        if contest {
+            let side = set.back.y > 240 ? 1.0 : -1.0
+            paths.append(Route(points:[set.back,Point(line-55,240),Point(line-25,240+90*side),Point(line+72,240+138*side)], continuesDownfield:true))
+        }
         routes = paths
         receivers = paths.map { Runner($0.points[0]) }
-        coverage = live ? [Runner(Point(1890, 352), facing: -1), Runner(Point(1890, 129), facing: -1),
-                           Runner(Point(1980, 242), facing: -1), Runner(Point(2110, 280), facing: -1)] : []
+        coverage = live ? [Runner(Point(line+90,352), facing: -1), Runner(Point(line+90,129), facing: -1),
+                           Runner(Point(line+180,242), facing: -1), Runner(Point(line+310,280), facing: -1)] : []
+        if contest && live {
+            coverage += [Runner(Point(line+80,298),facing:-1),Runner(Point(line+80,185),facing:-1)]
+        }
     }
 
-    // Four releases. Depth is measured from the line in yards, lateral cuts
-    // in room units. The first point is the receiver's alignment.
-    private static func play(_ index: Int) -> [Route] {
-        let plays = [
-            ["go","seam","seam","go"], ["post","dig","slant","flat"],
-            ["go","out","flat","drag"], ["quick","quick","quick","quick"],
-            ["deepDig","drag","go","flat"]
-        ]
-        let ys = [365.0, 300, 187, 115]
-        return (0..<4).map { i -> Route in
-            let y = ys[i], side = y > 240 ? -1.0 : 1.0
-            let far = side < 0 ? 95.0 : 385.0
-            var path = [Point(line - (i == 1 || i == 2 ? 33 : 12), y)]
-            func add(_ depth: Double, _ yy: Double) {
-                path.append(Point(line + depth * 20, min(396, max(84, yy))))
+    mutating func giveBall(returnKick: Bool = false) {
+        guard phase == .ready, receivers.count == 5 else { return }
+        handoff = true
+        returning = returnKick
+        carrier = 4
+        if returnKick {
+            receivers[4] = Runner(Point(scrimmage,240))
+            for i in coverage.indices {
+                coverage[i] = Runner(Point(scrimmage + 550 + Double(i%2)*110, 98 + 54*Double(i)), facing: -1)
             }
-            var keepsGoing = false
-            let name = plays[index][i]
-            switch name {
-            case "go", "seam":
-                add(name == "go" ? 16 : 12, y); keepsGoing = true
-            case "post": add(4.5, y); add(12, y + side * 110); keepsGoing = true
-            case "slant", "quick":
-                let depth = name == "slant" ? 4.0 : 3.0
-                add(name == "slant" ? 1.25 : 0.75, y)
-                add(depth, y + side * 78); add(depth + 2, far)
-            case "dig", "deepDig":
-                let depth = name == "dig" ? 3.75 : 5.75
-                add(depth, y); add(depth, far)
-            case "flat": add(1, y - side * 18); add(2, y - side * 70)
-            case "out": add(7, y); add(7, y - side * 65)
-            default: add(1.75, y + side * 32); add(1.75, far)
-            }
-            return Route(points: path, continuesDownfield: keepsGoing)
         }
+        phase = .running
+    }
+
+    mutating func select(_ i: Int) {
+        guard coverage.indices.contains(i) else { return }
+        defender = i
+        manual = .zero
+    }
+    mutating func switchPlayer() {
+        if let i = coverage.indices.filter({ $0 != defender }).min(by: {
+            (coverage[$0].pos-ballSpot).length < (coverage[$1].pos-ballSpot).length
+        }) { select(i) }
+    }
+    mutating func control(_ dir: Point) { manual = dir.unit }
+    mutating func tackle() {
+        if leap == 0 && freeze == 0 { leap = 17 }
+    }
+    mutating func moveRunner(_ flick: Point) {
+        guard phase == .running && dive == 0 else { return }
+        var impulse = Point.zero
+        if abs(flick.y) > abs(flick.x) {
+            let power = max(1.4, 4.8 - Double(fatigue)/15)
+            impulse = Point(0, flick.y < 0 ? -power : power)
+            evade = 9
+            fatigue = 50
+        } else if flick.x > 0 {
+            dive = 18
+            impulse = Point(3,0)
+        } else {
+            impulse = Point(-2.8,0)
+        }
+        if let i = carrier {
+            if i < 0 { qb.velocity = impulse }
+            else { receivers[i].velocity = impulse }
+        }
+        runHeading = Point(1,0)
+    }
+
+    // A CPU read projects each route to the likely catch tick, then chooses
+    // the most open receiver and solves for the needed pull.
+    mutating func snapCPU(run: Bool) {
+        if run { giveBall(); return }
+        touchDown(Point(300,140))
+        drag(Point(245,140))
+    }
+    mutating func throwCPU() {
+        guard phase == .aiming else { return }
+        var best = -Double.infinity
+        var aimPoint = Point(135,60)
+        for i in receivers.indices {
+            var runner = receivers[i]
+            for _ in 0..<47 { runner.follow(routes[i], acceleration: Self.routeSpeeds[i]*pace) }
+            let target = Point(min(2390,runner.pos.x), min(395,max(85,runner.pos.y)))
+            let d = target - qb.pos
+            let space = coverage.map { ($0.pos-target).length }.min() ?? 120
+            let score = min(150,space) + min(270,d.x)*0.18 - max(0,d.length-arm.maxRange)
+            if score > best && d.x > 20 { best = score; aimPoint = d }
+        }
+        var low = 20.01, high = 100.0
+        for _ in 0..<9 {
+            let mid = (low+high)/2
+            let trial = arm.launch(from: .zero, pull: Point(mid,0), mode: .normal)
+            if trial.projectedCatch.x < aimPoint.length { low = mid } else { high = mid }
+        }
+        let touch = Point(300,140) - aimPoint.unit*high
+        drag(touch)
+        lift(touch)
     }
 
     mutating func touchDown(_ point: Point) {
@@ -359,7 +699,14 @@ struct PassingDrill {
 
     mutating func cancelGesture() {
         guard phase == .aiming || phase == .ready else { return }
-        self = PassingDrill(concept: concept, strength: arm.strength, live: live, extended: extended)
+        if contested {
+            pull = nil
+            dots = []
+            aim = nil
+            if phase == .aiming { carrier = -1; phase = .running }
+        } else {
+            self = PassingDrill(concept: concept, strength: arm.strength, live: live, extended: extended)
+        }
     }
 
     mutating func advance(_ dt: Double) {
@@ -374,48 +721,81 @@ struct PassingDrill {
     private mutating func tick() {
         ticks += 1
         if phase == .aiming {
-            qb.chase(Point(Self.snap.x - 64, Self.snap.y), acceleration: 0.104)
+            qb.chase(Point(takeoff.x - 64, takeoff.y), acceleration: 0.104)
             qb.facing = 1
-            if live && ticks >= 300 { end(.sack); return }
+            if live && ticks >= pressure { end(.sack, at: qb.pos); return }
         }
         if phase == .running {
             runAge += 1
+            if fatigue > 0 { fatigue -= 1 }
+            if evade > 0 { evade -= 1 }
+            if dive > 0 {
+                dive -= 1
+                if dive == 0 { end(handoff || carrier == -1 ? .keeper : .complete, at: ballSpot); return }
+            }
             if let i = carrier {
                 let destination = ballSpot + runHeading * 100
                 if i == -1 { qb.chase(destination, acceleration: 0.107) }
-                else { receivers[i].chase(destination, acceleration: 0.138) }
+                else { receivers[i].chase(destination, acceleration: 0.138 * pace) }
             }
         }
         let air = phase == .inFlight
         for i in receivers.indices where carrier != i {
             let d = (landing - receivers[i].pos).length
             if air && d < 100 {
-                receivers[i].chase(landing, acceleration: Self.routeSpeeds[i], adjustingToBall: true)
+                receivers[i].chase(landing, acceleration: Self.routeSpeeds[i]*pace, adjustingToBall: true)
             } else {
-                receivers[i].follow(routes[i], acceleration: Self.routeSpeeds[i])
+                receivers[i].follow(routes[i], acceleration: Self.routeSpeeds[i]*pace)
             }
         }
         for i in coverage.indices {
             let pos = coverage[i].pos
             let target: Point
-            if phase == .running { target = ballSpot }
+            if defender == i && freeze > 0 { continue }
+            if defender == i && leap > 0 {
+                target = air ? landing : ballSpot
+            } else if defender == i && manual.length > 0.01 {
+                target = pos + manual * 70
+            } else if phase == .running { target = ballSpot }
             else if air && (landing - pos).length < 148 { target = landing }
-            else if i < 2 {
+            else if scheme == 1 && i < 5 {
+                target = receivers[i].pos + Point(14,0)
+            } else if scheme == 2 && i < 4 {
+                target = Point(scrimmage+220,105+Double(i)*88)
+            } else if scheme == 3 && i == 2 {
+                target = qb.pos
+                if (pos-qb.pos).length < 17 && !air { end(.sack, at:qb.pos); return }
+            } else if i > 3 {
+                target = receivers[i-3].pos + Point(35,0)
+            } else if i < 2 {
                 let receiver = receivers[i == 0 ? 0 : 3].pos
-                target = Point(max(Self.line + 52, receiver.x + 25), receiver.y + (i == 0 ? -19 : 19))
+                target = Point(max(scrimmage + 52, receiver.x + 25), receiver.y + (i == 0 ? -19 : 19))
             } else if i == 2 {
-                target = Point(1930 + 20 * sin(Double(ticks) / 48), 240 + 45 * sin(Double(ticks) / 42))
+                target = Point(scrimmage + 130 + 20 * sin(Double(ticks) / 48), 240 + 45 * sin(Double(ticks) / 42))
             } else {
-                target = Point(2110 + min(180, Double(ticks) * 0.65), 252 + 59 * cos(Double(ticks) / 60))
+                target = Point(scrimmage + 310 + min(180, Double(ticks) * 0.65), 252 + 59 * cos(Double(ticks) / 60))
             }
-            coverage[i].chase(target, acceleration: i == 2 ? 0.103 : 0.127)
+            let base = i == 2 ? 0.103 : 0.127
+            let boost = defender == i ? (leap > 0 ? 1.9 : 1.15) : (contested ? min(1.2, 0.80 + 60/Double(pressure)) : 1)
+            coverage[i].chase(target, acceleration: base*boost)
+            coverage[i].pos.y = max(69,min(411,coverage[i].pos.y))
+        }
+        if freeze > 0 { freeze -= 1 }
+        if leap > 0 {
+            leap -= 1
+            if leap == 0 && !air { freeze = 40 }
+
         }
         if phase == .running {
             let pos = ballSpot
             if pos.x >= Self.goal { end(.touchdown, at: pos); return }
-            let tackled = runAge > 7 && coverage.contains { ($0.pos - pos).length < 17 }
-            if pos.y < 72 || pos.y > 408 || tackled || runAge >= (live ? 300 : 66) {
-                end(carrier == -1 ? .keeper : .complete, at: pos)
+            let tackled = runAge > 7 && evade == 0 && coverage.indices.contains {
+                if defender == $0 && freeze > 0 { return false }
+                return (coverage[$0].pos - pos).length < (defender == $0 && leap > 0 ? 31 : 17)
+            }
+            outOfBounds = pos.y < 72 || pos.y > 408
+            if pos.y < 72 || pos.y > 408 || tackled || pos.x < 110 || runAge >= (contested ? 1200 : (live ? 300 : 66)) {
+                end(handoff || carrier == -1 ? .keeper : .complete, at: pos)
             }
             return
         }
@@ -424,21 +804,48 @@ struct PassingDrill {
         flight = f
         let ball = f.ground
         if ball.y < 72 || ball.y > 408 || ball.x > 2500 { end(.out); return }
-        if f.height <= 30 && coverage.contains(where: { ($0.pos - ball).length < 14.5 }) {
-            end(.pick); return
-        }
-        // Detect a catch during flight, including a low bullet on the way past.
-        // The landing window rejects a receiver far in front of a deep pass.
+        // Resolve the nearest playable receiver and defender in the same tick.
+        // The previous first-contact rule always gave a tie to the defense.
+        var target: Int?
+        var separation = Double.infinity
         if f.vertical < 0 && f.height <= 30 {
+            let reach = defender == nil ? (contested ? 20.0:19.0) : 25.0
             for i in receivers.indices {
                 let pos = receivers[i].pos
-                if (pos - ball).length <= 19 && (pos - landing).length <= 100 {
-                    carrier = i
-                    if pos.x >= Self.goal { end(.touchdown, at: pos) }
-                    else { phase = .running }
-                    return
+                let distance = (pos - ball).length
+                if distance <= reach && distance < separation && (pos - landing).length <= 100 {
+                    target = i; separation = distance
                 }
             }
+        }
+        if !challenged && (ball-qb.pos).length >= 100 {
+            if let i = defender, freeze == 0 {
+                let mine = (coverage[i].pos-ball).length
+                let jumping = leap > 0
+                let contest = target != nil && ballSkills.closeEnough(mine:mine,theirs:separation,jumping:jumping)
+                let contact = mine <= (jumping ? 20.0:17.0) && f.height <= (jumping ? 60.0:30.0)
+                if contest || (target == nil && contact) {
+                    challenged = true
+                    if let outcome = ballSkills.result(contested:contest,jumping:jumping,roll:Double.random(in:0..<1)) {
+                        if outcome == .pick { end(.pick,at:ball) } else { end(.breakup) }
+                        return
+                    }
+                }
+            }
+            if !challenged && f.height <= 30 && coverage.indices.contains(where: {
+                $0 != defender && (coverage[$0].pos-ball).length <= 17
+            }) {
+                // The remaining CPU defenders use a simplified collision.
+                if Double.random(in:0..<1) < 0.6 { end(.pick,at:ball) } else { end(.breakup) }
+                return
+            }
+        }
+        if let i = target {
+            carrier = i
+            let pos = receivers[i].pos
+            if pos.x >= Self.goal { end(.touchdown, at: pos) }
+            else { phase = .running }
+            return
         }
         if f.height <= 1 || f.tick >= 300 { end(.miss) }
     }
@@ -446,7 +853,7 @@ struct PassingDrill {
     private mutating func end(_ outcome: Outcome, at pos: Point? = nil) {
         phase = .dead
         result = outcome
-        if let p = pos { gained = Int(((min(Self.goal, p.x) - Self.line) / 20).rounded()) }
+        if let p = pos { gained = Int(((min(Self.goal, p.x) - scrimmage) / 20).rounded()) }
         dots = []
     }
 }
