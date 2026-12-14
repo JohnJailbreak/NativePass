@@ -693,14 +693,21 @@ extension Desk {
             }
             func scrimmageScreens() {
                 self.prefs.weather = 0
-                self.newGame(Match(receive:0)); self.match.series(25); self.snap()
+                // A direct snap here inherits the last jump drill's defensive HUD.
+                // Enter each possession through the same dispatch as a live game.
+                var start = Match(receive:0)
+                start.series(25)
+                self.prefs.defense = true
+                self.newGame(start)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.7) {
                     precondition(self.scene.preSnap && self.playing)
                     self.scene.validateSprites()
                     precondition(self.pitch.frame.size == self.view.bounds.size)
+                    precondition(!self.defensive && self.phaseButton?.accessibilityLabel == "Change Play")
                     grab("10-field")
-                    self.match.side = 1; self.defensive = true; self.snap()
+                    self.match.side = 1; self.advance()
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                        precondition(self.defensive && self.scene.preSnap && self.phaseButton?.window != nil)
                         self.scene.validateSprites(); grab("11-defense")
                         self.coverageBar(true); grab("15-coverage"); self.scene.switchPlayer()
                         self.pausePage(); self.boxScore(false)
