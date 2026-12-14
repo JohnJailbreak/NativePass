@@ -117,10 +117,10 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var linked = false, drill = false, againstCPU = false, defensive = false
     var match = Match(), teams = [141,35], kits = [1,0], humans = [true,false]
     var rosters = [[Athlete]](), stadiumID = 1, ballKind = 0
-    var concept = 0, arm = 8, calls = 3, coverage = 0, highMode = false
+    var concept = 0, arm = 8, calls = 3, coverage = 2, disguise = -1, highMode = false
     var activeTab = 0, playing = false, runningReturn = false
     var phaseButton: UIView?, scoreLabel: UILabel?, snapBar: UIView?
-    var passed = false, timer: Timer?, meterStart = 0.0, power: Double?
+    var passed = false, timer: Timer?, meterStart = 0.0
     var setupName = "", starCount = 3, favorite = 64
     var newSchool = 141, isSenior = false
     var backdrop = navy, filter = "", selectedGroup = "", searchField: UITextField?
