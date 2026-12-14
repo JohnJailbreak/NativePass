@@ -282,7 +282,111 @@ enum OfflineChecks {
         print("900 defensive alignments, 60 handoffs and recoveries, switch order, jump and dive checks passed")
     }
 
+    static func gameplayChecks() throws {
+        var taps = TouchSequence()
+        precondition(!taps.paired(0) && taps.paired(0.319,at:Point(59,0)))
+        precondition(!taps.paired(1) && !taps.paired(1.1,at:Point(60,0)))
+        precondition(!taps.paired(1.43,at:Point(60,0)))
+        var runner = Runner(.zero)
+        runner.velocity = Point(0.5,0)
+        for _ in 0..<15 { runner.updateStride() }
+        precondition(runner.runFrame == 1)
+        runner.velocity = .zero; runner.updateStride()
+        precondition(runner.runFrame == 0)
+        var pair = LineBattle(1,800,240,290,2)
+        for tick in 1...200 {
+            let old = pair.blocker.pos, rush = pair.rusher.pos
+            pair.move(tick:tick,line:800,center:240,ball:Point(900,240),run:tick >= 120,pass:tick < 120)
+            precondition((pair.blocker.pos-old).length < 2 && (pair.rusher.pos-rush).length < 3)
+        }
+        precondition(!pair.free && pair.blocker.pos.x > 790)
+        for hz in [30,60,120] {
+            var x = FieldCamera.origin(0,focus:800,span:960,seconds:0,reset:true)
+            precondition(x == 464)
+            var play = PassingDrill(live:true,yard:25,contest:true,scheme:4)
+            play.snapCPU(run:false,release:87,need:6)
+            for _ in 0..<hz {
+                x = FieldCamera.origin(x,focus:900,span:960,seconds:1/Double(hz),reset:false)
+                play.advance(1/Double(hz))
+            }
+            precondition(abs(x-(564-100*pow(0.95,60))) < 1e-7)
+            precondition(play.phase == .aiming)
+            for _ in 0..<(hz*3/5) { play.advance(1/Double(hz)) }
+            precondition(play.releasedAt == 87)
+        }
+        precondition(FieldCamera.origin(10,focus:50,span:960,seconds:0,reset:true) == 0)
+        precondition(FieldCamera.origin(10,focus:2400,span:960,seconds:0,reset:true) == 1640)
+        var d = Match(); d.series(25)
+        d.spotBall(34.8)
+        precondition(d.down == "2nd & Inches" && d.exactLine == 35 && d.stats[0].firstDowns == 0)
+        let next = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(d))
+        let snap = PassingDrill(yard:next.ball,contest:true,fraction:next.spotFraction ?? 0)
+        precondition(abs(snap.scrimmage-996) < 1e-8)
+        d.spotBall(35.1); d.spotBall(45.0)
+        precondition(d.downs == 2 && d.stats[0].firstDowns == 1 && abs(d.exactLine-45.1)<1e-8)
+        d.series(91); d.spotBall(99.96)
+        precondition(d.exactBall == 99 && d.score == [0,0] && d.down == "2nd & Goal")
+        d.series(10); d.spotBall(0.2)
+        precondition(abs(d.exactBall-0.2)<1e-8 && d.score == [0,0])
+        d.downs = 4; d.spotBall(8.25)
+        precondition(d.side == 1 && d.exactBall == 91.75)
+        d.touchdown(); precondition(d.exactBall == 97 && d.exactLine == 100)
+        var keeper = PassingDrill(yard:25)
+        keeper.touchDown(.zero); keeper.drag(Point(-50,0)); keeper.drag(.zero); keeper.lift(.zero); keeper.advance(2)
+        var saved = Match(); saved.series(25)
+        precondition(saved.canStopClock(after:keeper))
+        var running = saved
+        running.resolve(keeper); saved.resolve(keeper,stopClock:1)
+        precondition(saved.clock == running.clock+5 && saved.timeouts == [3,2])
+        precondition(saved.exactBall == running.exactBall)
+        print("Camera, taps, run cycle, blocking continuity, release timing and fractional spots passed")
+    }
+
+    // Full-length model exercise. Check invariants, never a random final score.
+    static func exhibition() {
+        let teams = [Campus.team(64),Campus.team(35)]
+        precondition(teams.map { $0.name } == ["Texas","Florida State"])
+        var game = Match(minutes:1,receive:1)
+        var snaps = [0,0], periods = Set<Int>()
+        for turn in 0..<300 {
+            if game.stage == .final { break }
+            periods.insert(game.quarter)
+            if game.stage == .receive { game.simulateKickoff(distance:60,seconds:4); continue }
+            if game.stage == .conversion { game.kick(good:true); continue }
+            // Exercise both halves of overtime if regulation ended level.
+            if game.ot { game.kick(good:game.otHalf == 0); continue }
+            if game.downs == 4 {
+                if game.ball >= 65 { game.kick(good:true) } else { game.punt(39) }
+                continue
+            }
+            let side = game.side, a = teams[side].offense, d = teams[1-side].defense
+            snaps[side] += 1
+            var p = PassingDrill(concept:turn%PassingDrill.playNames.count,strength:a,live:true,
+                                 yard:game.ball,contest:true,scheme:turn%5,speed:a,edge:a-d,
+                                 formation:turn%10,flipped:turn%2==1,hash:game.hashOffset ?? 0,
+                                 fraction:game.spotFraction ?? 0)
+            if side == 1 {
+                p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance)
+                p.control(Point(-32,6)); p.advance(0.65); p.tackle()
+                p.switchPlayer(now:Double(turn)); p.releaseControl(flick:false)
+            } else if snaps[side]%4 == 2 {
+                p.giveBall(); p.advance(1); p.moveRunner(Point(0,32))
+            } else {
+                p.touchDown(.zero); p.drag(Point(-54,14)); p.advance(1.15)
+                if snaps[side]%4 == 3 { p.drag(.zero) }
+                p.lift(Point(-54,14),errorOverride:0)
+            }
+            p.advance(30)
+            precondition(p.phase == .dead && p.result != nil)
+            game.resolve(p)
+            precondition((1...4).contains(game.downs) && game.clock >= 0 && game.clock <= 60)
+        }
+        precondition(game.stage == .final && periods.isSuperset(of:[1,2,3,4]) && snaps.min()! > 0)
+        print("Scripted Texas–Florida State model game, snaps",snaps,"final",game.score)
+    }
+
     static func main() throws {
+        try gameplayChecks(); exhibition()
         liveChecks()
         checkBallSkills(); specialTeams(); try kickoffChecks()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
