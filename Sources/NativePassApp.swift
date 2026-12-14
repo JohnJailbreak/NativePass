@@ -127,7 +127,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var importCareer = false
     var venue: Int?, kickState: SpecialTeams?
     var kickView: KickLayer?
-    var leftward: Bool { (match.side == 0) != (match.quarter == 2 || match.quarter == 4) }
+    var leftward: Bool { match.attacksLeft }
     var blockedUntil = 0.0
     var inGame: Bool { pitch.superview != nil && !pitch.isHidden }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
