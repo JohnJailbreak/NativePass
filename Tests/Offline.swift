@@ -204,6 +204,12 @@ enum OfflineChecks {
         precondition(SkillMove.truckChance(0,10,1) == 0.85 && SkillMove.truckChance(3,1,10) == 0.10)
         precondition(SkillMove.headOn(Point(30,-14)) && !SkillMove.headOn(Point(31,0)))
         precondition(!SkillMove.headOn(Point(-4,0)) && !SkillMove.headOn(Point(0,15)))
+        let meet = SkillMove.pursuit(from:Point(100,240),carrier:Point(0,240),velocity:Point(1,0),speed:1,share:1)
+        precondition(meet == Point(50,240))
+        let trail = SkillMove.pursuit(from:Point(0,240),carrier:Point(150,240),velocity:Point(2,0),speed:1,share:1)
+        precondition(trail == Point(170,240))
+        let cut = SkillMove.pursuit(from:Point(75,240),carrier:Point(0,240),velocity:Point(-1,0),speed:1,share:1)
+        precondition(cut == Point(65,240))
         precondition(SkillMove.lunge(.zero,toward:Point(46,0),cap:2) == nil)
         precondition(SkillMove.lunge(Point(1,0),toward:Point(-20,0),cap:2) == Point(1.9,0))
         for shape in 0..<10 {
