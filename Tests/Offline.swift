@@ -196,7 +196,94 @@ enum OfflineChecks {
         print("450 kickoff runs at 30/60/120 Hz, halftime, save direction, return, touchback, penalty and punt clock passed")
     }
 
+    static func liveChecks() {
+        precondition(!SkillMove.flick(11.9,0.10) && SkillMove.flick(12,0.159))
+        precondition(!SkillMove.flick(40,0.160))
+        precondition(SkillMove.passChance(1,10) == 0.78 && SkillMove.passChance(4,2) == 0.23)
+        precondition(SkillMove.passChance(2,5) == 0.80 && SkillMove.passChance(3,9) == 0.94)
+        precondition(SkillMove.truckChance(0,10,1) == 0.85 && SkillMove.truckChance(3,1,10) == 0.10)
+        precondition(SkillMove.headOn(Point(30,-14)) && !SkillMove.headOn(Point(31,0)))
+        precondition(!SkillMove.headOn(Point(-4,0)) && !SkillMove.headOn(Point(0,15)))
+        let meet = SkillMove.pursuit(from:Point(100,240),carrier:Point(0,240),velocity:Point(1,0),speed:1,share:1)
+        precondition(meet == Point(50,240))
+        let trail = SkillMove.pursuit(from:Point(0,240),carrier:Point(150,240),velocity:Point(2,0),speed:1,share:1)
+        precondition(trail == Point(170,240))
+        let cut = SkillMove.pursuit(from:Point(75,240),carrier:Point(0,240),velocity:Point(-1,0),speed:1,share:1)
+        precondition(cut == Point(65,240))
+        precondition(SkillMove.lunge(.zero,toward:Point(46,0),cap:2) == nil)
+        precondition(SkillMove.lunge(Point(1,0),toward:Point(-20,0),cap:2) == Point(1.9,0))
+        for shape in 0..<10 {
+            for mirror in [false,true] {
+                for hash in [-60.0,0,60] {
+                    for scheme in 0...4 {
+                        for yard in [1,40,99] {
+                            let p = PassingDrill(live:true,yard:yard,contest:true,scheme:scheme,
+                                                 formation:shape,flipped:mirror,hash:hash)
+                            for i in p.coverage.indices {
+                                let d = p.coverage[i].pos
+                                precondition((76...404).contains(d.y) && d.x <= 2320)
+                                precondition(p.coverage[..<i].allSatisfy { ($0.pos-d).length >= 35.999 })
+                            }
+                            precondition(p.front.count == 4 && p.receivers.count == 5)
+                        }
+                    }
+                }
+                var exchange = [Int]()
+                for hz in [30,60,120] {
+                    var r = PassingDrill(live:true,yard:32,contest:true,formation:shape,flipped:mirror)
+                    r.giveBall()
+                    precondition(r.phase == .exchange && r.carrier == nil)
+                    while r.phase == .exchange && r.ticks < 90 { r.advance(1/Double(hz)) }
+                    precondition(r.phase == .running && r.carrier == 4 && r.exchangeAt <= 78)
+                    exchange.append(r.exchangeAt)
+                    r.moveRunner(Point(-20,0))
+                    precondition(r.stutter > 0 && abs(r.runnerMotion.x)<0.5)
+                    r.spillBall(sign:mirror ? 1:-1)
+                    precondition(r.phase == .loose && r.spill != nil)
+                    r.advance(4)
+                    precondition(r.result == .fumble || r.result == .recovered)
+                    var game = Match(); game.series(32)
+                    game.resolve(r)
+                    precondition(game.side == (r.result == .fumble ? 1:0))
+                    precondition(game.stats[0].carries == 1 && game.clock < 120)
+                }
+                precondition(Set(exchange).count == 1)
+            }
+        }
+        var d = PassingDrill(live:true,contest:true,scheme:4)
+        d.select(3); d.snapCPU(run:false); d.advance(0.5)
+        d.throwCPU()
+        let p = d.landing
+        let nearest = d.coverage.indices.filter { $0 != 3 }.min {
+            (d.coverage[$0].pos-p).length < (d.coverage[$1].pos-p).length
+        }!
+        d.control(Point(0,30))
+        var order = [Int]()
+        for i in 0..<7 {
+            d.switchPlayer(now:0.12*Double(i))
+            order.append(d.defender!)
+        }
+        precondition(order.first == nearest && Set(order).count == 7 && order.last == 3)
+        d.tackle()
+        precondition(d.jumping && !d.tackling)
+        d.switchPlayer(now:0.88)
+        precondition(!d.jumping && d.motion[3].jump > 0)
+        let pos = d.coverage[nearest].pos
+        d.advance(0.15)
+        precondition(d.coverage[nearest].pos.y > pos.y || d.coverage[nearest].pos.y >= 405)
+        var miss = PassingDrill(live:true,yard:30,contest:true,scheme:4)
+        miss.select(3); miss.snapCPU(run:false)
+        miss.control(Point(60,0)); miss.advance(0.25); miss.tackle()
+        precondition(miss.tackling && !miss.jumping)
+        miss.switchPlayer(); miss.advance(0.40)
+        precondition(miss.motion[3].down > 0 && !miss.tackling)
+        miss.advance(0.70)
+        precondition(!miss.motion[3].busy)
+        print("900 defensive alignments, 60 handoffs and recoveries, switch order, jump and dive checks passed")
+    }
+
     static func main() throws {
+        liveChecks()
         checkBallSkills(); specialTeams(); try kickoffChecks()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {

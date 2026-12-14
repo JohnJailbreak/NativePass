@@ -29,23 +29,30 @@ extension Desk {
                 self.savePrefs(); self.options(back)
             }
         }
-        text("SETTINGS SAVE ON THIS DEVICE",box(55,231,390,28),8,dim)
+        text("DRIVE DIRECTION",box(17,223,110,24),8,white,nil,.left)
+        key(["RIGHT","LEFT","BOTH"][bound(prefs.scheme,0,2)],box(132,223,93,24),blue) {
+            self.prefs.scheme = (self.prefs.scheme+1)%3
+            self.savePrefs(); self.options(back)
+        }
+        text("SETTINGS SAVE ON THIS DEVICE",box(241,223,212,24),7,dim)
     }
     func guide(_ page: Int,_ back: (() -> Void)? = nil) {
-        let topics = ["PASSING","RUNNING","DEFENSE","KICKING","DYNASTY","QB CAREER"]
+        let topics = ["PASSING","RUNNING","BEFORE THE SNAP","COVERAGES","AFTER THE SNAP","KICKING","DYNASTY","QB CAREER"]
         let copy = [
-            ["Pull back against the drive to snap.","Pull farther for a deeper pass.","Aim below your finger to throw upfield.","Tap a second finger for a bullet or lob.","Release to throw. Lead your receiver.","Return to your starting point to keep it."],
-            ["Tap the circled back to hand off.","Drag to steer. Lift to keep running.","Flick up or down to juke.","Flick back to hesitate.","Flick forward or double tap to dive.","Consecutive jukes lose power."],
-            ["Use CALL for coverage and disguises.","Tap a defender to start the play.","Drag to steer your player.","Double tap to dive or jump for a pass.","Tap another player to switch defenders.","Turn off defense for simulated CPU drives."],
+            ["Touch the field to snap and drop back.","Hold and pull against the drive to aim.","Pull farther to lead a deeper route.","Tap a second finger for bullet or lob.","Lift to pass. Pull back to the start","and release for a quarterback keeper."],
+            ["Touch the circled back for a handoff.","Your runner goes forward automatically.","Flick up or down to juke, back to stutter.","Flick forward to dive. Time it at contact","to truck a defender in front of you.","Enable DRAG TO RUN in Options to steer."],
+            ["Tap CALL to set a coverage.","SHOW cycles through blitz, Cover 2,","Cover 3 and no disguise.","The QB sees the look you show. Your DBs","need time to get back to their real spots.","Tap a circled defender to start the play."],
+            ["Cover 0: man coverage and extra rush.","Cover 1: man with one deep safety.","Cover 2: two deep, watch the middle.","Cover 3: three deep, protect the flats.","Prevent: keep the play in front of you.","Tap a call to close the coverage row."],
+            ["Drag anywhere to move your defender.","Double tap in flight to jump for the ball.","Double tap to dive at a runner.","A missed dive leaves you on the turf.","Tap SWITCH to cycle nearby defenders.","A second finger can switch as you run."],
             ["On fourth down, play or kick.","For a kick, tap at full power.","Tap again as the marker crosses center.","For a punt, select a coverage player.","Lock direction, then power. Chase the return.","Kick returns use the running controls."],
             ["Play or simulate one week at a time.","Recruit weekly. Higher interest helps.","Host a visit at home from week five.","Train players and watch their GPA.","Upgrade facilities with coaching credits.","Use the portal before Signing Day."],
             ["Create a high school quarterback.","Play ten senior games to draw attention.","Yards, scores and accuracy raise grades.","Visit up to three colleges, one per week.","A strong game helps you earn offers.","Choose your school on Signing Day."]]
         screen(); header("HOW TO PLAY") { if let back = back { back() } else { self.home(3) } }
         frame(topics[page],box(27,43,426,170))
         for (j,line) in copy[page].enumerated() { text(line,box(33,54+CGFloat(j)*25,414,20),9) }
-        key("PREV",box(100,230,80,29)) { self.guide((page+5)%6,back) }
-        text("\(page+1) / 6",box(193,232,94,24))
-        key("NEXT",box(300,230,80,29)) { self.guide((page+1)%6,back) }
+        key("PREV",box(100,230,80,29)) { self.guide((page+topics.count-1)%topics.count,back) }
+        text("\(page+1) / \(topics.count)",box(193,232,94,24))
+        key("NEXT",box(300,230,80,29)) { self.guide((page+1)%topics.count,back) }
     }
     func credits() {
         screen(); header("CREDITS") { self.home(self.activeTab) }
@@ -53,7 +60,7 @@ extension Desk {
         text("OWEN C (TFM)  ·  CREATOR & PROJECT LEAD\nKEE WHI  ·  DEVELOPER\nTFM AND JJ  ·  SCOREBOARDS\nRBC 27 FIELD AND COMMUNITY ROSTER TEAMS",box(30,48,420,72),9)
         frame("RETRO BOWL COLLEGE",box(22,144,436,71))
         text("NEW STAR GAMES  ·  SIMON READ\nART BY @PIXELNFL  ·  MUSIC BY HEATLEY BROS\nFIVE ACES PUBLISHING AND JOHN HOLDEN",box(30,151,420,57),9)
-        text("NATIVEPASS 0.3  ·  UNOFFICIAL SWIFT PORT",box(54,234,412,24),8,gold)
+        text("NATIVEPASS 0.5  ·  UNOFFICIAL SWIFT PORT",box(54,234,412,24),8,gold)
     }
     func trophies() {
         screen(); header("TROPHY ROOM") { self.home(3) }

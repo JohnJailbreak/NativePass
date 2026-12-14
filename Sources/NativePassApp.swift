@@ -26,7 +26,7 @@ struct NativeRoot: UIViewControllerRepresentable {
 
 struct Preferences: Codable {
     var minutes = 2, difficulty = 1, weather = 0, slot = 0, scheme = 0
-    var defense = true, extended = true, steer = true, returns = true, vibration = true
+    var defense = true, extended = true, steer = false, returns = true, vibration = true
     var labels = true, replay = true, slow = false
 }
 
@@ -127,7 +127,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var importCareer = false
     var venue: Int?, kickState: SpecialTeams?
     var kickView: KickLayer?
-    var leftward: Bool { match.attacksLeft }
+    var leftward: Bool { prefs.scheme == 2 ? match.attacksLeft : prefs.scheme == 1 }
     var blockedUntil = 0.0
     var inGame: Bool { pitch.superview != nil && !pitch.isHidden }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
