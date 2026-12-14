@@ -55,15 +55,20 @@ final class FieldScene: SKScene, ObservableObject {
     private var finalFrame: PassingDrill?
     var result: PassingDrill { finalFrame ?? model }
 
-    func stadium(_ team: School, _ logo: UIImage?, weather condition: Int) {
-        grassNode.texture = fieldSurface(team)
+    func stadium(_ team: School, _ logo: UIImage?, weather condition: Int, neutral: String? = nil, visitors: School? = nil) {
+        let visitor = neutral == nil ? nil:visitors
+        grassNode.texture = fieldSurface(team,visitor:visitor,title:neutral)
         crowdNode.color = FieldArt.color(team.color)
         crowdNode.colorBlendFactor = 0.34
-        midfield.isHidden = logo == nil
+        midfield.isHidden = logo == nil || neutral != nil
         midfield.texture = logo.map { SKTexture(image:$0) }
         midfield.texture?.filteringMode = .nearest
         midfield.size = CGSize(width:106,height:106)
-        for sign in signs { sign.text = String((team.mascot.isEmpty ? team.name:team.mascot).uppercased().prefix(16)); sign.fontColor = FieldArt.color(team.trim) }
+        for (i,sign) in signs.enumerated() {
+            let t = i == 0 ? (visitor ?? team):team
+            sign.text = String((t.mascot.isEmpty ? t.name:t.mascot).uppercased().prefix(16))
+            sign.fontColor = FieldArt.color(t.trim)
+        }
         shade.alpha = condition == 3 ? 0.30 : (condition == 1 ? 0.16 : 0)
         weather?.removeFromParent()
         weather = nil
@@ -697,7 +702,7 @@ final class FieldScene: SKScene, ObservableObject {
     }
 
     // Repaint the playing surface but retain the supplied sideline and stands.
-    private func fieldSurface(_ team: School) -> SKTexture {
+    private func fieldSurface(_ team: School,visitor: School?,title: String?) -> SKTexture {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let r = UIGraphicsImageRenderer(size:CGSize(width:1300,height:237),format:format)
         let texture = SKTexture(image:r.image { ctx in
@@ -710,7 +715,8 @@ final class FieldScene: SKScene, ObservableObject {
             fill(box(0,0,1300,237),0x264364,0.3)
             fill(box(45,27,1210,181),0xb9c6c2)
             fill(box(50,33,1200,169),0x53774b)
-            for x in [50,1150] { fill(box(CGFloat(x),33,100,169),team.color,0.91) }
+            fill(box(50,33,100,169),(visitor ?? team).color,0.91)
+            fill(box(1150,33,100,169),team.color,0.91)
             var dice = Dice(value:UInt64(team.id))
             let colors = [0x293d32,0x233724,0xcce1d2]
             for _ in 0..<17300 {
@@ -739,7 +745,14 @@ final class FieldScene: SKScene, ObservableObject {
                     c.restoreGState()
                 }
             }
-            if !team.high {
+            if let title = title {
+                let label = title.uppercased() as NSString
+                let font = pixel(min(10,CGFloat(190)/CGFloat(max(1,title.count))))
+                let attrs: [NSAttributedString.Key:Any] = [.font:font,.foregroundColor:UIColor.white]
+                let sz = label.size(withAttributes:attrs)
+                fill(box(642-sz.width/2,107,sz.width+16,22),0x11244e,0.89)
+                label.draw(at:CGPoint(x:650-sz.width/2,y:118-sz.height/2),withAttributes:attrs)
+            } else if !team.high {
                 for x in [400,900] {
                     let label = String(team.conference.prefix(5)).uppercased() as NSString
                     let attrs: [NSAttributedString.Key:Any] = [.font:pixel(13),.foregroundColor:rgba(team.color)]
