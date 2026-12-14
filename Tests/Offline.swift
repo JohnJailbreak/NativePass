@@ -34,8 +34,54 @@ enum OfflineChecks {
         }
         print("Checked 120000 defender outcomes and 16 contest boundaries")
     }
+    static func specialTeams() {
+        var fg = SpecialTeams(punt:false,yard:75,skill:8,strength:9,difficulty:1)
+        precondition(fg.phase == .power)
+        for _ in 0..<56 { fg.tick() }
+        precondition(fg.power >= 50)
+        fg.tap(); precondition(fg.phase == .direction); fg.tap()
+        for _ in 0..<300 { fg.tick() }
+        precondition(fg.outcome == .good)
+        precondition(SpecialTeams.atPosts(offset:0,height:59) == .low)
+        precondition(SpecialTeams.atPosts(offset:0,height:60) == .good)
+        precondition(SpecialTeams.atPosts(offset:34,height:108) == .post)
+        precondition(SpecialTeams.atPosts(offset:37,height:160) == .wide)
+        var match = Match()
+        match.series(75); match.resolveKick(fg)
+        precondition(match.side == 1 && match.stage == .receive && match.score == [3,0])
+        var low = SpecialTeams(punt:false,yard:58,skill:8,strength:4,difficulty:1)
+        for _ in 0..<67 { low.tick() }
+        precondition(low.power == 0)
+        low.tap(); precondition(low.phase == .snap)
+        for _ in 0..<300 { low.tick() }
+        precondition(low.outcome == .short)
+        for strength in 1...10 {
+            var p = SpecialTeams(punt:true,yard:20,skill:10,strength:strength,difficulty:1)
+            p.tap(.zero); precondition(p.phase == .coverage)
+            let choice = p.coverage[strength%3]
+            p.tap(choice); precondition(p.phase == .direction && p.selected == strength%3)
+            p.tap(); precondition(p.phase == .power)
+            for _ in 0..<51 { p.tick() }
+            precondition(p.power == 55)
+            p.tap()
+            for _ in 0..<39 { p.tick() }
+            let expected = 35+Double(strength-1)*20/9
+            precondition(abs((p.landing.x-p.line)/20-expected) < 0.01)
+            var duration = 0
+            while p.phase == .flight && duration < 300 { p.tick(); duration += 1 }
+            precondition((219...221).contains(duration) && p.phase == .returning)
+            for _ in 0..<750 { p.tick() }
+            precondition(p.phase == .done)
+        }
+        var punt = SpecialTeams(punt:true,yard:53,skill:9,strength:10,difficulty:1,cpu:true)
+        for _ in 0..<300 { punt.tick() }
+        precondition(punt.outcome == .touchback)
+        match.series(53); match.resolveKick(punt)
+        precondition(match.side == 0 && match.ball == 20 && match.downs == 1)
+        print("Special teams timing, aim, flight, coverage, returns and scoring passed")
+    }
     static func main() throws {
-        checkBallSkills()
+        checkBallSkills(); specialTeams()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {
             let source = CGImageSourceCreateWithData(data as CFData,nil)!
@@ -45,8 +91,10 @@ enum OfflineChecks {
         precondition(Campus.players.values.reduce(0){$0+$1.count} == 2954)
         precondition(Campus.schedules.count == 16)
         for t in Campus.colleges {
-            precondition(Campus.roster(t.id).count == 24 && t.kits.count == 4)
+            precondition(Campus.roster(t.id).count == 24 && (2...12).contains(t.kits.count) && t.kits.allSatisfy { $0.count == 11 })
         }
+        precondition(Campus.colleges.reduce(0){$0+$1.kits.count} == 2986)
+        precondition(Campus.team(141).kits.count == 12 && Campus.team(35).kits.count == 7)
         print("427 colleges, 13579 high schools, 2954 player overrides, 16 schedules verified")
         precondition(Playbook.templates.count == 103 && Playbook.formations.count == 10)
         var layouts = 0
