@@ -60,7 +60,7 @@ jobs:
           tail -50 "$RUNNER_TEMP/stderr.log" || true
           mkdir -p "$RUNNER_TEMP/screens"
           cp "$dir"/*.png "$RUNNER_TEMP/screens/" || true
-          for shot in 03-matchup 10-field 11-defense 12-punt 13-fg 14-aim 15-coverage 16-decision; do
+          for shot in 03-matchup 10-field 11-defense 12-punt 13-fg 14-aim 15-coverage 16-decision 20-kickoff 21-flight 22-return 23-result; do
             if ! test -f "$dir/$shot.png"; then continue; fi
             echo "::group::Preview $shot"
             sips -Z 880 -s format jpeg -s formatOptions 75 "$dir/$shot.png" --out "$RUNNER_TEMP/preview.jpg"
