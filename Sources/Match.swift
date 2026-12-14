@@ -37,6 +37,11 @@ struct Match: Codable {
     var first = 0
     // Optional for the existing save format. The direction is in stadium coordinates.
     var wind: Wind?
+    var firstLeft: Bool?
+    var attacksLeft: Bool {
+        let otherEnd = quarter == 2 || quarter == 4
+        return ((side == 0) != otherEnd) == (firstLeft ?? true)
+    }
     enum Decision { case punt, goal, extraPoint }
     var kickChoice: Decision? {
         if stage == .conversion { return .extraPoint }
@@ -121,12 +126,43 @@ struct Match: Codable {
         let next = 100 - ball - yards
         change(next <= 0 ? 20 : next); finishClock()
     }
+    // The receiving team is already match.side. A simulated kickoff never
+    // changes sides again, even when the clock expires during the return.
+    mutating func simulateKickoff(kicker: [Int]? = nil, distance: Int = Int.random(in:45...70),
+                                  seconds: Int = Int.random(in:3...5)) {
+        guard stage == .receive else { return }
+        let spot: Int
+        if let ratings = kicker, ratings.count >= 2 {
+            spot = 25-bound(ratings[0],1,10)-bound(ratings[1],1,10)
+        } else {
+            let field = distance-15
+            spot = field > 40 ? 25:50-field
+        }
+        record("KICKOFF  TO THE " + String(spot))
+        series(spot); runClock(seconds); finishClock()
+    }
+
     mutating func resolve(_ play: PassingDrill) {
         guard let result = play.result else { return }
+        if stage == .receive {
+            guard play.returning else { return }
+            let end = play.ballSpot.x
+            let spot = Int(((end-300)/20).rounded())
+            let note = result == .keeper ? "KICK RETURN":result.rawValue
+            record(note + (result == .keeper || result == .touchdown ? "  \(play.returnYards) YD":""))
+            runClock(max(1,(play.liveTicks+30)/60))
+            if result == .touchback { series(25) }
+            else if result == .kickOut { series(35) }
+            else if result == .touchdown { touchdown() }
+            else if end <= 300 {
+                score[1-side] += 2; record("SAFETY"); change(35,kickoff:true)
+            } else { series(spot) }
+            finishClock(); return
+        }
+        guard !play.returning, stage != .final else { return }
         let y = play.gained
         let isTD = result == .touchdown || (play.carrier != nil && ball+y >= 100)
         let wasTry = tryPlay
-        let prior = stage
         let index = side
         let note = isTD ? (wasTry ? "TWO POINTS" : "TOUCHDOWN") : result.rawValue
         record(note + (play.carrier != nil || result == .sack ? "  \(y) YD" : ""))
@@ -135,11 +171,7 @@ struct Match: Codable {
             change(25,kickoff:true); finishClock(); return
         }
         let elapsed = max(1,(play.ticks+30)/60)
-        runClock(elapsed + (play.returning ? 3 : 0))
-        if prior == .receive {
-            if isTD { touchdown() } else { series(y+ball <= 0 ? 25 : ball+y) }
-            finishClock(); return
-        }
+        runClock(elapsed)
         if result == .sack { stats[index].sacks += 1; stats[index].rush += y }
         else if play.handoff || play.carrier == -1 {
             stats[index].carries += 1; stats[index].rush += y
@@ -178,7 +210,7 @@ struct Match: Codable {
     // Fast play uses the same plays, goal lines and possession rules.
     mutating func simulateSnap(attack: Int, defense: Int) {
         if stage == .final { return }
-        if stage == .receive { series(25); return }
+        if stage == .receive { simulateKickoff(); return }
         if stage == .conversion { kick(good:Int.random(in:0..<100)<96); return }
         if kickChoice == .goal && !ot && clock <= 5 && (quarter == 2 || quarter == 4)
             && (quarter == 2 || (score[side] <= score[1-side] && score[side]+3 >= score[1-side])) {
@@ -241,6 +273,7 @@ struct SpecialTeams {
     var leftward = false
     var windForce = 0.0
     var outcome: Outcome?
+    private(set) var liveTicks = 0
     var power = 0.0, aim = 0.0, flip = 1.0, age = 0, ticks = 0, selected = -1
     var coverage = [Point](), ball = Point.zero, landing = Point.zero, manual = Point.zero
     var height = 1.0, vertical = 0.0, velocity = Point.zero
@@ -314,6 +347,7 @@ struct SpecialTeams {
     }
     mutating func tick(scatter: Double = 0) {
         guard phase != .done else { return }
+        if phase == .snap || phase == .flight || phase == .returning { liveTicks += 1 }
         age += 1; ticks += 1
         switch phase {
         case .coverage, .done: return
@@ -383,10 +417,10 @@ struct SpecialTeams {
 
 extension Match {
     mutating func resolveKick(_ k: SpecialTeams) {
-        guard let result = k.outcome else { return }
+        guard let result = k.outcome, stage == .scrimmage || stage == .conversion else { return }
         if !k.punt { kick(good:result == .good); return }
         record("PUNT  \(k.yards) NET YD  " + k.resultText)
-        runClock(max(4,Int((k.ticks-1)/60)))
+        runClock(max(4,k.liveTicks/60))
         let yard = Int(((2300-k.ball.x)/20).rounded())
         change(result == .touchback ? 20:max(1,yard))
         if result == .touchdown { touchdown() }
