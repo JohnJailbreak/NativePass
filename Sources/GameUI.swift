@@ -125,7 +125,7 @@ extension Desk {
                 self.possession(next,previous); return
             }
             let receiving = Campus.team(self.teams[next])
-            announce(receiving.name+" in their own half",Double(300+20*self.match.ball),receiving.color) {
+            announce(receiving.name+" in their own half",300+20*self.match.exactBall,receiving.color) {
                 self.advance()
             }
         }
@@ -194,7 +194,7 @@ extension Desk {
             banner(title)
             pitchButton("Continue",box(192,180,96,32)) { self.possession(side,self.match.quarter) }
         } else if side != match.side && match.stage == .scrimmage {
-            calls = 3; stagePage(Double(300+match.ball*20))
+            calls = 3; stagePage(300+match.exactBall*20)
             let school = Campus.team(teams[match.side])
             banner(school.name+" on the "+String(min(match.ball,100-match.ball)),school.color)
             continueArea { self.advance() }
@@ -229,7 +229,8 @@ extension Desk {
         let pattern = defensive ? coverage : Int.random(in:0...3)
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
-                                 accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0)
+                                 accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0,
+                                 fraction:match.spotFraction ?? 0)
         model.strengths = [ratings[1]] + receivers.map { $0.traits[1] }
         model.defenseStrength = Campus.team(teams[1-side]).defense
         let blockers = offense.filter { $0.position == "OL" && $0.eligible }
@@ -240,12 +241,117 @@ extension Desk {
             model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
                               aim:Int.random(in:-100...100)-9,edge:edge)
         }
-        passed = false
+        passed = false; stopAtWhistle = false
         scene.leftward = leftward
-        scene.play(model,side:side,defense:defensive,line:match.line,labels:prefs.labels ? shortNames:[],steer:prefs.steer,down:match.downs,need:match.distance)
+        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,down:match.downs,need:match.distance)
         liveHUD()
     }
+    // Compact 640 x 56 layout seen in the phone recording. Keep the
+    // previous wide graphics package available for the other venues.
+    private func compactScore() {
+        let strip = panel(box(129,250.575,222,19.425),0,0)
+        strip.isUserInteractionEnabled = false
+        let base = panel(box(0,0,640,56),white,1,strip)
+        base.transform = CGAffineTransform(scaleX:222.0/640,y:222.0/640)
+        base.center = CGPoint(x:111,y:9.7125)
+        base.clipsToBounds = true; base.layer.cornerRadius = 5
+        func title(_ value: String,_ rect: CGRect,_ size: CGFloat,_ color: Int) -> UILabel {
+            let label = text(value,rect,size,color,base)
+            label.font = UIFont(name:size > 36 ? "ByteBounce":"PixelPurl",size:size) ?? pixel(size)
+            return label
+        }
+        for i in 0...1 {
+            let team = Campus.team(teams[i])
+            let x: CGFloat = i == 0 ? 0:563
+            let labelX: CGFloat = i == 0 ? 81:437
+            panel(box(x,0,77,56),team.color,1,base)
+            logo(team.id,box(x+7,2,63,52),base)
+            _ = title(team.name,box(labelX,0,122,24),24,0x090815)
+            _ = title(String(match.score[i]),box(i == 0 ? 199:380,-3,62,55),62,0x090815)
+            for j in 0..<3 {
+                panel(box(labelX+13+CGFloat(33*j),25,30,5),team.color,j < match.timeouts[i] ? 1:0.25,base)
+            }
+            let band = box(labelX+5,33,112,17)
+            panel(band,team.color,1,base)
+            if match.side == i && !scene.replaying {
+                _ = title(match.down,band,18,team.color == white ? ink:white)
+            }
+        }
+        panel(box(264,0,112,56),0x0c0912,1,base)
+        _ = title("CW",box(274,0,92,29),29,0xf15c19)
+        _ = title(match.period,box(267,30,46,23),18,white)
+        scoreLabel = title(match.time,box(315,30,58,23),19,white)
+    }
+
+    private func playerRibbon() {
+        let side = match.side, play = scene.result
+        let stats = match.stats[side]
+        let who = defensive ? 1-side:side
+        let name: String, detail: String
+        if defensive {
+            guard let selected = play.defender else { playerLabel?.text = nil; return }
+            let order = [18,19,17,20,15,16,21]
+            let roster = rosters[who]
+            guard order.indices.contains(selected), roster.indices.contains(order[selected]) else { return }
+            name = roster[order[selected]].name
+            detail = "TEAM \(stats.sacks) SACKS \(stats.picks) INT"
+        } else if let i = play.carrier, i >= 0 {
+            let targets = eligible(rosters[side])
+            guard targets.indices.contains(i) else { return }
+            name = targets[i].name
+            detail = "\(stats.catches[i]) REC \(stats.receiving[i]) YDS \(stats.scores[i]) TD"
+        } else {
+            name = rosters[side].first { $0.position == "QB" && $0.eligible }?.name ?? "Backup QB"
+            detail = "\(stats.completions)/\(stats.attempts) \(stats.yards) YDS \(stats.touchdowns) TD \(stats.picks) INT"
+        }
+        let words = name.split(separator:" ")
+        let short = String(words.first?.prefix(1) ?? "")+" "+String(words.last ?? "")
+        let value = short+" "+detail
+        if playerLabel == nil {
+            let row = panel(box(max(0,260-scene.size.width/2),14,270,18),0,0)
+            row.isUserInteractionEnabled = false
+            let stat = text(value,box(1,2,253,17),8,white,row,.left)
+            stat.layer.shadowOpacity = 1; stat.layer.shadowColor = rgba(Campus.team(teams[who]).color).cgColor
+            stat.layer.shadowOffset = CGSize(width:1,height:1); stat.layer.shadowRadius = 0
+            playerLabel = stat
+            let badge = panel(box(-14,5,10,10),0xffde39,1,row)
+            badge.layer.borderColor = UIColor.black.cgColor; badge.layer.borderWidth = 1; badge.layer.cornerRadius = 2
+            for x in [CGFloat(3),6] { panel(box(x,3,1,2),0,1,badge) }
+            panel(box(3,7,4,1),0,1,badge)
+        }
+        playerLabel?.text = value
+    }
+
+    private func clockControl() {
+        let side = 1-match.side
+        guard defensive, !match.ot, !match.tryPlay, !scene.result.returning, match.timeouts[side] > 0 else { return }
+        let b = pitchButton("",box(375,48,96,32)) { [weak self] in
+            guard let self, self.clockButton != nil else { return }
+            self.stopAtWhistle.toggle()
+            self.clockButton?.backgroundColor = self.stopAtWhistle ? rgba(0x0b3069):UIColor.black.withAlphaComponent(0.84)
+            self.clockButton?.accessibilityValue = self.stopAtWhistle ? "On":"Off"
+            Audio.shared.cue("click",0.18)
+        }
+        text("Stop Clock",box(2,1,92,12),8,white,b)
+        let count = min(3,match.timeouts[side])
+        for i in 0..<count {
+            let x = 43+CGFloat(i)*18-CGFloat(count-1)*9
+            let clock = panel(box(x,16,10,10),0,0.85,b)
+            clock.isUserInteractionEnabled = false
+            clock.layer.cornerRadius = 5; clock.layer.borderColor = UIColor.white.cgColor; clock.layer.borderWidth = 1
+            panel(box(4,2,1,4),white,1,clock)
+            panel(box(5,5,2,1),white,1,clock)
+        }
+        b.accessibilityLabel = "Stop Clock"
+        clockButton = b
+        if stopAtWhistle { b.backgroundColor = rgba(0x0b3069) }
+    }
+
     func scoreBug() {
+        let venueID = (linked || highMode) ? teams[stadiumID] : (venue ?? teams[stadiumID])
+        if Campus.team(venueID).conference == "ACC" && (linked || neutralName == nil) {
+            compactScore(); return
+        }
         let strip = panel(box(129,243.29,222,26.71),0,0)
         strip.isUserInteractionEnabled = false
         let base = panel(box(0,0,640,77),0,0,strip)
@@ -315,24 +421,11 @@ extension Desk {
         pauseControl()
         if drill { return }
         scoreBug()
+        if !scene.result.returning { playerRibbon() }
         if scene.preSnap {
             if defensive {
                 coverageBar(false)
             } else {
-                let row = panel(box(0,14,270,18),0,0)
-                row.isUserInteractionEnabled = false; snapBar = row
-                let pass = match.stats[match.side]
-                let full = rosters[match.side].first { $0.position == "QB" && $0.eligible }?.name ?? "Backup QB"
-                let words = full.split(separator:" ")
-                let short = String(words.first?.prefix(1) ?? "")+" "+String(words.last ?? "")
-                let label = "\(short) \(pass.completions)/\(pass.attempts) \(pass.yards) YDS \(pass.touchdowns) TD \(pass.picks) INT"
-                let stat = text(label,box(10,2,243,17),8,white,row,.left)
-                stat.layer.shadowOpacity = 1; stat.layer.shadowColor = rgba(Campus.team(teams[match.side]).color).cgColor
-                stat.layer.shadowOffset = CGSize(width:1,height:1); stat.layer.shadowRadius = 0
-                let badge = panel(box(-7,5,10,10),0xffde39,1,row)
-                badge.layer.borderColor = UIColor.black.cgColor; badge.layer.borderWidth = 1; badge.layer.cornerRadius = 2
-                for x in [CGFloat(3),6] { panel(box(x,3,1,2),0,1,badge) }
-                panel(box(3,7,4,1),0,1,badge)
                 if calls>0 {
                     let b = pitchButton("",box(leftward ? 375:9,48,96,32)) {
                         guard self.scene.preSnap && self.calls>0 else { return }
@@ -386,7 +479,8 @@ extension Desk {
         }
     }
     func switchControl() {
-        snapBar = key("SWITCH",box(25,199,84,30)) { self.scene.switchPlayer() }
+        snapBar = key("SWITCH",box(max(-9,248-scene.size.width/2),186,80,29)) { self.scene.switchPlayer(); self.playerRibbon() }
+        clockControl()
     }
     func watchPlay() {
         if scene.replaying { return }
@@ -399,11 +493,14 @@ extension Desk {
                 phaseButton?.removeFromSuperview(); phaseButton = nil
             }
         }
+        if !scene.result.returning && !scene.preSnap && (playerLabel == nil || scene.result.carrier != lastCarrier) {
+            playerRibbon(); lastCarrier = scene.result.carrier
+        }
         if !passed && scene.result.flight != nil {
             passed = true
             Audio.shared.cue("throw")
         }
-        if !scene.preSnap && !scene.result.returning && (phaseButton != nil || (!defensive && snapBar != nil)) {
+        if !scene.preSnap && !scene.result.returning && phaseButton != nil {
             snapBar?.removeFromSuperview(); phaseButton?.removeFromSuperview()
             phaseButton = nil; snapBar = nil
             if defensive { switchControl() }
@@ -425,6 +522,7 @@ extension Desk {
     func postPlay() {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
         let p = scene.result
+        if match.canStopClock(after:p) { clockControl() }
         let result = p.result == .keeper && p.handoff ? (p.returning ? "KICK RETURN":"RUSH") : (p.result?.rawValue ?? "DOWN")
         let measured = p.returning ? p.returnYards:p.gained
         let yards = (p.carrier != nil || p.result == .sack) && p.result != .touchback ? "   \(measured) YD":""
@@ -438,7 +536,7 @@ extension Desk {
             self.timer?.invalidate(); self.timer = nil
             if self.scene.replaying { self.scene.stopReplay() }
             let side = self.match.side, quarter = self.match.quarter
-            self.match.resolve(p)
+            self.match.resolve(p,stopClock:self.defensive && self.stopAtWhistle ? 1-side:nil)
             self.possession(side,quarter)
         }
         let showScore: () -> Void = { [weak self] in
