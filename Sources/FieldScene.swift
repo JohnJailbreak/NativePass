@@ -46,7 +46,7 @@ final class FieldScene: SKScene, ObservableObject {
     var leftward = false
     private let grassNode = SKSpriteNode()
     private let crowdNode = SKSpriteNode()
-    private let rings = (0..<7).map { _ in SKSpriteNode() }
+    private let rings = (0..<8).map { _ in SKSpriteNode() }
     private var stars = [SKSpriteNode](), outlines = [SKSpriteNode]()
     private var goalposts = [SKSpriteNode]()
     private var special = false
@@ -473,7 +473,7 @@ final class FieldScene: SKScene, ObservableObject {
             targets[i].text = names.indices.contains(i) ? names[i] : ""
             targets[i].position = (model.receivers[i].pos + Point(-15,13)).cg
         }
-        for i in [19,20,21] { players[i].isHidden = true; shadows[i].isHidden = true }
+        for i in [18,19,20,21] { players[i].isHidden = true; shadows[i].isHidden = true }
         if defending {
             for i in model.coverage.indices {
                 let selected = !ready && model.defender == i
@@ -481,7 +481,7 @@ final class FieldScene: SKScene, ObservableObject {
             }
         }
         if ready && contest {
-            ring(6,model.receivers[4].pos,defending ? 0xffffff:0x82aaff,34,0.78)
+            ring(7,model.receivers[4].pos,defending ? 0xffffff:0x82aaff,34,0.78)
         }
         let qb = model.qb.pos
         if model.carrier == -1 {
@@ -504,7 +504,7 @@ final class FieldScene: SKScene, ObservableObject {
         }
         for (i, db) in model.coverage.enumerated() {
             let look = ready ? "stand" : (i == model.defender && model.jumping ? "jump":(aiming && i < 2 ? "jockey" : "run"))
-            showPlayer(i>=4 ? i+16 : 5+i, db.pos, look, frame: Int(db.stride / 10), facing: ready || aiming ? -1 : db.facing, away: true)
+            showPlayer(i==6 ? 18:(i>=4 ? i+16 : 5+i), db.pos, look, frame: Int(db.stride / 10), facing: ready || aiming ? -1 : db.facing, away: true)
         }
         for i in 0..<5 {
             let side = Double(i - 2)
@@ -513,10 +513,12 @@ final class FieldScene: SKScene, ObservableObject {
             let x = model.scrimmage - 11 - drift
             let frame = (t / 11 + i) % 2
             showPlayer(9 + i, Point(x, y), ready ? "stand" : "wrestle", frame: frame)
+            if contest && i == 4 { continue }
             if live {
                 let rush = (i == 0 || i == 4) ? max(0, Double(t - model.pressure + 110)) / 110 : 0
                 let pressure = aiming ? min(1, rush) : 0
-                let start = Point(x + (ready ? 30 : 19), y)
+                let front = [24.0,12,-12,-24,0]
+                let start = Point(x + (ready ? 30 : 19), contest ? 240+front[i]:y)
                 let defender = start + (qb - start) * pressure
                 showPlayer(14 + i, defender, ready ? "stand" : (pressure > 0 ? "run" : "wrestle"),
                            frame: frame, facing: -1, away: true)
@@ -526,10 +528,10 @@ final class FieldScene: SKScene, ObservableObject {
             }
         }
         if contest && !defending && !air && !dead {
-            ring(5,model.ballSpot,0xffffff,32,ready ? 0.36:0.88)
+            ring(6,model.ballSpot,0xffffff,32,ready ? 0.36:0.88)
         }
         if model.returning {
-            for i in 9...18 { players[i].isHidden = true; shadows[i].isHidden = true }
+            for i in 9...17 { players[i].isHidden = true; shadows[i].isHidden = true }
         }
         if model.diving, let i = model.carrier {
             let index = i == 4 ? 19:i+1
@@ -790,7 +792,17 @@ final class FieldScene: SKScene, ObservableObject {
         let pose = flight ? "kick2":(k.phase == .snap ? "kick1":"stand")
         let spot = k.kicker-Point(flight ? 0:(k.phase == .snap ? max(0,30-Double(k.age)):30),0)
         showPlayer(0,spot,pose,frame:flight ? min(4,k.age/4):frameKick)
-        if k.punt {
+        if !k.punt {
+            for i in 0..<4 {
+                let lane = 240+Double([-37,-12,12,37][i])
+                showPlayer(7+i,Point(k.line-30,lane),"stand")
+                showPlayer(16+i,Point(k.line+52,lane),"stand",facing:-1,away:true)
+            }
+            showPlayer(20,Point(k.line+79,225),"stand",facing:-1,away:true)
+            showPlayer(21,Point(k.line+79,255),"stand",facing:-1,away:true)
+            showPlayer(6,k.kicker+Point(0,9),"stand",facing:-1)
+            if !flight { ring(0,spot,0xffffff,32,0.47) }
+        } else {
             for i in k.coverage.indices {
                 let p = k.coverage[i]
                 showPlayer(6+i,p,flight ? "run":"stand",frame:frame)
@@ -806,14 +818,19 @@ final class FieldScene: SKScene, ObservableObject {
             let caught = k.phase == .returning
             showPlayer(20,k.returner,caught ? "run_ball":(flight ? "run":"stand"),frame:frame,facing:-1,away:true)
             if k.cpu && flight { ring(0,k.returner,0x82aaff,36,1) }
-        } else {
-            showPlayer(6,k.kicker+Point(0,12),"stand",facing:-1)
-            for i in 0..<4 {
-                let y = Double([165,185,295,315][i])
-                showPlayer(7+i,Point(k.line-20,y),"stand")
-                showPlayer(16+i,Point(k.line+22,y),"stand",facing:-1,away:true)
-            }
         }
+        if !flight && k.phase != .snap {
+            for i in players.indices where !players[i].isHidden && (k.punt || i != 6) {
+                let p = players[i]
+                stars[i].position = CGPoint(x:p.position.x,y:p.position.y+37)
+                stars[i].isHidden = false
+                if !k.punt {
+                    let n = outlines[i]
+                    n.position = p.position; n.xScale = p.xScale
+                    n.zPosition = p.zPosition-0.01; n.isHidden = false
+                }
+            }
+        } else { for n in outlines { n.isHidden = true } }
         setPose(football,art.pose(art.ballKey,frame:k.ticks/4))
         football.position = (k.ball+Point(0,max(1,k.height))).cg
         football.zRotation = flight ? CGFloat(k.ticks)*0.24:0
