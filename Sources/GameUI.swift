@@ -610,46 +610,85 @@ extension Desk {
             self.office(); self.statsPage(); self.league(); self.schedulePage()
             self.program = Program(school:10001,name:"Test")
             self.hub(); self.offers(); grab("09-career")
-            self.exhibition(true); self.prefs.weather = 2
-            self.newGame(Match(receive:1)); grab("20-kickoff")
-            self.startKickoff()
-            precondition(self.match.stage == .scrimmage && self.match.side == 1 && self.match.clock < 120)
-            self.match = Match(receive:0); self.advance(); self.startKickoff()
-            precondition(self.scene.result.returning && self.scene.result.coverage.count == 11)
-            self.scene.validateSprites(); grab("21-return")
-            self.prefs.weather = 0
-            self.newGame(Match(receive:0)); self.match.series(25); self.snap()
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.7) {
-                precondition(self.scene.preSnap && self.playing)
-                self.scene.validateSprites()
-                precondition(self.pitch.frame.size == self.view.bounds.size)
-                grab("10-field")
-                self.match.side = 1; self.defensive = true; self.snap()
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                    self.scene.validateSprites(); grab("11-defense")
-                    self.coverageBar(true); grab("15-coverage"); self.scene.switchPlayer()
-                    self.pausePage(); self.boxScore(false)
-                    self.match.side = 0; self.defensive = false
-                    self.match.series(25); self.kick(true)
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-                        grab("12-punt")
-                        let selection = self.kickState!.coverage[0]
-                        self.kickState!.tap(selection)
-                        precondition(self.kickState?.phase == .direction)
-                        self.match.series(87); self.match.wind = Wind(speed:1,direction:2); self.kick(false)
-                        DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
-                            grab("13-fg")
-                            self.kickState?.power = 51; self.kickState?.tap()
+            func scrimmageScreens() {
+                self.prefs.weather = 0
+                self.newGame(Match(receive:0)); self.match.series(25); self.snap()
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.7) {
+                    precondition(self.scene.preSnap && self.playing)
+                    self.scene.validateSprites()
+                    precondition(self.pitch.frame.size == self.view.bounds.size)
+                    grab("10-field")
+                    self.match.side = 1; self.defensive = true; self.snap()
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
+                        self.scene.validateSprites(); grab("11-defense")
+                        self.coverageBar(true); grab("15-coverage"); self.scene.switchPlayer()
+                        self.pausePage(); self.boxScore(false)
+                        self.match.side = 0; self.defensive = false
+                        self.match.series(25); self.kick(true)
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+                            grab("12-punt")
+                            let selection = self.kickState!.coverage[0]
+                            self.kickState!.tap(selection)
                             precondition(self.kickState?.phase == .direction)
-                            DispatchQueue.main.asyncAfter(deadline:.now()+0.22) {
-                                grab("14-aim")
-                                self.match.downs = 4; self.advance(); grab("16-decision")
-                                self.match.quarter = 2; self.match.clock = 1; self.match.downs = 1
-                                self.advance(); grab("19-half")
-                                precondition(self.match.kickChoice == .goal && !self.playing)
-                                self.practice(); self.home()
-                                try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
+                            self.match.series(87); self.match.wind = Wind(speed:1,direction:2); self.kick(false)
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                                grab("13-fg")
+                                self.kickState?.power = 51; self.kickState?.tap()
+                                precondition(self.kickState?.phase == .direction)
+                                DispatchQueue.main.asyncAfter(deadline:.now()+0.22) {
+                                    grab("14-aim")
+                                    self.match.downs = 4; self.advance(); grab("16-decision")
+                                    self.match.quarter = 2; self.match.clock = 1; self.match.downs = 1
+                                    self.advance(); grab("19-half")
+                                    precondition(self.match.kickChoice == .goal && !self.playing)
+                                    self.practice(); self.home()
+                                    try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
+                                }
                             }
+                        }
+                    }
+                }
+            }
+            // Wait for actual game ticks, so a slow simulator cannot capture
+            // an unpainted SKView or silently skip the return sequence.
+            func afterRender(_ ready: @escaping ()->Bool, then action: @escaping ()->Void) {
+                let deadline = CACurrentMediaTime()+32
+                func poll() {
+                    if ready() { action(); return }
+                    precondition(CACurrentMediaTime()<deadline, "No kickoff progress")
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.08) { poll() }
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { poll() }
+            }
+            self.exhibition(true); self.prefs.weather = 2
+            self.newGame(Match(receive:1))
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.75) {
+                grab("20-kickoff")
+                self.startKickoff()
+                precondition(self.match.stage == .scrimmage && self.match.side == 1 && self.match.clock < 120)
+                self.match = Match(receive:0); self.advance()
+                self.startKickoff()
+                precondition(self.scene.result.returning && self.scene.result.coverage.count == 11)
+                // Use a returnable kick so this run always covers a catch and a tackle.
+                self.defensive = false
+                var play = PassingDrill(live:true,yard:25,contest:true)
+                play.receiveKick(strength:3,skill:4,power:42,aim:15)
+                self.scene.play(play,side:0,defense:false,line:35,labels:[],steer:true)
+                self.liveHUD()
+                afterRender({ self.scene.result.liveTicks >= 34 }) {
+                    precondition(self.playing && self.scene.result.coverage.count == 11)
+                    self.scene.validateSprites(); grab("21-flight")
+                    afterRender({ self.scene.result.carrier == 4 }) {
+                        precondition(self.scene.result.returning)
+                        self.scene.validateSprites(); grab("22-return")
+                        afterRender({ self.scene.endPlay && self.timer == nil }) {
+                            precondition(self.scene.result.returnYards > 0)
+                            grab("23-result")
+                            let received = self.scene.result
+                            self.match.resolve(received)
+                            precondition(self.match.side == 0 && self.match.stage == .scrimmage)
+                            precondition(self.match.clock < 120 && self.match.ball > 1)
+                            scrimmageScreens()
                         }
                     }
                 }
