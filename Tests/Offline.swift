@@ -103,7 +103,7 @@ enum OfflineChecks {
                 for yard in [1,50,99] {
                     for flipped in [false,true] {
                         let snap = PassingDrill(concept:play,live:true,yard:yard,contest:true,formation:formation,flipped:flipped)
-                        precondition(snap.routes.count == 5 && snap.coverage.count == 6)
+                        precondition(snap.routes.count == 5 && snap.coverage.count == 7)
                         for route in snap.routes {
                             precondition(route.points.count >= 2)
                             precondition(route.points.allSatisfy { (100...2500).contains($0.x) && (72...408).contains($0.y) })
@@ -114,6 +114,19 @@ enum OfflineChecks {
             }
         }
         print("Checked \(layouts) layouts for all formations and passing concepts")
+        for call in 0...4 {
+            for look in [-1,0,2,3] {
+                var play = PassingDrill(live:true,yard:41,contest:true,scheme:call,showing:look)
+                precondition(play.scheme == call && play.coverage.count == 7)
+                if look >= 0 {
+                    let shown = PassingDrill(live:true,yard:41,contest:true,scheme:look)
+                    precondition(play.coverage.map { $0.pos } == shown.coverage.map { $0.pos })
+                }
+                play.select(6); play.snapCPU(run:false); play.advance(1.7)
+                play.throwCPU(); play.advance(25)
+                precondition(play.result != nil)
+            }
+        }
         var game = Match()
         game.series(25)
         for _ in 0..<4 {
