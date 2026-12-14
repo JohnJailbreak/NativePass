@@ -29,6 +29,7 @@ final class FieldScene: SKScene, ObservableObject {
     @Published var replaying = false
     @Published var elapsed = 0
     private var contest = false
+    private var kickHeard = false
     private var mirroredKits = false
     private var defending = false
     private var steerEnabled = true
@@ -50,6 +51,7 @@ final class FieldScene: SKScene, ObservableObject {
     private var stars = [SKSpriteNode](), outlines = [SKSpriteNode]()
     private var goalposts = [SKSpriteNode]()
     private var special = false
+    private let snow = SKSpriteNode()
     private let shade = SKSpriteNode(color:.black,size:CGSize(width:2600,height:540))
     private var weather: SKEmitterNode?
     private var finalFrame: PassingDrill?
@@ -69,6 +71,8 @@ final class FieldScene: SKScene, ObservableObject {
             sign.fontColor = FieldArt.color(t.trim)
             sign.fontSize = min(28,CGFloat(260)/CGFloat(max(1,sign.text?.count ?? 1)))
         }
+        snow.isHidden = condition != 2
+        snow.texture = condition == 2 ? snowCover(team.id):nil
         shade.alpha = condition == 3 ? 0.30 : (condition == 1 ? 0.16 : 0)
         weather?.removeFromParent()
         weather = nil
@@ -104,7 +108,7 @@ final class FieldScene: SKScene, ObservableObject {
         begin()
     }
     private func begin() {
-        frames = []
+        frames = []; kickHeard = false
         finalFrame = nil
         replaying = false
         mainTouch = nil; modeTouch = nil; steerOrigin = nil
@@ -184,6 +188,9 @@ final class FieldScene: SKScene, ObservableObject {
             n.zRotation = i==0 ? -.pi/2:.pi/2
             n.zPosition = 0.6; turf.addChild(n)
         }
+        snow.position = CGPoint(x:1300,y:237)
+        snow.size = CGSize(width:2600,height:474)
+        snow.zPosition = 0.8; snow.isHidden = true; turf.addChild(snow)
         shade.position = CGPoint(x:1300,y:270)
         shade.zPosition = 1.1
         turf.addChild(shade)
@@ -307,7 +314,7 @@ final class FieldScene: SKScene, ObservableObject {
         contest = false
         defending = false
         mirroredKits = false
-        shade.alpha = 0
+        shade.alpha = 0; snow.isHidden = true
         weather?.removeFromParent()
         weather = nil
         midfield.texture = nil
@@ -345,6 +352,7 @@ final class FieldScene: SKScene, ObservableObject {
 
     private func drawRoutes() {
         routes.removeAllChildren()
+        if model.returning { return }
         if contest {
             let qb = model.qb.pos
             let stem = SKShapeNode(rectOf:CGSize(width:66,height:5))
@@ -385,6 +393,11 @@ final class FieldScene: SKScene, ObservableObject {
         let ball = model.ballSpot
         let farthest = model.receivers.map { ($0.pos - model.qb.pos).length }.max() ?? 300
         let aimZoom = min(2, max(1.6, 3.2 - 360 / max(1, farthest)))
+        if let k = model.kickoff, k.received == nil {
+            let lead = min(125.0,Double(model.liveTicks)*2)
+            followKick(max(260,k.ball.x-lead))
+            return
+        }
         let ideal = aiming ? aimZoom : 1.2
         if reset { zoom = 2 }
         else { zoom += (ideal - zoom) * (1 - pow(0.98, delta * 60)) }
@@ -429,8 +442,11 @@ final class FieldScene: SKScene, ObservableObject {
         if defending && model.phase == .aiming && model.ticks >= cpuTicks { model.throwCPU() }
         model.advance(dt * timeScale)
         if contest {
+            if let k = model.kickoff, !kickHeard, model.ticks >= k.contact {
+                Audio.shared.cue("kick",0.8); kickHeard = true
+            }
             if (frames.last?.ticks ?? -3) + 3 <= model.ticks { frames.append(model) }
-            if elapsed != model.ticks/60 { elapsed = model.ticks/60 }
+            if elapsed != model.liveTicks/60 { elapsed = model.liveTicks/60 }
             if model.phase == .dead { finalFrame = model; endPlay = true }
         }
         if model.phase == .dead {
@@ -457,6 +473,42 @@ final class FieldScene: SKScene, ObservableObject {
         shadows[index].isHidden = false
     }
 
+    func takeTouchback() {
+        guard screen == .playing, !replaying, model.canKneel else { return }
+        model.kneel()
+        finalFrame = model; endPlay = true
+        frames.append(model); render()
+    }
+
+    private func showKickoff(_ k: Kickoff) {
+        let t = model.ticks-k.contact
+        let dead = model.phase == .dead, caught = k.received != nil
+        for node in dots+dotShadows { node.isHidden = true }
+        let runner = model.receivers[4]
+        let pose = caught ? (model.diving ? "dive_ball":"run_ball"):(runner.velocity.length < 0.12 ? "stand":"run")
+        showPlayer(0,runner.pos,pose,frame:Int(runner.stride/9),facing:runner.facing)
+        for i in 0..<10 {
+            let blocker = k.blockers[i], defender = model.coverage[i]
+            let paired = k.engaged[i] > 0
+            let job = t <= 0 ? "stand":(paired ? "wrestle":"run")
+            showPlayer(1+i,blocker.pos,k.engaged[i] < 0 ? "stand":job,frame:model.ticks/6,facing:blocker.facing)
+            showPlayer(11+i,defender.pos,job,frame:model.ticks/6,facing:defender.facing,away:true)
+        }
+        let kicker = model.coverage[10]
+        let kickPose = t < -18 ? "stand":(t < 0 ? "kick1":(t < 15 ? "kick2":"run"))
+        showPlayer(21,kicker.pos,kickPose,frame:max(0,t+18)/5,facing:kicker.facing,away:true)
+        if !dead { ring(0,runner.pos,0x82aaff,42,0.93) }
+        star.isHidden = dead
+        star.position = (runner.pos+Point(0,40)).cg
+        marker.isHidden = t <= 0 || caught || dead
+        marker.position = (model.landing-Point(16,0)).cg
+        football.isHidden = caught; ballShadow.isHidden = caught
+        setPose(football,art.pose(art.ballKey,frame:max(0,t)/4))
+        football.position = (k.ball+Point(0,max(1,k.height))).cg
+        football.zRotation = CGFloat(max(0,t))*0.22
+        ballShadow.position = k.ball.cg
+    }
+
     private func render() {
         guard players.count == 22 else { return }
         let ready = model.phase == .ready, air = model.phase == .inFlight
@@ -478,6 +530,7 @@ final class FieldScene: SKScene, ObservableObject {
             targets[i].text = names.indices.contains(i) ? names[i] : ""
             targets[i].position = (model.receivers[i].pos + Point(-15,13)).cg
         }
+        if let k = model.kickoff { showKickoff(k); return }
         for i in [18,19,20,21] { players[i].isHidden = true; shadows[i].isHidden = true }
         if defending {
             for i in model.coverage.indices {
@@ -534,9 +587,6 @@ final class FieldScene: SKScene, ObservableObject {
         }
         if contest && !defending && !air && !dead {
             ring(6,model.ballSpot,0xffffff,32,ready ? 0.36:0.88)
-        }
-        if model.returning {
-            for i in 9...17 { players[i].isHidden = true; shadows[i].isHidden = true }
         }
         if model.diving, let i = model.carrier {
             let index = i == 4 ? 19:i+1
@@ -610,7 +660,7 @@ final class FieldScene: SKScene, ObservableObject {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard screen == .playing else { return }
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
-            if replaying || (contest && model.phase == .dead) { return }
+            if replaying || (contest && model.phase == .dead) || (model.returning && model.phase == .inFlight) { return }
             if defending {
                 if mainTouch != nil { model.switchPlayer(); continue }
                 let spot = input(touch)
@@ -777,6 +827,45 @@ final class FieldScene: SKScene, ObservableObject {
         crowdNode.run(.repeatForever(.animate(with:frames,timePerFrame:0.34,resize:false,restore:false)))
     }
     // Repaint the playing surface but retain the supplied sideline and stands.
+    // Create a stable, pixel-aligned layer once per snowy game. Keep it
+    // anchored to the turf as the camera pans and the teams change ends.
+    private func snowCover(_ seed: Int) -> SKTexture {
+        var dice = Dice(value:UInt64(seed))
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size:CGSize(width:1300,height:237),format:format).image { ctx in
+            let c = ctx.cgContext
+            c.setShouldAntialias(false)
+            c.setFillColor(rgba(0xe9edfa).withAlphaComponent(0.48).cgColor)
+            c.fill(box(0,0,1300,237))
+            c.clip(to:box(50,33,1200,169))
+            let pattern = (0..<(112*18)).map { _ in Double(dice.draw(1000))/1000 }
+            func sample(_ x: Int,_ y: Int) -> Double {
+                let i = (y/12)*112+x/12
+                let a = Double(x%12)/12, b = Double(y%12)/12
+                let top = pattern[i]*(1-a)+pattern[i+1]*a
+                let bottom = pattern[i+112]*(1-a)+pattern[i+113]*a
+                return top*(1-b)+bottom*b
+            }
+            c.setFillColor(rgba(0xedf0fa).withAlphaComponent(0.90).cgColor)
+            for y in 33...201 {
+                var start: Int?
+                for x in 50...1250 {
+                    let sx = x%100, sy = y-33
+                    let numbers = (14...40).contains(sy) || (126...154).contains(sy)
+                    let chalk = (x%50<2) || (numbers && (sx < 18 || sx > 82))
+                    let covered = x < 1250 && !chalk && sample(x,y)+Double(dice.draw(10))*0.009 > 0.51
+                    if covered && start == nil { start = x }
+                    if !covered, let from = start {
+                        c.fill(box(CGFloat(from),CGFloat(y),CGFloat(x-from),1))
+                        start = nil
+                    }
+                }
+            }
+        }
+        let texture = SKTexture(image:image); texture.filteringMode = .nearest
+        return texture
+    }
+
     private func fieldSurface(_ team: School,visitor: School?,title: String?) -> SKTexture {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let r = UIGraphicsImageRenderer(size:CGSize(width:1300,height:237),format:format)
