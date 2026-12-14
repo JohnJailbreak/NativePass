@@ -39,6 +39,12 @@ struct Match: Codable {
     var wind: Wind?
     var firstLeft: Bool?
     var hashOffset: Double?
+    // Preserve the old whole-yard fields for existing saves and play selection.
+    // Only the unrounded marks decide whether the runner reached the sticks.
+    var spotFraction: Double?
+    var lineFraction: Double?
+    var exactBall: Double { Double(ball)+(spotFraction ?? 0) }
+    var exactLine: Double { Double(line)+(lineFraction ?? 0) }
     var attacksLeft: Bool {
         let otherEnd = quarter == 2 || quarter == 4
         return ((side == 0) != otherEnd) == (firstLeft ?? true)
@@ -58,7 +64,7 @@ struct Match: Codable {
     }
     var downName: String { ["1st","2nd","3rd","4th"][downs-1] }
     var ot: Bool { quarter > 4 }
-    var distance: Int { line-ball }
+    var distance: Int { max(1,Int((exactLine-exactBall).rounded())) }
     var tryPlay: Bool { stage == .conversion || stage == .two }
     var period: String { ot ? "OT \(quarter-4)" : ["1st","2nd","3rd","4th"][quarter-1] }
     var time: String { ot ? "OT" : String(format:"%d:%02d",clock/60,clock%60) }
@@ -66,7 +72,7 @@ struct Match: Codable {
         if stage == .receive { return "KICKOFF" }
         if stage == .final { return "FINAL" }
         if tryPlay { return "CONVERSION" }
-        let toGo = line == 100 ? "G" : String(distance)
+        let toGo = exactLine == 100 ? "Goal" : (exactLine-exactBall < 1 ? "Inches":String(distance))
         return downName + " & " + toGo
     }
 
@@ -79,7 +85,36 @@ struct Match: Codable {
         if log.count > 120 { log.removeLast() }
     }
     mutating func series(_ spot: Int) {
-        stage = .scrimmage; ball = min(99,max(1,spot)); line = min(100,ball+10); downs = 1
+        startSeries(Double(min(99,max(1,spot))))
+    }
+    private mutating func place(_ spot: Double) {
+        ball = max(1,min(99,Int(spot)))
+        spotFraction = spot-Double(ball)
+    }
+    private mutating func startSeries(_ spot: Double) {
+        stage = .scrimmage; downs = 1
+        place(spot)
+        let target = min(100,spot+10)
+        line = Int(target); lineFraction = target-Double(line)
+    }
+    mutating func spotBall(_ spot: Double) {
+        // The goal-line repair applies to a downed ball, never a scored TD.
+        let mark = spot >= 99.95 ? 99 : spot
+        if mark <= 0 {
+            score[1-side] += 2; record("SAFETY"); change(35,kickoff:true)
+        } else if mark >= exactLine {
+            stats[side].firstDowns += 1; startSeries(mark)
+        } else if downs == 4 {
+            record("TURNOVER ON DOWNS"); turnOver(at:mark)
+        } else {
+            place(mark); downs += 1
+        }
+    }
+    private mutating func turnOver(at mark: Double) {
+        let next = mark >= 100 ? 20 : min(99,100-mark)
+        let overtime = ot
+        change(max(1,Int(next)))
+        if !overtime { startSeries(next) }
     }
     mutating func change(_ spot: Int, kickoff: Bool = false) {
         hashOffset = nil
@@ -112,6 +147,7 @@ struct Match: Codable {
         score[side] += 6
         stage = quarter >= 6 ? .two : .conversion
         ball = 97; line = 100; downs = 1
+        spotFraction = nil; lineFraction = nil
     }
     mutating func kick(good: Bool) {
         let pat = stage == .conversion
@@ -144,7 +180,13 @@ struct Match: Codable {
         series(spot); runClock(seconds); finishClock()
     }
 
-    mutating func resolve(_ play: PassingDrill) {
+    func canStopClock(after play: PassingDrill) -> Bool {
+        guard stage == .scrimmage && !ot && !play.returning && !play.outOfBounds && downs < 4,
+              let outcome = play.result, [.complete,.keeper,.sack,.recovered].contains(outcome) else { return false }
+        let spot = exactBall+play.exactGain
+        return spot > 0 && spot < exactLine && clock > max(1,(play.ticks+30)/60)
+    }
+    mutating func resolve(_ play: PassingDrill, stopClock: Int? = nil) {
         guard let result = play.result else { return }
         if stage == .receive {
             guard play.returning else { return }
@@ -163,7 +205,7 @@ struct Match: Codable {
         }
         guard !play.returning, stage != .final else { return }
         let y = play.gained
-        let isTD = result == .touchdown || (play.carrier != nil && ball+y >= 100)
+        let isTD = result == .touchdown
         let wasTry = tryPlay
         let index = side
         let note = isTD ? (wasTry ? "TWO POINTS" : "TOUCHDOWN") : (play.handoff && result == .keeper ? "RUSH":result.rawValue)
@@ -172,6 +214,7 @@ struct Match: Codable {
             if isTD { score[side] += 2 }
             change(25,kickoff:true); finishClock(); return
         }
+        let runoff = canStopClock(after:play)
         let elapsed = max(1,(play.ticks+30)/60)
         runClock(elapsed)
         if result == .sack { stats[index].sacks += 1; stats[index].rush += y }
@@ -194,20 +237,16 @@ struct Match: Codable {
         if play.carrier != nil || result == .sack {
             hashOffset = min(60,max(-60,play.ballSpot.y-240))
         }
-        if result == .pick || result == .fumble { change(ball+y >= 100 ? 20 : 100-ball-y) }
+        let spot = exactBall+play.exactGain
+        if result == .pick || result == .fumble { turnOver(at:spot) }
         else if isTD { touchdown() }
         else {
-            ball += y
-            if ball <= 0 {
-                score[1-index] += 2; record("SAFETY"); change(35,kickoff:true)
-            } else if ball >= line {
-                stats[index].firstDowns += 1; series(ball)
-            } else if downs == 4 {
-                record("TURNOVER ON DOWNS"); change(100-ball)
-            } else {
-                downs += 1
-                if (play.carrier != nil || result == .sack) && !play.outOfBounds && clock > 20 { runClock(5) }
+            if runoff {
+                if let team = stopClock, timeouts.indices.contains(team), timeouts[team] > 0 {
+                    timeouts[team] -= 1; record("TIMEOUT P" + String(team+1))
+                } else { runClock(5) }
             }
+            spotBall(spot)
         }
         finishClock()
     }
@@ -230,10 +269,9 @@ struct Match: Codable {
         let play = Playbook.choose(down:downs,need:distance,yard:ball)
         var p = PassingDrill(concept:play,strength:attack,live:true,extended:true,
                              yard:ball,contest:true,speed:attack,edge:attack-defense,
-                             formation:Int.random(in:0..<10),flipped:Bool.random(),hash:hashOffset ?? 0)
-        p.snapCPU(run:Double.random(in:0..<1) >= SkillMove.passChance(downs,distance))
-        p.advance(Double.random(in:1.1...2.35))
-        p.throwCPU()
+                             formation:Int.random(in:0..<10),flipped:Bool.random(),hash:hashOffset ?? 0,fraction:spotFraction ?? 0)
+        p.snapCPU(run:Double.random(in:0..<1) >= SkillMove.passChance(downs,distance),
+                  release:Int.random(in:66...141),need:distance)
         p.advance(25)
         resolve(p)
     }
