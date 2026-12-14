@@ -50,10 +50,12 @@ extension Desk {
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
         drill = false
         match = resume ?? Match(minutes:prefs.minutes,receive:linked && stadiumID==0 ? 1:0)
-        calls = 3; coverage = 0
+        calls = 3; coverage = 2; disguise = -1
         scene.art = uniforms()
-        let id = linked ? teams[stadiumID] : (venue ?? teams[stadiumID])
-        scene.stadium(Campus.team(id),mark(id),weather:prefs.weather)
+        let home = teams[stadiumID]
+        let neutral = linked || highMode ? nil:neutralName
+        let id = linked || highMode || neutral != nil ? home:(venue ?? home)
+        scene.stadium(Campus.team(id),mark(id),weather:prefs.weather,neutral:neutral,visitors:Campus.team(teams[0]))
         if sim || !humans.contains(true) { simulateAll() }
         else { advance() }
     }
@@ -79,7 +81,7 @@ extension Desk {
         let cpu = !humans[match.side]
         defensive = cpu && prefs.defense && !(linked && program.career)
         if defensive && match.stage == .scrimmage && match.downs == 4 && match.distance > 2 && !match.ot {
-            kick(match.ball <= 59,cpu:true); return
+            kick(match.ball < 53,cpu:true); return
         }
         if cpu && (!defensive || match.stage != .scrimmage && match.stage != .two || (match.downs==4 && match.distance>2)) {
             let old = match.side
@@ -111,19 +113,23 @@ extension Desk {
         }
         if match.stage == .conversion || (match.downs==4 && !cpu && !match.tryPlay) {
             let pat = match.stage == .conversion
-            stagePage(Double(300+20*match.ball))
-            banner(pat ? "Touchdown!" : "4th Down")
-            let canPunt = !pat && !match.ot
-            let canKick = pat || match.ball >= 50 || match.ot
-            let both = canPunt && canKick
-            pitchButton(pat ? "2 Points":"Go for it",box(both ? 79:133,180,104,32)) {
+            // Leave the actual next formation behind the fourth-down question.
+            snap()
+            timer?.invalidate(); timer = nil; playing = false
+            pitch.isUserInteractionEnabled = false
+            let punt = !pat && match.ball < 48 && !match.ot
+            let w = max(480,scene.size.width)
+            let veil = panel(box(240-w/2,0,w,270),white,0.69)
+            veil.isUserInteractionEnabled = true
+            let question = pat ? "Kick for 1 point or go for 2?" : (punt ? "Play 4th down or punt?":"Play 4th down or go for field goal?")
+            let card = key(question,box(111,112,258,30)) {}
+            card.layer.shadowOpacity = 0; card.isEnabled = false
+            key(pat ? "2 POINTS":"4TH DOWN",box(108,178,88,32)) {
                 if pat { self.match.stage = .two }
-                self.snap()
+                self.liveHUD()
             }
-            if canKick {
-                self.pitchButton(pat ? "1 Point":"Field Goal\n\(117-match.ball) Yds",box(both ? 188:243,180,104,32)) { self.kick(false) }
-            }
-            if canPunt { pitchButton("Punt",box(both ? 297:243,180,104,32)) { self.kick(true) } }
+            key(pat ? "1 POINT":(punt ? "PUNT":"FIELD GOAL"),box(280,178,88,32)) { self.kick(punt) }
+            scoreBug()
             return
         }
         snap()
@@ -171,9 +177,9 @@ extension Desk {
         let staff = linked ? (side==0 ? program.staff[0]/2 : -program.staff[1]/2):0
         let edge = Campus.team(teams[side]).offense - Campus.team(teams[1-side]).defense + staff
         let difficulty = defensive ? 3-prefs.difficulty:prefs.difficulty
-        let pattern = defensive ? coverage : Int.random(in:0...2)
+        let pattern = defensive ? coverage : Int.random(in:0...3)
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
-                                 yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,
+                                 yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
                                  accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0)
         if returning { model.giveBall(returnKick:true) }
         passed = false
@@ -251,12 +257,7 @@ extension Desk {
         scoreBug()
         if scene.preSnap {
             if defensive {
-                let name = ["COVER 2","MAN","COVER 3","BLITZ"][coverage]
-                phaseButton = key("CALL\n"+name,box(leftward ? 379:3,186,98,29)) {
-                    guard self.scene.preSnap else { return }
-                    self.coverage = (self.coverage+1)%4
-                    Audio.shared.cue("audible"); self.snap(change:false)
-                }
+                coverageBar(false)
             } else {
                 let row = panel(box(0,14,270,18),0,0)
                 row.isUserInteractionEnabled = false; snapBar = row
@@ -289,8 +290,35 @@ extension Desk {
         } else if defensive { switchControl() }
         timer = Timer.scheduledTimer(withTimeInterval:0.045,repeats:true) { [weak self] _ in self?.watchPlay() }
     }
+    func coverageBar(_ open: Bool) {
+        phaseButton?.removeFromSuperview()
+        let labels = ["COVER 0","COVER 1","COVER 2","COVER 3","PREVENT"]
+        let looks = [-1,0,2,3]
+        let shown = disguise == 0 ? "BLITZ":"COVER "+String(disguise)
+        if !open {
+            let title = disguise < 0 || disguise == coverage ? "CALL\n"+labels[coverage]:labels[coverage]+"\nSHOW "+shown
+            phaseButton = key(title,box(3,186,98,30)) { self.coverageBar(true) }
+            return
+        }
+        let bar = panel(box(3,186,382,30),0,0)
+        phaseButton = bar
+        let choices = ["COVER\n0","COVER\n1","COVER\n2","COVER\n3","PREVENT"] + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
+        for i in choices.indices {
+            key(choices[i],box(CGFloat(i)*55,0,50,30),i==coverage ? 0xffd800:navy,8,bar) {
+                guard self.scene.preSnap else { return }
+                if i == 6 { self.coverageBar(false); return }
+                if i == 5 {
+                    let selected = looks.firstIndex(of:self.disguise) ?? 0
+                    self.disguise = looks[(selected+1)%looks.count]
+                } else { self.coverage = i }
+                Audio.shared.cue("audible")
+                self.snap(change:false)
+                if i == 5 { self.coverageBar(true) }
+            }
+        }
+    }
     func switchControl() {
-        snapBar = key("SWITCH",box(leftward ? 395:3,186,82,28)) { self.scene.switchPlayer() }
+        snapBar = key("SWITCH",box(3,186,82,28)) { self.scene.switchPlayer() }
     }
     func watchPlay() {
         if scene.replaying { return }
@@ -366,6 +394,18 @@ extension Desk {
         let state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],difficulty:prefs.difficulty,cpu:cpu)
         stagePage(state.line)
         kickState = state
+        if !cpu && !punt {
+            let pat = match.stage == .conversion
+            let back = pitchButton("",box(leftward ? 8:376,68,96,32)) {
+                guard self.kickState?.phase == .power else { return }
+                self.kickState = nil
+                if pat { self.match.stage = .two }
+                self.snap()
+            }
+            photo(FieldArt.graphic("fieldgoalbtn"),box(0,0,96,32),back)
+            text(pat ? "2 Points":"Go For It",box(3,1,90,12),8,white,back)
+            phaseButton = back
+        }
         let layer = KickLayer(frame:view.bounds)
         layer.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         layer.isOpaque = false; layer.backgroundColor = .clear
@@ -389,6 +429,7 @@ extension Desk {
             if old == .snap && k.phase == .flight { Audio.shared.cue("kick",0.8) }
         }
         kickState = k; scene.specialFrame(k); layer.setNeedsDisplay()
+        if k.phase != .power { phaseButton?.removeFromSuperview(); phaseButton = nil }
         guard k.phase == .done else { return }
         timer?.invalidate(); timer = nil; layer.isUserInteractionEnabled = false
         if !k.punt { Audio.shared.cue(k.outcome == .good ? "audience_fg":"audience_dis",0.55) }
@@ -453,7 +494,12 @@ extension Desk {
             guard UIFont(name:"PixelOperator8-Bold",size:8) != nil else { fatalError("Pixel font missing") }
             let root = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
             func grab(_ name: String) {
-                precondition(self.board.subviews.count > 3)
+                if self.inGame {
+                    precondition(self.scoreLabel?.window != nil, "Missing score strip on "+name)
+                    precondition(self.pitch.bounds.size == self.view.bounds.size, "Clipped pitch")
+                } else {
+                    precondition(self.board.subviews.count > 3, "Missing menu elements on "+name)
+                }
                 self.view.layoutIfNeeded()
                 let size = self.view.bounds.size
                 let format = UIGraphicsImageRendererFormat()
@@ -467,6 +513,8 @@ extension Desk {
             }
             grab("01-title"); self.home(); grab("02-home")
             self.exhibition(true); self.ballKind = 2; self.exhibition(); grab("03-matchup")
+            self.stadiumPicker(false); grab("17-stadium")
+            self.stadiumPicker(true); grab("18-neutral")
             self.options({}); grab("04-options")
             self.pick(false,"SCHOOLS",back:{},done:{ _ in }); grab("05-picker")
             self.program = Program(school:141,name:"Test")
@@ -485,7 +533,7 @@ extension Desk {
                 self.match.side = 1; self.defensive = true; self.snap()
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
                     self.scene.validateSprites(); grab("11-defense")
-                    self.scene.switchPlayer()
+                    self.coverageBar(true); grab("15-coverage"); self.scene.switchPlayer()
                     self.pausePage(); self.boxScore(false)
                     self.match.side = 0; self.defensive = false
                     self.match.series(25); self.kick(true)
@@ -501,6 +549,7 @@ extension Desk {
                             precondition(self.kickState?.phase == .direction)
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.22) {
                                 grab("14-aim")
+                                self.match.downs = 4; self.advance(); grab("16-decision")
                                 self.practice(); self.home()
                                 try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
                             }
@@ -540,30 +589,40 @@ final class KickLayer: UIView {
             let origin = desk.scene.kickPixel(k.kicker)
             func edge(_ offset: Double) -> CGPoint {
                 let v = Point(k.axis,-offset).unit
-                return desk.scene.kickPixel(k.kicker+v*(k.punt ? 480:k.axis))
+                return desk.scene.kickPixel(k.kicker+v*(k.punt ? 480:224))
             }
-            c.beginPath(); c.move(to:origin); c.addLine(to:edge(-k.limit)); c.addLine(to:edge(k.limit))
+            let halfWidth = k.punt ? k.limit:31
+            c.beginPath(); c.move(to:origin)
+            if k.punt {
+                c.addLine(to:edge(-halfWidth)); c.addLine(to:edge(halfWidth))
+            } else {
+                c.addLine(to:desk.scene.kickPixel(Point(2500,270)))
+                c.addLine(to:desk.scene.kickPixel(Point(2500,208)))
+            }
             c.closePath()
-            c.setFillColor(rgba(0xdaebff).withAlphaComponent(0.21).cgColor)
-            c.setStrokeColor(UIColor.white.withAlphaComponent(0.45).cgColor)
+            c.setFillColor(rgba(0xdaebff).withAlphaComponent(k.punt ? 0.21:0.075).cgColor)
+            c.setStrokeColor(UIColor.white.withAlphaComponent(k.punt ? 0.45:0).cgColor)
             c.setLineWidth(scale); c.drawPath(using:.fillStroke)
-            c.setStrokeColor(UIColor.white.cgColor); c.setLineWidth(scale*2.2)
-            c.move(to:origin); c.addLine(to:edge(k.aim)); c.strokePath()
-            let end = edge(k.aim)
-            c.setFillColor(UIColor.white.cgColor)
-            c.fillEllipse(in:box(end.x-3*scale,end.y-3*scale,6*scale,6*scale))
+            let end = edge(k.aim), theta = atan2(end.y-origin.y,end.x-origin.x)
+            c.setStrokeColor(UIColor.white.withAlphaComponent(0.88).cgColor)
+            c.setLineWidth(scale*1.4); c.move(to:origin); c.addLine(to:end); c.strokePath()
+            c.saveGState()
+            c.translateBy(x:end.x,y:end.y); c.rotate(by:theta)
+            c.setFillColor(UIColor.white.cgColor); c.move(to:.zero)
+            c.addLine(to:CGPoint(x:-4*scale,y:-2.5*scale))
+            c.addLine(to:CGPoint(x:-4*scale,y:2.5*scale)); c.closePath(); c.fillPath()
+            c.restoreGState()
         }
         c.translateBy(x:bounds.midX-240*scale,y:bounds.midY-135*scale)
         c.scaleBy(x:scale,y:scale)
-        if k.phase == .power {
-            c.setFillColor(UIColor.black.withAlphaComponent(0.86).cgColor)
+        if !k.cpu && (k.phase == .power || (!k.punt && k.phase == .direction)) {
+            c.setFillColor(UIColor.black.cgColor)
             c.fill(box(112,32,256,32))
-            let filled = CGFloat(min(100,k.power*2))*2.48
-            c.setFillColor(rgba(0x49d950).cgColor); c.fill(box(116,36,filled,24))
-            c.setFillColor(rgba(0xf54b37).cgColor); c.fill(box(116,36,min(74.4,filled),24))
-            c.setLineWidth(1); c.setStrokeColor(UIColor.white.cgColor); c.stroke(box(116,36,248,24))
+            let filled = CGFloat(min(100,k.power*2))*2.52
+            c.setFillColor(rgba(0x00ff00).cgColor); c.fill(box(114,34,filled,28))
+            c.setFillColor(rgba(0xff0000).cgColor); c.fill(box(114,34,min(75.6,filled),28))
         }
-        if !k.prompt.isEmpty {
+        if k.punt && !k.prompt.isEmpty {
             let str = k.prompt as NSString
             let attrs: [NSAttributedString.Key:Any] = [.font:pixel(8),.foregroundColor:UIColor.white]
             let sz = str.size(withAttributes:attrs)
