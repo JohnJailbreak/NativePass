@@ -8,8 +8,10 @@ import AVFoundation
 @main
 struct NativePassApp: App {
     init() {
-        if let provider = CGDataProvider(data:Pack.operatorFont as CFData), let font = CGFont(provider) {
-            CTFontManagerRegisterGraphicsFont(font,nil)
+        for bytes in [Pack.operatorFont,FieldArt.resources["PixelPurl.ttf"]!,FieldArt.resources["ByteBounce.ttf"]!] {
+            if let provider = CGDataProvider(data:bytes as CFData), let font = CGFont(provider) {
+                CTFontManagerRegisterGraphicsFont(font,nil)
+            }
         }
     }
     var body: some Scene {
@@ -68,13 +70,23 @@ struct Storage {
     }
 }
 
-let navy = 0x0b3069, gold = 0xffd23f, sand = 0xb59f65, dim = 0xa8bac2, white = 0xffffff
+let navy = 0x05316e, gold = 0xffd23f, sand = 0xb59f65, dim = 0xa8bac2, white = 0xffffff
 let ink = 0x111721, muted = 0x383a40, blue = 0x2475cd
 func rgba(_ c: Int) -> UIColor { FieldArt.color(c) }
 func pixel(_ size: CGFloat) -> UIFont {
     UIFont(name:"PixelOperator8-Bold",size:size) ?? UIFont.monospacedSystemFont(ofSize:size,weight:.bold)
 }
 func box(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat) -> CGRect { CGRect(x:x,y:y,width:w,height:h) }
+
+// Keep the 480x270 reference HUD centered, but let the camera use every
+// landscape pixel. Only controls intercept touches above the SpriteKit view.
+final class Overlay: UIView {
+    var passThrough = false
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point,with:event)
+        return passThrough && hit === self ? nil : hit
+    }
+}
 
 final class Tile: UIButton {
     var fill = navy, rim = white
@@ -93,7 +105,7 @@ final class Tile: UIButton {
 }
 
 final class Desk: UIViewController, UIDocumentPickerDelegate {
-    let board = UIView(frame:box(0,0,480,270))
+    let board = Overlay(frame:box(0,0,480,270))
     let pitch = SKView(frame:box(0,0,480,270))
     let scene = FieldScene(size:CGSize(width:480,height:270))
     let cover = UIImage(data:Pack.cover)!
@@ -113,13 +125,17 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var newSchool = 141, isSenior = false
     var backdrop = navy, filter = "", selectedGroup = "", searchField: UITextField?
     var importCareer = false
+    var venue: Int?, kickState: SpecialTeams?
+    var kickView: KickLayer?
+    var leftward: Bool { (match.side == 0) != (match.quarter == 2 || match.quarter == 4) }
+    var blockedUntil = 0.0
     var inGame: Bool { pitch.superview != nil && !pitch.isHidden }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.addSubview(board); board.clipsToBounds = true
+        view.addSubview(pitch); view.addSubview(board); board.clipsToBounds = false
         pitch.preferredFramesPerSecond = 60; pitch.isMultipleTouchEnabled = true
-        board.addSubview(pitch); pitch.presentScene(scene)
+        pitch.presentScene(scene)
         NotificationCenter.default.addObserver(self,selector:#selector(resign),name:UIApplication.willResignActiveNotification,object:nil)
         current = bound(prefs.slot,0,9)
         titlePage()
@@ -131,6 +147,9 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let s = min(view.bounds.width/480,view.bounds.height/270)
+        guard s > 0 else { return }
+        pitch.frame = view.bounds
+        scene.fit(view.bounds.size)
         board.transform = CGAffineTransform(scaleX:s,y:s)
         board.center = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
     }
@@ -148,13 +167,14 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         present(a,animated:true)
     }
     func screen(_ color: Int = navy,field: Bool = false) {
-        timer?.invalidate(); timer = nil; playing = false
+        timer?.invalidate(); timer = nil; playing = false; kickView?.removeFromSuperview(); kickView = nil
         board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
         phaseButton = nil; scoreLabel = nil; snapBar = nil; searchField = nil
         Audio.shared.stadium(field && !drill)
+        board.passThrough = field
         pitch.isHidden = !field
         pitch.isPaused = !field
-        backdrop = color; view.backgroundColor = rgba(color); board.backgroundColor = rgba(color)
+        backdrop = color; view.backgroundColor = rgba(color); board.backgroundColor = field ? .clear:rgba(color)
     }
     @discardableResult func panel(_ r: CGRect,_ c: Int,_ a: CGFloat = 1,_ parent: UIView? = nil) -> UIView {
         let v = UIView(frame:r); v.backgroundColor = rgba(c).withAlphaComponent(a)
@@ -169,23 +189,30 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     @discardableResult func key(_ str: String, _ r: CGRect, _ fill: Int? = nil, _ size: CGFloat = 8, _ parent: UIView? = nil, _ action: @escaping () -> Void) -> Tile {
         let b = Tile(frame:r); b.fill = fill ?? backdrop
         b.backgroundColor = .clear; b.isOpaque = false
-        b.layer.shadowColor = UIColor.black.cgColor; b.layer.shadowOpacity = 0.54
+        b.layer.shadowColor = rgba(0x616161).cgColor; b.layer.shadowOpacity = 1
         b.layer.shadowRadius = 0; b.layer.shadowOffset = CGSize(width:-1.7,height:2)
         b.accessibilityLabel = str.replacingOccurrences(of:"\n",with:" ")
         b.addAction(UIAction { _ in Audio.shared.cue("click",0.18); action() },for:.touchUpInside)
         (parent ?? board).addSubview(b)
-        text(str,b.bounds.insetBy(dx:3,dy:1),size,fill == gold ? ink:white,b)
+        let caption = text(str,b.bounds.insetBy(dx:3,dy:1),size,fill == gold ? ink:white,b)
+        if str.contains("\n") && r.height >= 29 {
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center; style.lineSpacing = 3
+            caption.attributedText = NSAttributedString(string:str,attributes:[.paragraphStyle:style,.font:pixel(size)])
+        }
         return b
     }
     func symbol(_ name: String,_ x: CGFloat,_ y: CGFloat,_ action: @escaping ()->Void) {
         let b = key("",box(x,y,32,31),nil,8,nil,action)
         b.accessibilityLabel = name
+        let asset = ["xmark":"cross","wrench.fill":"spanner","arrow.left":"arrowL","arrow.right":"arrowR","house.fill":"home"]
+        if let token = asset[name] { photo(FieldArt.graphic(token),box(0,0,32,32),b); return }
         let i = UIImageView(image:UIImage(systemName:name)); i.contentMode = .scaleAspectFit
         i.frame = b.bounds.insetBy(dx:7,dy:7); i.tintColor = .white; b.addSubview(i)
     }
     func photo(_ image: UIImage,_ r: CGRect,_ parent: UIView? = nil, flip: Bool = false) {
         let v = UIImageView(image:image); v.frame = r; v.contentMode = .scaleAspectFit
-        v.layer.magnificationFilter = .nearest
+        v.layer.magnificationFilter = .nearest; v.layer.minificationFilter = .nearest
         if flip { v.transform = CGAffineTransform(scaleX:-1,y:1) }
         (parent ?? board).addSubview(v)
     }
@@ -275,7 +302,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             key(s,box(54+CGFloat(i)*130,198,112,26),[0xc94f4c,0x4752c4,0xb59e65][i]) { self.community(i) }
         }
         text("SUPPORT THE GAME · JOIN THE COMMUNITY · PLAY OFFLINE",box(8,238,464,14),8,dim)
-        text("NATIVEPASS · 0.3",box(270,255,204,12),8,dim,nil,.right)
+        text("NATIVEPASS · 0.4",box(270,255,204,12),8,dim,nil,.right)
     }
     func home(_ tab: Int = 0) {
         linked = false; drill = false; activeTab = tab
@@ -354,14 +381,17 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             text("BUILD A PROGRAM",box(2,65,218,14),8,dim,dynasty)
             qbCard(key("",box(244,58,222,84)) { self.slotPage(true) })
             text("QUICK PLAY",box(14,149,135,12),8,dim,nil,.left)
-            for (i,name) in ["EXHIBITION","PRACTICE"].enumerated() {
+            for (i,name) in ["EXHIBITION","MASCOT MASHUP"].enumerated() {
                 let b = key("",box(14+CGFloat(i)*230,162,222,62)) {
                     if i==0 { self.exhibition(true) } else { self.practice() }
                 }
                 b.accessibilityLabel = name
+                if i==1 { b.isEnabled = false; b.alpha = 0.55 }
                 text(name,box(2,12,218,22),16,white,b)
-                text(i==0 ? "ANY TWO SCHOOLS, ONE GAME":"PASSING DRILLS",box(2,36,218,14),8,dim,b)
+                text(i==0 ? "ANY TWO SCHOOLS, ONE GAME":"COMING SOON",box(2,36,218,14),8,dim,b)
             }
+            text(" NEW ",box(424,158,32,12),8,ink).backgroundColor = rgba(0xe8c86a)
+            key("PRACTICE",box(58,232,100,30)) { self.practice() }
         } else {
             let labels = ["HOW TO\nPLAY","TROPHY\nROOM","SAVES &\nBACKUPS"]
             for i in labels.indices {
@@ -388,7 +418,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             frame("COMMUNITY",box(244,144,222,80))
             key("KO-FI",box(256,160,198,26)) { self.community(0) }
             key("DISCORD",box(256,192,198,26)) { self.community(1) }
-            text("NATIVEPASS · 0.3",box(236,245,193,14),8,dim,nil,.right)
+            text("NATIVEPASS · 0.4",box(236,245,193,14),8,dim,nil,.right)
         }
     }
 }
