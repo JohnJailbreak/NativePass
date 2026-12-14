@@ -1,6 +1,16 @@
 import UIKit
 import SpriteKit
 
+private final class ReplayLines: UIView {
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.setFillColor(UIColor.black.withAlphaComponent(0.085).cgColor)
+        for y in stride(from:CGFloat(0),to:bounds.height,by:2) {
+            ctx.fill(CGRect(x:0,y:y,width:bounds.width,height:0.65))
+        }
+    }
+}
+
 extension Desk {
     func eligible(_ roster: [Athlete]) -> [Athlete] {
         var remaining = roster
@@ -213,10 +223,17 @@ extension Desk {
         let staff = linked ? (side==0 ? program.staff[0]/2 : -program.staff[1]/2):0
         let edge = Campus.team(teams[side]).offense - Campus.team(teams[1-side]).defense + staff
         let difficulty = defensive ? 3-prefs.difficulty:prefs.difficulty
+        if defensive && change {
+            coverage = match.distance >= 16 && match.downs >= 3 ? 4 : [1,2,2,3,3,0].randomElement()!
+        }
         let pattern = defensive ? coverage : Int.random(in:0...3)
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
-                                 accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0)
+                                 accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0)
+        model.strengths = [ratings[1]] + receivers.map { $0.traits[1] }
+        model.defenseStrength = Campus.team(teams[1-side]).defense
+        let blockers = offense.filter { $0.position == "OL" && $0.eligible }
+        model.blockRating = blockers.isEmpty ? Campus.team(teams[side]).offense : blockers.map { $0.traits[1] }.reduce(0,+)/blockers.count
         if returning {
             let kicker = rosters[1-side].first { $0.position == "K" && $0.eligible }
             let leg = kicker?.traits ?? [4,Campus.team(teams[1-side]).offense,4,4]
@@ -225,7 +242,7 @@ extension Desk {
         }
         passed = false
         scene.leftward = leftward
-        scene.play(model,side:side,defense:defensive,line:match.line,labels:prefs.labels ? shortNames:[],steer:prefs.steer)
+        scene.play(model,side:side,defense:defensive,line:match.line,labels:prefs.labels ? shortNames:[],steer:prefs.steer,down:match.downs,need:match.distance)
         liveHUD()
     }
     func scoreBug() {
@@ -262,7 +279,7 @@ extension Desk {
             }
         }
         if match.stage == .scrimmage || match.stage == .final {
-            label(match.down,box(269,2,105,24),19)
+            if !scene.replaying { label(match.down,box(269,2,105,24),19) }
         }
         scoreLabel = label(match.time,box(269,25,105,24),21)
         label(match.period,box(269,44,105,24),20)
@@ -339,17 +356,17 @@ extension Desk {
         let looks = [-1,0,2,3]
         let shown = disguise == 0 ? "BLITZ":"COVER "+String(disguise)
         if !open {
-            let title = disguise < 0 || disguise == coverage ? "CALL\n"+labels[coverage]:labels[coverage]+"\nSHOW "+(disguise == 0 ? "BLITZ":"C"+String(disguise))
-            phaseButton = key(title,box(3,186,98,30)) { self.coverageBar(true) }
+            phaseButton = key("CALL\n"+labels[coverage],box(25,199,98,30)) { self.coverageBar(true) }
             return
         }
         let gap: CGFloat = 4
         let width = min(60,floor((max(480,scene.size.width)-130-6*gap)/7))
-        let bar = panel(box(3,186,7*width+6*gap,30),0,0)
+        let bar = panel(box(25,199,7*width+6*gap,30),0,0)
         phaseButton = bar
-        let choices = labels + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
+        let choices = labels.map { $0.replacingOccurrences(of:" ",with:"\n") } + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
         for i in choices.indices {
-            let button = key("",box(CGFloat(i)*(width+gap),0,width,30),i==coverage ? 0xffd800:navy,8,bar) {
+            let active = i == coverage || (i == 5 && disguise >= 0)
+            let button = key("",box(CGFloat(i)*(width+gap),0,width,30),active ? 0xffd800:navy,8,bar) {
                 guard self.scene.preSnap else { return }
                 if i == 6 { self.coverageBar(false); return }
                 if i == 5 {
@@ -364,12 +381,12 @@ extension Desk {
             button.accessibilityLabel = lines.joined(separator:" ")
             for (line,title) in lines.enumerated() {
                 let y: CGFloat = lines.count == 1 ? 8:CGFloat(2+line*12)
-                text(title,box(3,y,width-6,14),8,i==coverage ? ink:white,button)
+                text(title,box(3,y,width-6,14),8,active ? ink:white,button)
             }
         }
     }
     func switchControl() {
-        snapBar = key("SWITCH",box(3,186,82,28)) { self.scene.switchPlayer() }
+        snapBar = key("SWITCH",box(25,199,84,30)) { self.scene.switchPlayer() }
     }
     func watchPlay() {
         if scene.replaying { return }
@@ -412,25 +429,45 @@ extension Desk {
         let measured = p.returning ? p.returnYards:p.gained
         let yards = (p.carrier != nil || p.result == .sack) && p.result != .touchback ? "   \(measured) YD":""
         resultStrip(result+yards)
-        continueArea {
+        // The replay only reads snapshots. Both the skip gesture and the
+        // natural ending resolve this play through the same one-shot closure.
+        var resolved = false
+        let finish: () -> Void = { [weak self] in
+            guard let self = self, !resolved else { return }
+            resolved = true
+            self.timer?.invalidate(); self.timer = nil
+            if self.scene.replaying { self.scene.stopReplay() }
             let side = self.match.side, quarter = self.match.quarter
             self.match.resolve(p)
             self.possession(side,quarter)
         }
-        if prefs.replay {
-            pitchButton("Replay",box(6,232,82,26)) {
-                self.scene.replay(); self.screen(navy,field:true)
-                self.key("SKIP",box(380,225,91,32),ink) { self.scene.stopReplay(); self.postPlay() }
-                self.timer = Timer.scheduledTimer(withTimeInterval:0.1,repeats:true) { [weak self] _ in
-                    guard let self = self else { return }
-                    if !self.scene.replaying { self.postPlay() }
-                }
+        let showScore: () -> Void = { [weak self] in
+            guard let self = self else { return }
+            self.scoreBug()
+            if !self.match.ot && !self.match.tryPlay {
+                let seconds = max(0,self.match.clock-max(1,(p.liveTicks+30)/60))
+                self.scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
             }
         }
-        scoreBug()
-        if !match.ot && !match.tryPlay {
-            let seconds = max(0,match.clock-max(1,(p.liveTicks+30)/60))
-            scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
+        continueArea(finish)
+        showScore()
+        timer = Timer.scheduledTimer(withTimeInterval:1.12,repeats:false) { [weak self] _ in
+            guard let self = self, !resolved else { return }
+            guard self.prefs.replay else { finish(); return }
+            self.scene.replay()
+            guard self.scene.replaying else { finish(); return }
+            self.screen(navy,field:true)
+            let width = max(480,self.scene.size.width)
+            let lines = ReplayLines(frame:box(240-width/2,0,width,270))
+            lines.isOpaque = false; lines.backgroundColor = .clear; lines.isUserInteractionEnabled = false
+            self.board.addSubview(lines)
+            let badge = self.text("R",box(433,6,39,32),28)
+            badge.layer.shadowOpacity = 1; badge.layer.shadowRadius = 0
+            badge.layer.shadowOffset = CGSize(width:2,height:2); badge.layer.shadowColor = UIColor.black.cgColor
+            self.continueArea(finish); showScore()
+            self.timer = Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { [weak self] _ in
+                if self?.scene.replaying == false { finish() }
+            }
         }
     }
     func pausePage() {
@@ -610,6 +647,50 @@ extension Desk {
             self.office(); self.statsPage(); self.league(); self.schedulePage()
             self.program = Program(school:10001,name:"Test")
             self.hub(); self.offers(); grab("09-career")
+            func movementScreens() {
+                self.prefs.weather = 0
+                self.newGame(Match(receive:0))
+                self.match.series(32)
+                func frame(_ test: PassingDrill,_ name: String,_ defend: Bool,_ next: @escaping ()->Void) {
+                    self.defensive = defend
+                    self.scene.play(test,side:0,defense:defend,line:42,labels:[],steer:false)
+                    self.liveHUD()
+                    self.scene.timeScale = 0
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.36) {
+                        self.scene.validateSprites()
+                        grab(name)
+                        next()
+                    }
+                }
+                var run = PassingDrill(live:true,yard:32,contest:true,formation:2)
+                run.giveBall(); run.advance(0.35)
+                precondition(run.phase == .exchange)
+                let exchange = run
+                run.advance(0.29)
+                precondition(run.phase == .running && run.carrier == 4)
+                run.spillBall(sign:1); run.advance(0.2)
+                precondition(run.phase == .loose)
+                let loose = run
+                var d = PassingDrill(live:true,yard:32,contest:true,scheme:4)
+                d.select(3); d.snapCPU(run:false); d.control(Point(-50,0)); d.advance(0.32); d.tackle()
+                d.advance(0.2); precondition(d.tackling)
+                let lunge = d
+                d.switchPlayer(); d.advance(0.24)
+                precondition(d.motion[3].down > 0 && !d.tackling)
+                let prone = d
+                d.throwCPU(); d.tackle(); d.advance(0.15)
+                precondition(d.jumping)
+                let jump = d
+                frame(exchange,"24-handoff",false) {
+                    frame(loose,"25-fumble",false) {
+                        frame(lunge,"26-dive",true) {
+                            frame(prone,"27-miss",true) {
+                                frame(jump,"28-jump",true) { scrimmageScreens() }
+                            }
+                        }
+                    }
+                }
+            }
             func scrimmageScreens() {
                 self.prefs.weather = 0
                 self.newGame(Match(receive:0)); self.match.series(25); self.snap()
@@ -660,7 +741,7 @@ extension Desk {
                 }
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { poll() }
             }
-            self.exhibition(true); self.prefs.weather = 2
+            self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
             self.newGame(Match(receive:1))
             DispatchQueue.main.asyncAfter(deadline:.now()+0.75) {
                 grab("20-kickoff")
@@ -681,14 +762,22 @@ extension Desk {
                     afterRender({ self.scene.result.carrier == 4 }) {
                         precondition(self.scene.result.returning)
                         self.scene.validateSprites(); grab("22-return")
-                        afterRender({ self.scene.endPlay && self.timer == nil }) {
+                        afterRender({ self.scene.endPlay && !self.playing }) {
                             precondition(self.scene.result.returnYards > 0)
                             grab("23-result")
                             let received = self.scene.result
-                            self.match.resolve(received)
-                            precondition(self.match.side == 0 && self.match.stage == .scrimmage)
-                            precondition(self.match.clock < 120 && self.match.ball > 1)
-                            scrimmageScreens()
+                            let originalClock = self.match.clock
+                            afterRender({ self.scene.replaying }) {
+                                grab("29-replay")
+                                precondition(self.match.clock == originalClock)
+                                self.scene.stopReplay()
+                                afterRender({ self.scene.preSnap && self.playing }) {
+                                    precondition(self.match.side == 0 && self.match.stage == .scrimmage)
+                                    precondition(self.match.clock == originalClock-max(1,(received.liveTicks+30)/60))
+                                    precondition(self.match.ball > 1)
+                                    movementScreens()
+                                }
+                            }
                         }
                     }
                 }
