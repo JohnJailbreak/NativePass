@@ -50,6 +50,7 @@ extension Desk {
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
         drill = false
         match = resume ?? Match(minutes:prefs.minutes,receive:linked && stadiumID==0 ? 1:0)
+        if match.wind == nil { match.wind = .weather(prefs.weather) }
         calls = 3; coverage = 2; disguise = -1
         scene.art = uniforms()
         let home = teams[stadiumID]
@@ -81,7 +82,7 @@ extension Desk {
         let cpu = !humans[match.side]
         defensive = cpu && prefs.defense && !(linked && program.career)
         if defensive && match.stage == .scrimmage && match.downs == 4 && match.distance > 2 && !match.ot {
-            kick(match.ball < 53,cpu:true); return
+            kick(match.kickChoice == .punt,cpu:true); return
         }
         if cpu && (!defensive || match.stage != .scrimmage && match.stage != .two || (match.downs==4 && match.distance>2)) {
             let old = match.side
@@ -111,20 +112,22 @@ extension Desk {
             }
             return
         }
-        if match.stage == .conversion || (match.downs==4 && !cpu && !match.tryPlay) {
-            let pat = match.stage == .conversion
+        if !cpu, let decision = match.kickChoice {
+            let pat = decision == .extraPoint
             // Leave the actual next formation behind the fourth-down question.
             snap()
             timer?.invalidate(); timer = nil; playing = false
             pitch.isUserInteractionEnabled = false
-            let punt = !pat && match.ball < 48 && !match.ot
+            let punt = decision == .punt
+            let down = match.downName+" down"
+            if !pat && !punt { windPanel(kicking:false) }
             let w = max(480,scene.size.width)
             let veil = panel(box(240-w/2,0,w,270),white,0.69)
             veil.isUserInteractionEnabled = true
-            let question = pat ? "Kick for 1 point or go for 2?" : (punt ? "Play 4th down or punt?":"Play 4th down or go for field goal?")
+            let question = pat ? "Kick for 1 point or go for 2?" : (punt ? "Play 4th down or punt?":"Play "+down+" or go for field goal?")
             let card = key(question,box(111,112,258,30)) {}
             card.layer.shadowOpacity = 0; card.isEnabled = false
-            key(pat ? "2 POINTS":"4TH DOWN",box(108,178,88,32)) {
+            key(pat ? "2 POINTS":down.uppercased(),box(108,178,88,32)) {
                 if pat { self.match.stage = .two }
                 self.liveHUD()
             }
@@ -150,7 +153,7 @@ extension Desk {
         } else if side != match.side && match.stage == .scrimmage {
             calls = 3; stagePage(Double(300+match.ball*20))
             let school = Campus.team(teams[match.side])
-            banner(school.name+" has possession",school.color)
+            banner(school.name+" on the "+String(min(match.ball,100-match.ball)),school.color)
             continueArea { self.advance() }
         } else { advance() }
     }
@@ -296,15 +299,17 @@ extension Desk {
         let looks = [-1,0,2,3]
         let shown = disguise == 0 ? "BLITZ":"COVER "+String(disguise)
         if !open {
-            let title = disguise < 0 || disguise == coverage ? "CALL\n"+labels[coverage]:labels[coverage]+"\nSHOW "+shown
+            let title = disguise < 0 || disguise == coverage ? "CALL\n"+labels[coverage]:labels[coverage]+"\nSHOW "+(disguise == 0 ? "BLITZ":"C"+String(disguise))
             phaseButton = key(title,box(3,186,98,30)) { self.coverageBar(true) }
             return
         }
-        let bar = panel(box(3,186,382,30),0,0)
+        let gap: CGFloat = 4
+        let width = min(60,floor((max(480,scene.size.width)-130-6*gap)/7))
+        let bar = panel(box(3,186,7*width+6*gap,30),0,0)
         phaseButton = bar
-        let choices = ["COVER\n0","COVER\n1","COVER\n2","COVER\n3","PREVENT"] + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
+        let choices = labels + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
         for i in choices.indices {
-            key(choices[i],box(CGFloat(i)*55,0,50,30),i==coverage ? 0xffd800:navy,8,bar) {
+            let button = key("",box(CGFloat(i)*(width+gap),0,width,30),i==coverage ? 0xffd800:navy,8,bar) {
                 guard self.scene.preSnap else { return }
                 if i == 6 { self.coverageBar(false); return }
                 if i == 5 {
@@ -314,6 +319,12 @@ extension Desk {
                 Audio.shared.cue("audible")
                 self.snap(change:false)
                 if i == 5 { self.coverageBar(true) }
+            }
+            let lines = choices[i].components(separatedBy:"\n")
+            button.accessibilityLabel = lines.joined(separator:" ")
+            for (line,title) in lines.enumerated() {
+                let y: CGFloat = lines.count == 1 ? 8:CGFloat(2+line*12)
+                text(title,box(3,y,width-6,14),8,i==coverage ? ink:white,button)
             }
         }
     }
@@ -386,15 +397,31 @@ extension Desk {
             }
         }
     }
+    private func windPanel(kicking: Bool) {
+        guard let breeze = match.wind, breeze.speed > 0 else { return }
+        let w = max(scene.size.width,480)
+        let x = (kicking == leftward) ? 240+w/2-72:240-w/2+24
+        let card = panel(box(x,16,48,64),0)
+        card.isUserInteractionEnabled = false
+        let arrow = UIImageView(image:FieldArt.graphic("wind"))
+        arrow.frame = box(7.5,8,33,31.5)
+        arrow.layer.magnificationFilter = .nearest
+        arrow.transform = CGAffineTransform(rotationAngle:-CGFloat(breeze.direction)*CGFloat.pi/4)
+        card.addSubview(arrow)
+        text("Wind "+String(breeze.speed),box(1,47,46,14),8,white,card)
+        snapBar = card
+    }
     func kick(_ punt: Bool,cpu: Bool = false) {
         let team = rosters[match.side]
         let pos = punt ? "P":"K"
         let athlete = team.first { $0.position == pos && $0.eligible } ?? team.first { $0.position == "K" && $0.eligible }
         let skills = athlete?.traits ?? [3,4,4,3]
-        let state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],difficulty:prefs.difficulty,cpu:cpu)
+        var state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],difficulty:prefs.difficulty,cpu:cpu)
+        if !punt, let wind = match.wind { state.wind = wind; state.leftward = leftward }
         stagePage(state.line)
         kickState = state
         if !cpu && !punt {
+            windPanel(kicking:true)
             let pat = match.stage == .conversion
             let back = pitchButton("",box(leftward ? 8:376,68,96,32)) {
                 guard self.kickState?.phase == .power else { return }
@@ -429,6 +456,7 @@ extension Desk {
             if old == .snap && k.phase == .flight { Audio.shared.cue("kick",0.8) }
         }
         kickState = k; scene.specialFrame(k); layer.setNeedsDisplay()
+        if k.phase == .flight { snapBar?.removeFromSuperview(); snapBar = nil }
         if k.phase != .power { phaseButton?.removeFromSuperview(); phaseButton = nil }
         guard k.phase == .done else { return }
         timer?.invalidate(); timer = nil; layer.isUserInteractionEnabled = false
@@ -542,7 +570,7 @@ extension Desk {
                         let selection = self.kickState!.coverage[0]
                         self.kickState!.tap(selection)
                         precondition(self.kickState?.phase == .direction)
-                        self.match.series(74); self.kick(false)
+                        self.match.series(87); self.match.wind = Wind(speed:1,direction:2); self.kick(false)
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
                             grab("13-fg")
                             self.kickState?.power = 51; self.kickState?.tap()
@@ -550,6 +578,9 @@ extension Desk {
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.22) {
                                 grab("14-aim")
                                 self.match.downs = 4; self.advance(); grab("16-decision")
+                                self.match.quarter = 2; self.match.clock = 1; self.match.downs = 1
+                                self.advance(); grab("19-half")
+                                precondition(self.match.kickChoice == .goal && !self.playing)
                                 self.practice(); self.home()
                                 try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
                             }
