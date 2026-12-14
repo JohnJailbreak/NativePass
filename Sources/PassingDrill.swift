@@ -489,6 +489,7 @@ struct PassingDrill {
     var outOfBounds = false
     var tackling: Bool { leap > 0 }
     var diving: Bool { dive > 0 }
+    var jumping: Bool { leap > 0 }
     let takeoff: Point
     let formation: Int
 
