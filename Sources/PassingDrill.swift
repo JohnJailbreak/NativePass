@@ -562,6 +562,38 @@ struct SkillMove {
     static func headOn(_ delta: Point) -> Bool {
         delta.x >= -2 && delta.x <= 30 && abs(delta.y) <= 14
     }
+    // defense-rework.js solves |gap + v*t| = speed*t. Use the first
+    // future meeting, falling back to a short lead if the back is faster.
+    static func pursuit(from p: Point, carrier: Point, velocity v: Point,
+                        speed: Double, share: Double) -> Point {
+        let gap = carrier-p, distance = gap.length, ahead = gap.x < -5
+        let lead = min(ahead ? 7.0:12.0,max(0,(distance-20)/13))
+        var aim = carrier+v*lead
+        if share > 0 && speed > 0 && distance > 20 && v.length >= 0.3 {
+            let a = v.x*v.x+v.y*v.y-speed*speed
+            let b = 2*(v.x*gap.x+v.y*gap.y)
+            let c = gap.x*gap.x+gap.y*gap.y
+            var time = Double.infinity
+            if abs(a) < 1e-6 {
+                if b < 0 { time = -c/b }
+            } else if b*b >= 4*a*c {
+                let root = sqrt(b*b-4*a*c)
+                let first = (-b-root)/(2*a), second = (-b+root)/(2*a)
+                if first > 0 { time = first }
+                if second > 0 { time = min(time,second) }
+            }
+            if time.isFinite {
+                var meet = carrier+v*min(90,time)
+                meet.y = max(72,min(408,meet.y))
+                aim = aim + (meet-aim)*share
+            }
+        }
+        if ahead && distance > 20 {
+            let hold = v.x < -0.3 && distance > 40 ? max(8,-gap.x-10) : 8
+            aim.x = max(aim.x,carrier.x+hold)
+        }
+        return aim
+    }
     static func lunge(_ motion: Point, toward target: Point, cap: Double) -> Point? {
         var v = motion
         if v.length < 0.3 {
@@ -666,8 +698,6 @@ struct PassingDrill {
     var drive: Point { runHeading }
     var diveFrame: Int { min(2,(23-dive)*8/60) }
     var caught: Bool { !handoff && (carrier ?? -1) >= 0 }
-    var showTarget: Bool { phase == .inFlight && !returning }
-    var currentFocus: Point { phase == .inFlight ? landing : ballSpot }
     private var fatigue = 0
     var handoff = false
     private(set) var kickoff: Kickoff?
@@ -903,10 +933,14 @@ struct PassingDrill {
             coverage[i].velocity = v
         }
     }
+    private var playerSpeedCap: Double {
+        let cap = 1.58 + Double(max(1,min(10,defenseStrength))-1)*(0.40/9)
+        return cap*(level == 0 ? 1:1.15)
+    }
     private func diveVector(_ i: Int) -> Point? {
         let runner = carrier.flatMap { $0 >= 0 ? receivers[$0] : nil } ?? qb
         let lead = runner.pos + runner.velocity*4 - coverage[i].pos
-        return SkillMove.lunge(coverage[i].velocity,toward:lead,cap:i == 2 ? 1.86:2.28)
+        return SkillMove.lunge(coverage[i].velocity,toward:lead,cap:playerSpeedCap)
     }
     private mutating func runnerVelocity(_ v: Point) {
         guard let i = carrier else { return }
@@ -1141,7 +1175,13 @@ struct PassingDrill {
             if let i = carrier {
                 let destination = stutter > 0 || dive > 0 ? ballSpot : ballSpot + runHeading * 100
                 if i == -1 { qb.chase(destination, acceleration: 0.107) }
-                else { receivers[i].chase(destination, acceleration: 0.138 * pace) }
+                else {
+                    // Long sprints gradually lose pace. Recovery on a new
+                    // possession resets the cost, including returns.
+                    let cost = contested && !returning ? max(0,runAge-125) : 0
+                    let stamina = 1-min(0.25,Double(cost)*0.00095)
+                    receivers[i].chase(destination, acceleration: 0.138 * pace * stamina)
+                }
             }
         }
         let air = phase == .inFlight
@@ -1301,14 +1341,43 @@ struct PassingDrill {
         }
         for i in coverage.indices {
             let pos = coverage[i].pos
-            let target: Point
+            var target: Point
             if blocked(i) || advanceMotion(i) { continue }
             if defender == i && manual.length > 0.01 {
                 target = pos + manual * 70
             } else if phase == .running {
                 let delta = ballSpot-pos
-                let lead = min(5,delta.length/21)
-                target = ballSpot+runnerMotion*lead
+                let run = handoff || carrier == -1
+                if contested && run && i != defender {
+                    let rushing = scheme == 0 && (i == 2 || i == 6)
+                    let lb = i == 2 || i == 4 || i == 5
+                    let base = handoff ? (lb || rushing ? 14:22):(rushing ? 0:lb ? 22:32)
+                    let jitter = (concept*11+i*7+formation)%8
+                    let delay = base == 0 ? 0:base+(10-min(10,defenseStrength))*2+jitter
+                    let factor = defender == nil ? [0.10,0.15,0.75,1.0][level]:1
+                    if runAge < Int((Double(delay)*factor).rounded()) {
+                        coverage[i].velocity = coverage[i].velocity*0.96
+                        coverage[i].pos = pos+coverage[i].velocity
+                        continue
+                    }
+                }
+                let mix = run && defender == nil ? [0.7,0.5,0.35,0][level]:0.5
+                let speed = (i == 2 ? 0.103:0.127)*0.94/0.06
+                target = contested ? SkillMove.pursuit(from:pos,carrier:ballSpot,velocity:runnerMotion,
+                                                       speed:speed,share:mix):ballSpot
+                // A second-level defender must go around an occupied
+                // gap. Reopen it when the guard loses his block.
+                if handoff && !returning && i != defender && (i == 2 || i == 4 || i == 5) {
+                    let dir = pos.y > takeoff.y ? 1.0 : -1.0
+                    let guardIndex = dir > 0 ? 2 : 1
+                    let pair = front[guardIndex]
+                    let edge = pair.blocker.pos.x+24
+                    let spacing = [52.0,43,27,18][level]
+                    if !pair.free && ballSpot.x < edge && abs(pos.y-takeoff.y) < spacing &&
+                        pos.x >= edge-[28.0,25,20,13][level] && pos.x < edge+[76.0,63,46,29][level] {
+                        target = Point(edge+4,takeoff.y+dir*(spacing+10))
+                    }
+                }
                 if contested && i != defender && delta.length > 22 && delta.length < 36 &&
                     coverage[i].velocity.length > 1.0 && (ticks+i*5)%17 == 0,
                     let v = diveVector(i) {
@@ -1346,7 +1415,12 @@ struct PassingDrill {
             let base = i == 2 ? 0.103 : 0.127
             let stick = manual.length > 0.01 ? manual.length*(1+0.20*abs(manual.unit.y)) : 1
             let boost = defender == i ? 1.15*stick : (contested ? min(1.2, 0.80 + 60/Double(pressure)) : 1)
-            coverage[i].chase(target, acceleration: base*boost)
+            let scale = handoff && defender == nil ? [0.75+0.25*min(1,Double(runAge)/60),1,1.25,1.28][level] : 1.0
+            coverage[i].chase(target, acceleration: base*boost*scale)
+            if defender == i && coverage[i].velocity.length > playerSpeedCap {
+                let v = coverage[i].velocity.unit*playerSpeedCap
+                coverage[i].velocity = v; coverage[i].pos = pos+v
+            }
             coverage[i].pos.y = max(69,min(411,coverage[i].pos.y))
             if contested && phase == .aiming && (pos-qb.pos).length < 17 {
                 tackler = i; end(.sack,at:qb.pos); return
