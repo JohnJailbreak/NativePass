@@ -35,6 +35,22 @@ struct Match: Codable {
     var log = [String]()
     var otHalf = 0
     var first = 0
+    // Optional for the existing save format. The direction is in stadium coordinates.
+    var wind: Wind?
+    enum Decision { case punt, goal, extraPoint }
+    var kickChoice: Decision? {
+        if stage == .conversion { return .extraPoint }
+        guard stage == .scrimmage else { return nil }
+        if ot {
+            guard quarter <= 6 && downs > 1 else { return nil }
+            if downs == 4 || (otHalf == 1 && score[1-side]-score[side] <= 3) { return .goal }
+        } else {
+            if downs == 4 { return ball < 48 ? .punt:.goal }
+            if (quarter == 2 || quarter == 4) && (1...20).contains(clock) && ball >= 48 { return .goal }
+        }
+        return nil
+    }
+    var downName: String { ["1st","2nd","3rd","4th"][downs-1] }
     var ot: Bool { quarter > 4 }
     var distance: Int { line-ball }
     var tryPlay: Bool { stage == .conversion || stage == .two }
@@ -45,7 +61,7 @@ struct Match: Codable {
         if stage == .final { return "FINAL" }
         if tryPlay { return "CONVERSION" }
         let toGo = line == 100 ? "G" : String(distance)
-        return ["1st","2nd","3rd","4th"][downs-1] + " & " + toGo
+        return downName + " & " + toGo
     }
 
     init(minutes: Int = 2, receive: Int = 0) {
@@ -77,6 +93,7 @@ struct Match: Codable {
         guard clock <= 0 && !ot && !tryPlay && stage != .final else { return }
         if quarter == 4 && score[0] != score[1] { stage = .final; return }
         quarter += 1
+        wind?.change(Int.random(in:0...4))
         clock = duration
         if quarter == 3 { timeouts = [3,3]; side = 1-first; series(25); stage = .receive }
         if quarter == 5 { side = first; series(75); timeouts = [1,1] }
@@ -163,6 +180,10 @@ struct Match: Codable {
         if stage == .final { return }
         if stage == .receive { series(25); return }
         if stage == .conversion { kick(good:Int.random(in:0..<100)<96); return }
+        if kickChoice == .goal && !ot && clock <= 5 && (quarter == 2 || quarter == 4)
+            && (quarter == 2 || (score[side] <= score[1-side] && score[side]+3 >= score[1-side])) {
+            kick(good:Int.random(in:1...100) <= min(98,30+(ball-48)*2)); return
+        }
         if downs == 4 && !tryPlay && distance > 2 && !(quarter == 4 && clock < 40 && score[side] < score[1-side]) {
             if ball > 59 { kick(good:Int.random(in:0..<100)<ball+5) }
             else if !ot { punt(Int.random(in:33...53)) }
@@ -183,6 +204,30 @@ struct Match: Codable {
 
 // Fixed ticks keep meter timing, the snap and the flight independent of display Hz.
 // Positions are in the same right-facing, Y-up world as PassingDrill.
+struct Wind: Codable {
+    var speed: Int
+    var direction: Int
+    var frozen = false
+    static func weather(_ condition: Int) -> Wind {
+        let maxSpeed = condition == 2 ? 0 : (condition == 1 ? 9:5)
+        return Wind(speed:Int.random(in:0...maxSpeed),direction:Int.random(in:0...7),frozen:condition == 2)
+    }
+    mutating func change(_ roll: Int) {
+        guard !frozen else { return }
+        switch roll {
+        case 0: speed = min(9,speed+1)
+        case 1: speed = max(0,speed-1)
+        case 2: direction = (direction+1)%8
+        case 3: direction = (direction+7)%8
+        default: break
+        }
+    }
+    func vector(left: Bool) -> Point {
+        let v = Point(1,0).rotated(degrees:Double(direction)*45)
+        return Point(left ? -v.x:v.x,v.y)
+    }
+}
+
 struct SpecialTeams {
     enum Phase { case coverage, direction, power, snap, flight, returning, done }
     enum Outcome: String {
@@ -192,6 +237,9 @@ struct SpecialTeams {
     let punt: Bool, cpu: Bool, skill: Double, strength: Double, level: Double
     let line: Double, depth: Double
     var phase: Phase
+    var wind = Wind(speed:0,direction:0)
+    var leftward = false
+    var windForce = 0.0
     var outcome: Outcome?
     var power = 0.0, aim = 0.0, flip = 1.0, age = 0, ticks = 0, selected = -1
     var coverage = [Point](), ball = Point.zero, landing = Point.zero, manual = Point.zero
@@ -290,7 +338,13 @@ struct SpecialTeams {
         case .flight:
             let before = ball
             velocity = velocity*0.9995; vertical -= 0.03
-            ball = ball+velocity; height += vertical
+            var step = velocity
+            if !punt && wind.speed > 0 {
+                // s_update_ball_movement applies drift after drag, without changing velocity.
+                windForce = min(Double(wind.speed),windForce+0.008)
+                step = step + wind.vector(left:leftward)*windForce
+            }
+            ball = ball+step; height += vertical
             if punt {
                 let delta = landing-returner
                 returner = returner + delta.unit*min(2.7,delta.length)
@@ -304,7 +358,7 @@ struct SpecialTeams {
                 }
             } else if height <= 1 { finish(.short) }
             else if ball.x >= 2500 {
-                let crossing = before.y + (2500-before.x)/velocity.x*velocity.y
+                let crossing = before.y + (2500-before.x)/max(0.001,step.x)*step.y
                 finish(Self.atPosts(offset:240-crossing,height:height))
             }
         case .returning:
