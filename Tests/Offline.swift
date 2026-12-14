@@ -35,12 +35,32 @@ enum OfflineChecks {
         print("Checked 120000 defender outcomes and 16 contest boundaries")
     }
     static func specialTeams() {
+        var choice = Match()
+        choice.series(47); choice.quarter = 2; choice.clock = 1
+        precondition(choice.kickChoice == nil)
+        choice.downs = 4; precondition(choice.kickChoice == .punt)
+        choice.series(48); choice.clock = 21; precondition(choice.kickChoice == nil)
+        choice.clock = 20; precondition(choice.kickChoice == .goal)
+        choice.quarter = 3; precondition(choice.kickChoice == nil)
+        choice.quarter = 4; choice.downs = 2; precondition(choice.kickChoice == .goal)
+        choice.quarter = 5; precondition(choice.kickChoice == nil)
+        choice.otHalf = 1; precondition(choice.kickChoice == .goal)
+        choice.score[1] = 4; precondition(choice.kickChoice == nil)
+        choice.touchdown(); precondition(choice.kickChoice == .extraPoint)
+        var snow = Wind.weather(2); snow.change(0); precondition(snow.speed == 0)
+        var cross = Wind(speed:4,direction:2)
+        cross.change(2); precondition(cross.direction == 3)
+        cross.change(3); precondition(abs(cross.vector(left:true).y-1) < 0.001)
         var fg = SpecialTeams(punt:false,yard:75,skill:8,strength:9,difficulty:1)
         precondition(fg.phase == .power)
         for _ in 0..<56 { fg.tick() }
         precondition(fg.power >= 50)
         fg.tap(); precondition(fg.phase == .direction); fg.tap()
-        for _ in 0..<300 { fg.tick() }
+        var windy = fg
+        windy.wind = cross
+        for _ in 0..<300 { fg.tick(); windy.tick() }
+        precondition(windy.windForce > 0.5 && windy.ball.y > fg.ball.y+20)
+        precondition(windy.outcome != .good)
         precondition(fg.outcome == .good)
         precondition(SpecialTeams.atPosts(offset:0,height:59) == .low)
         precondition(SpecialTeams.atPosts(offset:0,height:60) == .good)
