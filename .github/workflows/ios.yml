@@ -58,16 +58,17 @@ jobs:
           done
           ls -lh "$dir"
           tail -50 "$RUNNER_TEMP/stderr.log" || true
-          test -f "$dir/smoke-ok.txt"
           mkdir -p "$RUNNER_TEMP/screens"
-          cp "$dir"/*.png "$RUNNER_TEMP/screens/"
-          for shot in 03-matchup 10-field 11-defense 12-punt 13-fg 14-aim; do
+          cp "$dir"/*.png "$RUNNER_TEMP/screens/" || true
+          for shot in 03-matchup 10-field 11-defense 12-punt 13-fg 14-aim 15-coverage 16-decision; do
+            if ! test -f "$dir/$shot.png"; then continue; fi
             echo "::group::Preview $shot"
             sips -Z 880 -s format jpeg -s formatOptions 75 "$dir/$shot.png" --out "$RUNNER_TEMP/preview.jpg"
             base64 -i "$RUNNER_TEMP/preview.jpg" -b 650 | sed 's/^/PreviewData /'
             echo "::endgroup::"
           done
           xcrun simctl shutdown "$device"
+          test -f "$dir/smoke-ok.txt"
       - name: Keep test screenshots
         if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v6
