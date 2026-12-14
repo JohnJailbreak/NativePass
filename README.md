@@ -7,10 +7,11 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 ## Playing
 
 1. Open **Play → Exhibition** and pick teams, uniforms and a stadium. For short games, open the wrench and choose one-minute quarters. Use **Play → Practice** for a repeatable passing drill.
-2. Pull back against the direction of play and release to throw. When attacking left, drag down and right to lead an upper receiver. When attacking right, drag down and left. Tap with a second finger while aiming to change pass type. Slide back to the starting point and release to run with the quarterback. Tap the circled running back for a handoff.
-3. Drag to steer, flick up or down to juke, and flick toward the goal to dive. On defense, use **Call** to choose coverage and an optional disguise. Tap a blue ring to snap, drag to steer, tap **Switch** to change players or double-tap to dive. Turn defense off to simulate the opponent.
-4. On fourth down, stay on offense or take the offered kick. For a **field goal or PAT**, tap to lock power in the green, then tap to aim between the uprights. Red power skips manual aim. For a **punt**, select one of the three circled players, tap for direction, then tap for power. Drag to pursue the returner.
-5. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
+2. Tap **Kick Off** to simulate the opposing return or **Receive** to field a kick. With kick returns enabled, the returner tracks the ball automatically. Steer after the catch. Tap **Touchback** while still in your end zone to take the ball at the 25. The other team receives after halftime.
+3. Pull back against the direction of play and release to throw. When attacking left, drag down and right to lead an upper receiver. When attacking right, drag down and left. Tap with a second finger while aiming to change pass type. Slide back to the starting point and release to run with the quarterback. Tap the circled running back for a handoff.
+4. Drag to steer, flick up or down to juke, and flick toward the goal to dive. On defense, use **Call** to choose coverage and an optional disguise. Tap a blue ring to snap, drag to steer, tap **Switch** to change players or double-tap to dive. Turn defense off to simulate the opponent.
+5. On fourth down, stay on offense or take the offered kick. For a **field goal or PAT**, tap to lock power in the green, then tap to aim between the uprights. Red power skips manual aim. For a **punt**, select one of the three circled players, tap for direction, then tap for power. Drag to pursue the returner.
+6. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
 
 **Extras → Saves & Backups** exports NativePass JSON. Import into an empty slot of the same mode. The website uses a different save format.
 
