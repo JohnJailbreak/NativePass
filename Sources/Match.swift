@@ -180,3 +180,162 @@ struct Match: Codable {
         resolve(p)
     }
 }
+
+// Fixed ticks keep meter timing, the snap and the flight independent of display Hz.
+// Positions are in the same right-facing, Y-up world as PassingDrill.
+struct SpecialTeams {
+    enum Phase { case coverage, direction, power, snap, flight, returning, done }
+    enum Outcome: String {
+        case good = "GOOD!", low = "TOO LOW!", short = "SHORT!", wide = "WIDE!", post = "DOINK!"
+        case touchback = "TOUCHBACK", out = "OUT OF BOUNDS", tackled = "TACKLED", touchdown = "TOUCHDOWN!"
+    }
+    let punt: Bool, cpu: Bool, skill: Double, strength: Double, level: Double
+    let line: Double, depth: Double
+    var phase: Phase
+    var outcome: Outcome?
+    var power = 0.0, aim = 0.0, flip = 1.0, age = 0, ticks = 0, selected = -1
+    var coverage = [Point](), ball = Point.zero, landing = Point.zero, manual = Point.zero
+    var height = 1.0, vertical = 0.0, velocity = Point.zero
+    var returner = Point.zero
+    var kicker: Point { Point(line-depth,240) }
+    var axis: Double { punt ? 800 : 2510-kicker.x }
+    var limit: Double { punt ? 235+(10-skill)*8:100 }
+    var yards: Int { Int(((ball.x-line)/20).rounded()) }
+    var resultText: String { outcome?.rawValue ?? "" }
+    var prompt: String {
+        if cpu { return "" }
+        switch phase {
+        case .coverage: return "SELECT A PUNT COVERAGE PLAYER"
+        case .direction: return punt ? "SELECT PUNT DIRECTION":"SELECT DIRECTION"
+        case .power: return punt ? "SELECT PUNT POWER":"SELECT POWER"
+        default: return ""
+        }
+    }
+    init(punt: Bool, yard: Int, skill: Int, strength: Int, difficulty: Int, cpu: Bool = false) {
+        self.punt = punt; self.cpu = cpu
+        self.skill = Double(bound(skill,1,10)); self.strength = Double(bound(strength,1,10))
+        level = Double(bound(difficulty,0,3)+1)
+        let x = Double(300+yard*20)
+        line = x
+        depth = punt ? max(40,min(280,x-125)):140
+        let shield = max(10,min(140,depth-30))
+        let back = max(shield+10,min(shield+50,depth-20))
+        coverage = [Point(x-12,355),Point(x-12,125),Point(x-back,266)]
+        ball = Point(x,240); returner = Point(min(2320,x+840),240)
+        phase = cpu ? .snap:(punt ? .coverage:.power)
+        if cpu { power = 55 }
+    }
+    mutating func tap(_ field: Point = .zero) {
+        switch phase {
+        case .coverage:
+            let near = coverage.indices.min { (coverage[$0]-field).length < (coverage[$1]-field).length } ?? 0
+            guard (coverage[near]-field).length < 38 else { return }
+            selected = near; phase = .direction
+        case .direction: phase = punt ? .power:.snap
+        case .power: phase = punt || power < 15 ? .snap:.direction
+        default: return
+        }
+        age = 0; flip = 1
+    }
+    private mutating func launch(_ scatter: Double) {
+        phase = .flight; age = 0; height = 1; ball = kicker
+        if punt {
+            let distance = 35+(strength-1)*20/9*power/55
+            let x = min(2475,line+distance*20)
+            let offset = aim/800*(x-kicker.x) + scatter*(10-skill)*11
+            landing = Point(x,240-max(-195,min(195,offset)))
+            var z = 3.3, h = 1.0, unit = 0.0, drag = 1.0
+            repeat {
+                z -= 0.03; h += z; drag *= 0.9995; unit += drag
+            } while h > 1
+            velocity = (landing-kicker)*(1/unit); vertical = 3.3
+        } else {
+            let speed = (50+power)*(0.065+0.001235*strength)
+            let heading = power < 15 ? Point(1,0).rotated(degrees:scatter*5) : Point(axis,-aim).unit
+            velocity = heading*speed; vertical = 0.4*speed
+        }
+    }
+    private mutating func finish(_ value: Outcome) { phase = .done; outcome = value; age = 0 }
+    static func atPosts(offset: Double,height: Double) -> Outcome {
+        // Original posts span screen y = 270...336 and the crossbar is 60 high.
+        let fraction = (offset+30)/66
+        if !(0...1).contains(fraction) { return .wide }
+        if height < 60 { return .low }
+        if height < 140 && (fraction < 0.1 || fraction > 0.9) { return .post }
+        return .good
+    }
+    mutating func tick(scatter: Double = 0) {
+        guard phase != .done else { return }
+        age += 1; ticks += 1
+        switch phase {
+        case .coverage, .done: return
+        case .direction:
+            let rate = punt ? min(12,max(4.3,12.7-0.83*skill)):min(9,max(3,9-skill/3-(5+level)/5))
+            aim += flip*rate
+            if abs(aim) > limit {
+                flip = -flip
+                if punt { aim = max(-limit,min(limit,aim)) }
+            }
+        case .power:
+            if punt { power = 55*(1-abs(Double(age%102)/51-1)) }
+            else {
+                power += flip > 0 ? 1.4-0.05*skill : -5
+                if power >= 55 { power = 55; flip = -1 }
+                if power <= 0 { power = 0; flip = 1 }
+            }
+        case .snap:
+            let progress = min(1,Double(age)/Double(punt ? 24:14))
+            ball.x = line-depth*progress; height = sin(progress * .pi)*14+1
+            if age >= (punt ? 39:26) { launch(scatter) }
+        case .flight:
+            let before = ball
+            velocity = velocity*0.9995; vertical -= 0.03
+            ball = ball+velocity; height += vertical
+            if punt {
+                let delta = landing-returner
+                returner = returner + delta.unit*min(2.7,delta.length)
+                chase()
+                if abs(ball.y-240) >= 168 {
+                    if ball.x >= 2300 { finish(.touchback) } else { finish(.out) }
+                } else if height <= 1 {
+                    height = 1; ball = landing
+                    if ball.x >= 2300 { finish(.touchback) }
+                    else { returner = ball; phase = .returning; age = 0 }
+                }
+            } else if height <= 1 { finish(.short) }
+            else if ball.x >= 2500 {
+                let crossing = before.y + (2500-before.x)/velocity.x*velocity.y
+                finish(Self.atPosts(offset:240-crossing,height:height))
+            }
+        case .returning:
+            let direction = cpu && manual.length > 0.1 ? manual.unit:Point(-1,0.22*sin(Double(age)/32)).unit
+            returner = returner+direction*2.5; ball = returner
+            chase()
+            if ball.x <= 300 { finish(.touchdown) }
+            else if abs(ball.y-240) >= 168 { finish(.out) }
+            else if age >= 720 || coverage.contains(where:{ ($0-ball).length <= 15 }) { finish(.tackled) }
+        }
+    }
+    private mutating func chase() {
+        for i in coverage.indices {
+            let delta = (phase == .flight ? landing:returner)-coverage[i]
+            let steer = selected == i && manual.length > 0.1
+            let speed = steer ? 3.55:(i == 2 ? 2.56:2.97)
+            coverage[i] = coverage[i]+(steer ? manual.unit:delta.unit)*speed
+            coverage[i].y = min(408,max(72,coverage[i].y))
+        }
+    }
+}
+
+extension Match {
+    mutating func resolveKick(_ k: SpecialTeams) {
+        guard let result = k.outcome else { return }
+        if !k.punt { kick(good:result == .good); return }
+        record("PUNT  \(k.yards) NET YD  " + k.resultText)
+        runClock(max(4,Int((k.ticks-1)/60)))
+        let yard = Int(((2300-k.ball.x)/20).rounded())
+        change(result == .touchback ? 20:max(1,yard))
+        if result == .touchdown { touchdown() }
+        finishClock()
+    }
+}
