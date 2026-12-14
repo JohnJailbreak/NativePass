@@ -100,8 +100,104 @@ enum OfflineChecks {
         precondition(match.side == 0 && match.ball == 20 && match.downs == 1)
         print("Special teams timing, aim, flight, coverage, returns and scoring passed")
     }
+    static func kickoffChecks() throws {
+        let legacy = try JSONEncoder().encode(Match())
+        var m = try JSONDecoder().decode(Match.self,from:legacy)
+        precondition(m.firstLeft == nil && m.attacksLeft)
+        m.firstLeft = false
+        let encoded = try JSONEncoder().encode(m)
+        m = try JSONDecoder().decode(Match.self,from:encoded)
+        precondition(!m.attacksLeft)
+        m.simulateKickoff(kicker:[8,9,3,5],seconds:3)
+        precondition(m.side == 0 && m.clock == 117 && m.ball == 8 && m.downs == 1)
+        m.clock = 0; m.finishClock()
+        precondition(m.quarter == 2 && m.attacksLeft)
+        m.clock = 0; m.finishClock()
+        precondition(m.quarter == 3 && m.stage == .receive && m.side == 1)
+        m.simulateKickoff(distance:69,seconds:5)
+        precondition(m.ball == 25 && m.clock == 115 && m.side == 1)
+
+        func receive(_ power: Int, _ strength: Int, _ aim: Int) -> PassingDrill {
+            var p = PassingDrill(live:true,yard:25,contest:true)
+            p.receiveKick(strength:strength,skill:7,power:power,aim:aim)
+            return p
+        }
+        var play = receive(39,1,25)
+        precondition(play.coverage.count == 11 && play.kickoff!.blockers.count == 10)
+        let contact = play.kickoff!.contact
+        play.advance(Double(contact)/60)
+        precondition(play.ballSpot == Kickoff.tee && play.liveTicks == 0)
+        let lanes = play.coverage.prefix(10).map { $0.pos }
+        play.advance(0.5)
+        for i in lanes.indices {
+            precondition(play.coverage[i].pos.x < lanes[i].x && play.coverage[i].pos.y == lanes[i].y)
+        }
+        precondition(play.kickoff!.height > 90 && play.carrier == nil)
+        while play.phase == .inFlight && play.ticks < 500 { play.advance(1.0/60) }
+        precondition(play.phase == .running && !play.canKneel && play.carrier == 4)
+        play.steer(Point(0,30)); play.advance(10)
+        precondition(play.outOfBounds && play.result == .keeper)
+        var returned = Match()
+        returned.resolve(play)
+        precondition(returned.stage == .scrimmage && returned.side == 0 && returned.ball > 1)
+        precondition(returned.stats[0].attempts == 0 && returned.stats[0].carries == 0)
+        let clock = returned.clock
+        returned.resolve(play)
+        precondition(returned.clock == clock)
+
+        var kneel = receive(39,7,0)
+        while kneel.phase == .inFlight && kneel.ticks < 500 { kneel.advance(1.0/60) }
+        precondition(kneel.canKneel)
+        kneel.kneel()
+        precondition(kneel.result == .touchback)
+        var tb = Match(receive:1)
+        tb.resolve(kneel)
+        precondition(tb.ball == 25 && tb.side == 1 && tb.line == 35 && tb.score == [0,0])
+        var wide = receive(39,1,300)
+        wide.advance(10)
+        precondition(wide.result == .kickOut)
+        var penalty = Match()
+        penalty.resolve(wide)
+        precondition(penalty.ball == 35 && penalty.side == 0 && penalty.line == 45)
+
+        var cases = 0
+        for strength in 1...10 {
+            for power in stride(from:39,through:55,by:4) {
+                for aim in [-100,0,100] {
+                    var expected: PassingDrill?
+                    for hz in [30,60,120] {
+                        var p = receive(power,strength,aim)
+                        for _ in 0..<(hz*32) {
+                            if p.result != nil { break }
+                            p.advance(1/Double(hz))
+                        }
+                        precondition(p.result != nil)
+                        if let first = expected {
+                            precondition(p.ticks == first.ticks && p.result == first.result && p.ballSpot == first.ballSpot)
+                        } else { expected = p }
+                        var game = Match()
+                        game.resolve(p)
+                        precondition(game.side == 0 && game.stage != .receive && game.clock < 120)
+                        cases += 1
+                    }
+                }
+            }
+        }
+        precondition(cases == 450)
+        // Waiting in the selection UI must never run down the play clock.
+        var punt = SpecialTeams(punt:true,yard:33,skill:10,strength:6,difficulty:1)
+        for _ in 0..<3600 { punt.tick() }
+        precondition(punt.liveTicks == 0)
+        punt.tap(punt.coverage[0]); punt.tap(); punt.tap()
+        for _ in 0..<1200 { punt.tick() }
+        var puntMatch = Match()
+        puntMatch.series(33); puntMatch.resolveKick(punt)
+        precondition(punt.phase == .done && puntMatch.clock == 120-max(4,punt.liveTicks/60))
+        print("450 kickoff runs at 30/60/120 Hz, halftime, save direction, return, touchback, penalty and punt clock passed")
+    }
+
     static func main() throws {
-        checkBallSkills(); specialTeams()
+        checkBallSkills(); specialTeams(); try kickoffChecks()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {
             let source = CGImageSourceCreateWithData(data as CFData,nil)!
