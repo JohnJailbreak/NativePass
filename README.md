@@ -1,4 +1,4 @@
-# NativePass 0.4
+# NativePass 0.5
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -9,7 +9,7 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 1. Open **Play → Exhibition** and pick teams, uniforms and a stadium. For short games, open the wrench and choose one-minute quarters. Use **Play → Practice** for a repeatable passing drill.
 2. Tap **Kick Off** to simulate the opposing return or **Receive** to field a kick. With kick returns enabled, the returner tracks the ball automatically. Steer after the catch. Tap **Touchback** while still in your end zone to take the ball at the 25. The other team receives after halftime.
 3. Pull back against the direction of play and release to throw. When attacking left, drag down and right to lead an upper receiver. When attacking right, drag down and left. Tap with a second finger while aiming to change pass type. Slide back to the starting point and release to run with the quarterback. Tap the circled running back for a handoff.
-4. Drag to steer, flick up or down to juke, and flick toward the goal to dive. On defense, use **Call** to choose coverage and an optional disguise. Tap a blue ring to snap, drag to steer, tap **Switch** to change players or double-tap to dive. Turn defense off to simulate the opponent.
+4. Runners advance automatically. Flick up or down to juke, back to stutter or toward the goal to dive. A forward flick into a single defender can start a truck. Enable **Drag to run** to steer. On defense, choose **Call** and an optional disguise, tap a blue ring to snap, then drag to run. Tap **Switch** with another finger to cycle defenders. Double-tap to jump at a pass or dive at the ball carrier. Missed dives leave the defender on the ground. Tap a replay to skip it.
 5. On fourth down, stay on offense or take the offered kick. For a **field goal or PAT**, tap to lock power in the green, then tap to aim between the uprights. Red power skips manual aim. For a **punt**, select one of the three circled players, tap for direction, then tap for power. Drag to pursue the returner.
 6. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
 
