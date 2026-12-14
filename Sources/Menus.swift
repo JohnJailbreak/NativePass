@@ -34,10 +34,10 @@ extension Desk {
     func guide(_ page: Int,_ back: (() -> Void)? = nil) {
         let topics = ["PASSING","RUNNING","DEFENSE","KICKING","DYNASTY","QB CAREER"]
         let copy = [
-            ["Pull left anywhere on the field to snap.","Pull farther for a deeper pass.","Aim below your finger to throw upfield.","Tap a second finger for a bullet or lob.","Release to throw. Lead your receiver.","Return to your starting point to keep it."],
+            ["Pull back against the drive to snap.","Pull farther for a deeper pass.","Aim below your finger to throw upfield.","Tap a second finger for a bullet or lob.","Release to throw. Lead your receiver.","Return to your starting point to keep it."],
             ["Tap the circled back to hand off.","Drag to steer. Lift to keep running.","Flick up or down to juke.","Flick back to hesitate.","Flick forward or double tap to dive.","Consecutive jukes lose power."],
-            ["Use CALL to cycle coverages.","Tap a defender to start the play.","Drag to steer your player.","Double tap to dive or jump for a pass.","SWITCH takes the closest other defender.","Turn off defense for simulated CPU drives."],
-            ["On fourth down choose go, kick or punt.","Tap once for power. Aim for full power.","Tap again as the marker crosses center.","Short kicks tolerate a wider miss.","After a touchdown try one or two.","Kick returns use the running controls."],
+            ["Use CALL for coverage and disguises.","Tap a defender to start the play.","Drag to steer your player.","Double tap to dive or jump for a pass.","Tap another player to switch defenders.","Turn off defense for simulated CPU drives."],
+            ["On fourth down, play or kick.","For a kick, tap at full power.","Tap again as the marker crosses center.","For a punt, select a coverage player.","Lock direction, then power. Chase the return.","Kick returns use the running controls."],
             ["Play or simulate one week at a time.","Recruit weekly. Higher interest helps.","Host a visit at home from week five.","Train players and watch their GPA.","Upgrade facilities with coaching credits.","Use the portal before Signing Day."],
             ["Create a high school quarterback.","Play ten senior games to draw attention.","Yards, scores and accuracy raise grades.","Visit up to three colleges, one per week.","A strong game helps you earn offers.","Choose your school on Signing Day."]]
         screen(); header("HOW TO PLAY") { if let back = back { back() } else { self.home(3) } }
@@ -216,50 +216,234 @@ extension Desk {
     func exhibition(_ fresh: Bool = false) {
         if fresh {
             linked = false; highMode = false; teams = [141,35]; kits = [1,0]
-            humans = [true,false]; rosters = teams.map(Campus.roster); stadiumID = 1; ballKind = 0
+            humans = [true,false]; rosters = teams.map(Campus.roster); stadiumID = 1
+            let saved = UserDefaults.standard.integer(forKey:"stadium")
+            venue = (32...458).contains(saved) || ((-Self.neutralNames.count)...(-1)).contains(saved) ? saved:nil
+            ballKind = bound(UserDefaults.standard.integer(forKey:"ball"),0,5)
         }
         screen()
-        text("EXHIBITION GAME",box(60,4,360,25),15)
+        text("EXHIBITION GAME",box(60,4,360,25),16)
+        for x in [CGFloat(80),378] { photo(FieldArt.graphic("badge"),box(x,8,21,21)) }
         let art = uniforms()
         for i in 0...1 {
-            let x: CGFloat = i == 0 ? 10:407
-            text("P\(i+1)",box(x,33,63,15))
+            let x: CGFloat = i == 0 ? 11:409
+            text("P\(i+1)",box(x,34,63,15))
             key(humans[i] ? "HUMAN":"CPU",box(x,49,63,31)) { self.humans[i].toggle(); self.exhibition() }
             key("CHANGE\nTEAM",box(x,89,63,31)) {
                 self.pick(self.highMode,"EXHIBITION GAME",back:{ self.exhibition() }) { id in
-                    self.teams[i] = id; self.rosters[i] = Campus.roster(id); self.exhibition()
+                    self.teams[i] = id; self.kits[i] = 1-i
+                    self.rosters[i] = Campus.roster(id); self.exhibition()
                 }
             }
-            key("ROSTER",box(x,129,63,31)) { self.rosterPage(i,false) }
+            let roster = key("ROSTER",box(x,129,63,31)) { self.rosterPage(i,false) }
+            if !humans[i] {
+                roster.isEnabled = false; roster.fill = 0x211f1f; roster.rim = 0x404040
+                roster.layer.shadowOpacity = 0
+            }
             let t = Campus.team(teams[i])
-            photo(art.previews[i],box(i==0 ? 70:297,41,113,117),flip:i==1)
-            let left: CGFloat = i==0 ? 13:249
-            text(t.name.uppercased(),box(left,164,218,23),14)
-            text("OFFENSE  "+String(repeating:"★",count:max(1,(t.offense+1)/2)),box(left,187,218,13),8,0x79c6ff)
-            text("DEFENSE  "+String(repeating:"★",count:max(1,(t.defense+1)/2)),box(left,201,218,13),8,0xff8282)
-        }
-        frame("UNIFORMS",box(184,41,112,56))
-        for i in 0...1 {
-            key(["HOME","AWAY","ALT1","ALT2"][kits[i]],box(190+CGFloat(i)*52,50,47,31)) {
-                self.kits[i] = (self.kits[i]+1)%4; self.exhibition()
+            let cx: CGFloat = i == 0 ? 124:356
+            panel(box(cx-38,140,76,21),0x1b2839)
+            panel(box(cx-45,147,90,7),0x1b2839)
+            photo(art.previews[i],box(cx-56,43,111,111),flip:i==1)
+            text(t.name.uppercased(),box(i==0 ? 9:256,164,218,23),16)
+            for row in 0...1 {
+                let attack = row != i
+                let members = rosters[i].filter {
+                    guard $0.eligible && $0.energy > 0 && !["K","P"].contains($0.position) else { return false }
+                    return ["QB","WR","RB","TE","OL"].contains($0.position) == attack
+                }
+                let average = Double(members.reduce(0){ $0 + $1.rating }) / Double(max(1,members.count))
+                let rating = members.isEmpty ? (attack ? t.offense:t.defense) : bound(Int(average.rounded()),1,10)
+                let y = CGFloat(191+14*row)
+                text(attack ? "OFFENSE":"DEFENSE",box(i==0 ? 37:365,y-6,78,13),8,white,nil,i==0 ? .right:.left)
+                let stars = FieldArt.graphic("star_rating_b",rating)
+                let format = UIGraphicsImageRendererFormat(); format.scale = 1
+                let tinted = UIGraphicsImageRenderer(size:stars.size,format:format).image { ctx in
+                    let rect = CGRect(origin:.zero,size:stars.size)
+                    stars.draw(in:rect)
+                    rgba(attack ? 0x60c7ff:0xff4040).setFill()
+                    ctx.fill(rect,blendMode:.multiply)
+                    stars.draw(in:rect,blendMode:.destinationIn,alpha:1)
+                }
+                photo(tinted,box(i==0 ? 121:318,y-4,41,9),flip:i==1)
             }
         }
-        frame("BALL \(ballKind+1)",box(196,112,88,48))
-        let ball = key("",box(204,121,72,31)) { self.ballKind = (self.ballKind+1)%4; self.exhibition() }
-        let oval = panel(box(24,10,24,11),[0x742019,0xf9fbfd,0xffbe20,0x28c5fe][ballKind],1,ball)
-        oval.layer.cornerRadius = 5; oval.isUserInteractionEnabled = false
-        symbol("xmark",9,232) { self.home(self.activeTab) }
-        symbol("wrench.fill",49,232) { self.options { self.exhibition() } }
-        key("STADIUM\n"+(stadiumID==0 ? "AWAY":"HOME"),box(185,232,104,31)) { self.stadiumID = 1-self.stadiumID; self.exhibition() }
-        key("SWITCH TO\n"+(highMode ? "COLLEGES":"HIGH SCHOOLS"),box(298,232,110,31)) {
+        frame("UNIFORMS",box(184.5,41,111.5,55))
+        for i in 0...1 {
+            let choices = Campus.team(teams[i]).kits
+            let order = (i==0 ? [1,0]:[0,1]) + Array(2..<choices.count)
+            let selected = order.firstIndex(of:kits[i]) ?? 0
+            let raw = choices[kits[i]]
+            let number = raw.count > 10 ? raw[10]:kits[i]
+            let name = number == 0 ? "HOME":(number == 1 ? "AWAY":"ALT\(number-1)")
+            let x = CGFloat(213+53*i)
+            key(name,box(x-19.5,49,39,31)) {
+                self.kits[i] = order[(selected+1)%order.count]; self.exhibition()
+            }
+            for j in order.indices {
+                let dx = CGFloat(j)*3 - CGFloat(order.count-1)*1.5
+                panel(box(x+dx-0.75,i==0 ? 88:86,1.5,1.5),j==selected ? white:0)
+            }
+        }
+        frame("BALL \(ballKind+1)",box(198,112,87,48))
+        let ball = key("",box(208,120,70,31)) {
+            self.ballKind = (self.ballKind+1)%6; UserDefaults.standard.set(self.ballKind,forKey:"ball"); self.exhibition()
+        }
+        photo(FieldArt.graphic(art.ballKey),box(15,5,40,20),ball)
+        symbol("xmark",10,232) { self.home(self.activeTab) }
+        symbol("wrench.fill",50,232) { self.options { self.exhibition() } }
+        let name = neutralName ?? venue.map { Campus.team($0).name } ?? "HOME"
+        let city = highMode ? "GENERIC":(name.count>12 ? String(name.prefix(11))+".":name)
+        let stadium = key("STADIUM\n"+city.uppercased(),box(191,232,103,31)) {
+            self.stadiumPicker(self.neutralName != nil)
+        }
+        if highMode { stadium.isEnabled = false; stadium.fill = 0x211f1f; stadium.rim = 0x404040; stadium.layer.shadowOpacity = 0 }
+        key("SWITCH TO\n"+(highMode ? "COLLEGES":"HIGH SCHOOLS"),box(304,232,110,31)) {
             self.highMode.toggle(); self.teams = self.highMode ? [10001,10002]:[141,35]
+            self.kits = [1,0]; self.stadiumID = 1
             self.rosters = self.teams.map(Campus.roster); self.exhibition()
         }
         symbol("arrow.right",439,232) { self.newGame() }
     }
     func uniforms() -> FieldArt {
-        let colors = [0,0xffffff,0xffbe20,0x28c5fe]
-        let sets = (0...1).map { Campus.team(teams[$0]).kits[kits[$0]] }
-        return FieldArt(kits:sets,ballColor:colors[ballKind])
+        let sets = (0...1).map { i -> [Int] in
+            let choices = Campus.team(teams[i]).kits
+            return choices[bound(kits[i],0,choices.count-1)]
+        }
+        return FieldArt(kits:sets,ballKind:ballKind)
+    }
+    static let neutralNames = [
+        "68 Ventures Bowl",
+        "Alamo Bowl",
+        "Arizona Bowl",
+        "Armed Forces Bowl",
+        "Army vs Navy (neutral-site rivalry)",
+        "Army-Navy Game",
+        "Atlantic Coast Conference Championship Game",
+        "Bahamas Bowl",
+        "Big 12 Conference Championship Game",
+        "Big Ten Conference Championship Game",
+        "Birmingham Bowl",
+        "Boca Raton Bowl",
+        "Cactus Bowl",
+        "Camellia Bowl",
+        "Celebration Bowl",
+        "Cheez-It Bowl",
+        "Citrus Bowl",
+        "College Football Playoff National Championship",
+        "Cotton Bowl Classic",
+        "Cure Bowl",
+        "Duke's Mayo Bowl",
+        "Famous Idaho Potato Bowl",
+        "Fenway Bowl",
+        "Fiesta Bowl",
+        "First Responder Bowl",
+        "Florida vs Georgia (neutral-site rivalry)",
+        "Frisco Bowl",
+        "Frisco Football Classic",
+        "Gasparilla Bowl",
+        "Gator Bowl",
+        "Guaranteed Rate Bowl",
+        "Hawaii Bowl",
+        "Holiday Bowl",
+        "Independence Bowl",
+        "LA Bowl",
+        "Las Vegas Bowl",
+        "LendingTree Bowl",
+        "Liberty Bowl",
+        "Mid-American Conference Championship Game",
+        "Military Bowl",
+        "Music City Bowl",
+        "Myrtle Beach Bowl",
+        "Neutral Site",
+        "New Mexico Bowl",
+        "New Orleans Bowl",
+        "Oklahoma vs Texas (Red River Rivalry)",
+        "Orange Bowl",
+        "Peach Bowl",
+        "Pinstripe Bowl",
+        "Poinsettia Bowl",
+        "Pop-Tarts Bowl",
+        "Puerto Rico Bowl",
+        "Quick Lane Bowl",
+        "ReliaQuest Bowl",
+        "Rose Bowl Game",
+        "Southeastern Conference Championship Game",
+        "Sugar Bowl",
+        "Sun Bowl",
+        "Texas Bowl"
+    ]
+    var neutralName: String? {
+        guard let value = venue, value < 0, Self.neutralNames.indices.contains(-value-1) else { return nil }
+        return Self.neutralNames[-value-1]
+    }
+    func stadiumPicker(_ neutral: Bool) {
+        screen(0x0b3069)
+        text(neutral ? "NEUTRAL SITE":"STADIUM",box(25,4,430,25),16)
+        let field = UITextField(frame:box(11,34,143,27))
+        field.font = pixel(8); field.textColor = .white
+        field.attributedPlaceholder = NSAttributedString(string:neutral ? "Search venues":"Search schools",attributes:[.foregroundColor:rgba(dim)])
+        field.autocorrectionType = .no; field.autocapitalizationType = .none
+        field.leftView = UIView(frame:box(0,0,5,12)); field.leftViewMode = .always
+        field.layer.borderColor = UIColor.white.cgColor; field.layer.borderWidth = 1.5
+        field.clearButtonMode = .whileEditing; field.returnKeyType = .done
+        field.addAction(UIAction { [weak field] _ in field?.resignFirstResponder() },for:.editingDidEndOnExit)
+        board.addSubview(field)
+        let home = key("Home team",box(161,34,79,27),venue == nil ? 0x24699d:nil) {
+            self.venue = nil; self.stadiumID = 1; UserDefaults.standard.removeObject(forKey:"stadium")
+            self.stadiumPicker(false)
+        }
+        key("Schools",box(246,34,67,27),neutral ? nil:0x24699d) { self.stadiumPicker(false) }
+        key("Neutral site",box(319,34,94,27),neutral ? 0x24699d:nil) { self.stadiumPicker(true) }
+        key("Done",box(419,34,50,27)) { self.exhibition() }
+        let desc = text("",box(11,65,458,16),7,dim)
+        let list = scroll(box(9,84,462,184),0)
+        list.keyboardDismissMode = .onDrag
+        var entries = [(Int,String)]()
+        if neutral { entries = Self.neutralNames.enumerated().map { (-$0.offset-1,$0.element) } }
+        else { entries = Campus.colleges.map { ($0.id,$0.name) }.sorted { $0.1 < $1.1 } }
+        var buttons = [Tile]()
+        func select(_ id: Int?) {
+            let name = self.neutralName ?? id.map { Campus.team($0).name }
+            let stadium = name.map { "Playing at "+$0+"." } ?? "Playing at the home team's stadium (P2)."
+            desc.text = stadium + (neutral ? " Pick a neutral venue.":" Pick a school.")
+            home.fill = id == nil ? 0x24699d:0x0b3069; home.setNeedsDisplay()
+            for (i,b) in buttons.enumerated() {
+                b.fill = id == entries[i].0 ? 0x24699d:0x0b3069
+                b.setNeedsDisplay()
+            }
+        }
+        let empty = text("No matching results",box(10,12,438,27),8,dim,list)
+        func filterVenues(_ query: String) {
+            var n = 0
+            for (i,b) in buttons.enumerated() {
+                b.isHidden = !query.isEmpty && !entries[i].1.localizedCaseInsensitiveContains(query)
+                if !b.isHidden {
+                    b.frame = box(4+CGFloat(n%3)*153,2+CGFloat(n/3)*35,147,29)
+                    n += 1
+                }
+            }
+            list.contentOffset = .zero; list.contentSize = CGSize(width:460,height:CGFloat((n+2)/3)*35+4)
+            empty.isHidden = n != 0
+        }
+        for (id,name) in entries {
+            let b = key("",box(0,0,147,29),nil,8,list) { [weak self,weak list] in
+                guard let self = self, let list = list else { return }
+                self.venue = id; self.stadiumID = 1
+                UserDefaults.standard.set(id,forKey:"stadium")
+                for case let button as Tile in list.subviews {
+                    button.fill = button.tag == id ? 0x24699d:0x0b3069; button.setNeedsDisplay()
+                }
+                home.fill = 0x0b3069; home.setNeedsDisplay()
+                desc.text = "Playing at "+name+(neutral ? " (neutral site).":" Pick a school.")
+            }
+            b.tag = id; b.accessibilityLabel = name
+            if id > 0 { logo(id,box(4,4,21,21),b) }
+            let label = text(name,box(id>0 ? 29:5,2,id>0 ? 113:137,25),7,white,b,.left)
+            label.numberOfLines = 2
+            buttons.append(b)
+        }
+        field.addAction(UIAction { [weak field] _ in filterVenues(field?.text ?? "") },for:.editingChanged)
+        select(venue); filterVenues("")
     }
 }
