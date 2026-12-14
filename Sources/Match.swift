@@ -38,6 +38,7 @@ struct Match: Codable {
     // Optional for the existing save format. The direction is in stadium coordinates.
     var wind: Wind?
     var firstLeft: Bool?
+    var hashOffset: Double?
     var attacksLeft: Bool {
         let otherEnd = quarter == 2 || quarter == 4
         return ((side == 0) != otherEnd) == (firstLeft ?? true)
@@ -81,6 +82,7 @@ struct Match: Codable {
         stage = .scrimmage; ball = min(99,max(1,spot)); line = min(100,ball+10); downs = 1
     }
     mutating func change(_ spot: Int, kickoff: Bool = false) {
+        hashOffset = nil
         if ot {
             otHalf += 1
             if otHalf == 2 {
@@ -164,7 +166,7 @@ struct Match: Codable {
         let isTD = result == .touchdown || (play.carrier != nil && ball+y >= 100)
         let wasTry = tryPlay
         let index = side
-        let note = isTD ? (wasTry ? "TWO POINTS" : "TOUCHDOWN") : result.rawValue
+        let note = isTD ? (wasTry ? "TWO POINTS" : "TOUCHDOWN") : (play.handoff && result == .keeper ? "RUSH":result.rawValue)
         record(note + (play.carrier != nil || result == .sack ? "  \(y) YD" : ""))
         if wasTry {
             if isTD { score[side] += 2 }
@@ -189,7 +191,10 @@ struct Match: Codable {
             }
             if result == .pick { stats[index].picks += 1 }
         }
-        if result == .pick { change(ball+y >= 100 ? 20 : 100-ball-y) }
+        if play.carrier != nil || result == .sack {
+            hashOffset = min(60,max(-60,play.ballSpot.y-240))
+        }
+        if result == .pick || result == .fumble { change(ball+y >= 100 ? 20 : 100-ball-y) }
         else if isTD { touchdown() }
         else {
             ball += y
@@ -225,8 +230,8 @@ struct Match: Codable {
         let play = Playbook.choose(down:downs,need:distance,yard:ball)
         var p = PassingDrill(concept:play,strength:attack,live:true,extended:true,
                              yard:ball,contest:true,speed:attack,edge:attack-defense,
-                             formation:Int.random(in:0..<10),flipped:Bool.random())
-        p.snapCPU(run:Int.random(in:0..<100)<32)
+                             formation:Int.random(in:0..<10),flipped:Bool.random(),hash:hashOffset ?? 0)
+        p.snapCPU(run:Double.random(in:0..<1) >= SkillMove.passChance(downs,distance))
         p.advance(Double.random(in:1.1...2.35))
         p.throwCPU()
         p.advance(25)
