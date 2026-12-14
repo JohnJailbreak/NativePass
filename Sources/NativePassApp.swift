@@ -59,6 +59,10 @@ struct Storage {
         if let game = file.match {
             guard (0...1).contains(game.side), game.score.count==2, game.stats.count==2, game.timeouts.count==2,
                   (1...4).contains(game.downs), (1...100).contains(game.quarter), (1...99).contains(game.ball),
+                  (1...100).contains(game.line), game.exactBall > 0, game.exactBall < 100,
+                  game.exactLine <= 100, game.exactLine >= game.exactBall,
+                  abs(game.spotFraction ?? 0) < 1, abs(game.lineFraction ?? 0) < 1,
+                  game.timeouts.allSatisfy({ (0...3).contains($0) }),
                   game.stats.allSatisfy({$0.receiving.count==5 && $0.catches.count==5 && $0.scores.count==5})
             else { throw CocoaError(.fileReadCorruptFile) }
         }
@@ -119,6 +123,10 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var rosters = [[Athlete]](), stadiumID = 1, ballKind = 0
     var concept = 0, arm = 8, calls = 3, coverage = 2, disguise = -1, highMode = false
     var activeTab = 0, playing = false, runningReturn = false
+    weak var playerLabel: UILabel?
+    weak var clockButton: UIButton?
+    var lastCarrier: Int?
+    var stopAtWhistle = false
     var phaseButton: UIView?, scoreLabel: UILabel?, snapBar: UIView?
     var passed = false, timer: Timer?, meterStart = 0.0
     var setupName = "", starCount = 3, favorite = 64
@@ -169,6 +177,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     func screen(_ color: Int = navy,field: Bool = false) {
         timer?.invalidate(); timer = nil; playing = false; kickView?.removeFromSuperview(); kickView = nil
         board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
+        playerLabel = nil; clockButton = nil; lastCarrier = nil
         phaseButton = nil; scoreLabel = nil; snapBar = nil; searchField = nil
         Audio.shared.stadium(field && !drill)
         board.passThrough = field
