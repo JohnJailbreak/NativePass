@@ -524,7 +524,7 @@ struct PassingDrill {
     }
 
     init(concept: Int = 0, strength: Int = 8, live: Bool = false, extended: Bool = false,
-         yard: Int = 75, contest: Bool = false, difficulty: Int = 1, scheme: Int = 0,
+         yard: Int = 75, contest: Bool = false, difficulty: Int = 1, scheme: Int = 2, showing: Int = -1,
          accuracy: Int = 8, speed: Int = 7, edge: Int = 0, formation: Int = 0, flipped: Bool = false) {
         self.live = live
         self.extended = extended
@@ -539,7 +539,7 @@ struct PassingDrill {
         let set = Playbook.alignment(formation, line, flipped)
         takeoff = contest ? set.qb : Point(line-60,240)
         qb = Runner(takeoff)
-        pressure = contest ? max(124, 325 - difficulty*32 - (scheme == 3 ? 60 : 0) + edge*6) : 300
+        pressure = contest ? max(124, 325 - difficulty*32 - (scheme == 0 ? 60 : 0) + edge*6) : 300
         pace = contest ? 0.88 + Double(speed)*0.018 : 1
         arm = Arm(strength: strength, skill: accuracy)
         self.concept = concept
@@ -554,7 +554,21 @@ struct PassingDrill {
         coverage = live ? [Runner(Point(line+90,352), facing: -1), Runner(Point(line+90,129), facing: -1),
                            Runner(Point(line+180,242), facing: -1), Runner(Point(line+310,280), facing: -1)] : []
         if contest && live {
-            coverage += [Runner(Point(line+80,298),facing:-1),Runner(Point(line+80,185),facing:-1)]
+            // Four rushers and seven eligible defenders. Set the initial
+            // shell independently of the real coverage for a disguised call.
+            let shell = (0...4).contains(showing) ? showing:min(4,max(0,scheme))
+            let dbDepth = [20.0,40,20,100,210][shell]
+            let high = [40.0,220,170,210,280][shell]
+            func align(_ depth: Double,_ lane: Double) -> Runner {
+                Runner(Point(min(2320,line+depth),max(76,min(404,lane))),facing:-1)
+            }
+            let wide = [starts[0],starts[1],starts[3]].sorted { $0.y > $1.y }
+            let split = shell == 2 || shell == 4
+            let slot = split ? align(shell == 2 ? 170:280,340):align(dbDepth,wide[1].y)
+            let center = align(shell == 0 ? 24:70,240)
+            let safety = align(high,shell == 2 ? 156:(shell == 0 ? 140:(shell == 4 ? 138:240)))
+            coverage = [align(dbDepth,wide[0].y),align(dbDepth,wide[2].y),center,safety,
+                        align(shell == 0 ? 25:62,312),align(shell == 0 ? 25:62,168),slot]
         }
     }
 
@@ -566,7 +580,7 @@ struct PassingDrill {
         if returnKick {
             receivers[4] = Runner(Point(scrimmage,240))
             for i in coverage.indices {
-                coverage[i] = Runner(Point(scrimmage + 550 + Double(i%2)*110, 98 + 54*Double(i)), facing: -1)
+                coverage[i] = Runner(Point(scrimmage + 550 + Double(i%2)*110, 96 + 48*Double(i)), facing: -1)
             }
         }
         phase = .running
@@ -759,13 +773,23 @@ struct PassingDrill {
                 target = pos + manual * 70
             } else if phase == .running { target = ballSpot }
             else if air && (landing - pos).length < 148 { target = landing }
-            else if scheme == 1 && i < 5 {
-                target = receivers[i].pos + Point(14,0)
-            } else if scheme == 2 && i < 4 {
-                target = Point(scrimmage+220,105+Double(i)*88)
-            } else if scheme == 3 && i == 2 {
+            else if contested && scheme == 0 && (i == 2 || i == 6) {
                 target = qb.pos
                 if (pos-qb.pos).length < 17 && !air { end(.sack, at:qb.pos); return }
+            } else if contested && (scheme == 0 || scheme == 1) {
+                let jobs = [0,3,4,1,2,4,1]
+                if scheme == 1 && i == 3 {
+                    target = Point(scrimmage+260,240)
+                } else { target = receivers[jobs[i]].pos + Point(14,0) }
+            } else if contested && scheme == 4 {
+                let lanes = [375.0,105,240,158,311,170,322]
+                let depth = [310.0,310,145,410,170,170,410]
+                target = Point(min(2485,scrimmage+depth[i]),lanes[i])
+            } else if contested && scheme == 3 && (i < 2 || i == 3) {
+                let y = i == 3 ? 240.0:(i == 0 ? 357.0:123.0)
+                target = Point(min(2485,scrimmage+190+Double(ticks)*1.2),y)
+            } else if contested && scheme == 2 && (i == 3 || i == 6) {
+                target = Point(min(2485,scrimmage+200+Double(ticks)*0.85),i == 6 ? 338:150)
             } else if i > 3 {
                 target = receivers[i-3].pos + Point(35,0)
             } else if i < 2 {
