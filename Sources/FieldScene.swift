@@ -58,8 +58,7 @@ final class FieldScene: SKScene, ObservableObject {
     func stadium(_ team: School, _ logo: UIImage?, weather condition: Int, neutral: String? = nil, visitors: School? = nil) {
         let visitor = neutral == nil ? nil:visitors
         grassNode.texture = fieldSurface(team,visitor:visitor,title:neutral)
-        crowdNode.color = FieldArt.color(team.color)
-        crowdNode.colorBlendFactor = 0.34
+        fans(team,visitor:visitor,weather:condition)
         midfield.isHidden = logo == nil || neutral != nil
         midfield.texture = logo.map { SKTexture(image:$0) }
         midfield.texture?.filteringMode = .nearest
@@ -68,6 +67,7 @@ final class FieldScene: SKScene, ObservableObject {
             let t = i == 0 ? (visitor ?? team):team
             sign.text = String((t.mascot.isEmpty ? t.name:t.mascot).uppercased().prefix(16))
             sign.fontColor = FieldArt.color(t.trim)
+            sign.fontSize = min(28,CGFloat(260)/CGFloat(max(1,sign.text?.count ?? 1)))
         }
         shade.alpha = condition == 3 ? 0.30 : (condition == 1 ? 0.16 : 0)
         weather?.removeFromParent()
@@ -180,7 +180,7 @@ final class FieldScene: SKScene, ObservableObject {
         for (i,n) in signs.enumerated() {
             n.position = CGPoint(x:i==0 ? 200:2400,y:240)
             n.fontName = "PixelOperator8-Bold"
-            n.fontSize = 16; n.verticalAlignmentMode = .center
+            n.fontSize = 23; n.verticalAlignmentMode = .center
             n.zRotation = i==0 ? -.pi/2:.pi/2
             n.zPosition = 0.6; turf.addChild(n)
         }
@@ -195,7 +195,7 @@ final class FieldScene: SKScene, ObservableObject {
             let goal = SKSpriteNode(texture:SKTexture(image:FieldArt.graphic("goal_post",2)))
             goal.texture?.filteringMode = .nearest
             goal.setScale(2); goal.zPosition = 12
-            goal.position = CGPoint(x:i==0 ? 90:2490,y:337)
+            goal.position = CGPoint(x:i==0 ? 80:2489,y:281)
             let far = SKSpriteNode(texture:goal.texture); far.setScale(2)
             far.position = CGPoint(x:goal.position.x,y:goal.position.y+66)
             far.zPosition = 11.8; turf.addChild(far)
@@ -303,7 +303,7 @@ final class FieldScene: SKScene, ObservableObject {
 
     func start(live: Bool) {
         special = false; leftward = false
-        grassNode.texture = art.grass; crowdNode.colorBlendFactor = 0
+        grassNode.texture = art.grass; crowdNode.removeAllActions(); crowdNode.texture = art.crowd; crowdNode.colorBlendFactor = 0
         contest = false
         defending = false
         mirroredKits = false
@@ -701,6 +701,81 @@ final class FieldScene: SKScene, ObservableObject {
         n.size = CGSize(width:w,height:w); n.alpha = opacity; n.position = pos.cg
     }
 
+    // Resolve the palette placeholders on a copy, so the next matchup can use different colors.
+    private func uniformsInImage(_ image: UIImage, primary: Int, secondary: Int) -> UIImage {
+        guard let source = image.cgImage else { return image }
+        let w = source.width, h = source.height
+        let bitmap = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+                                      space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:bitmap),
+              let data = context.data?.assumingMemoryBound(to:UInt8.self) else { return image }
+        context.draw(source,in:box(0,0,CGFloat(w),CGFloat(h)))
+        for i in stride(from:0,to:w*h*4,by:4) where data[i+3] == 255 {
+            let rgb = Int(data[i])*65536 + Int(data[i+1])*256 + Int(data[i+2])
+            if rgb != 0xff00ff && rgb != 0x800080 && rgb != 0x8080ff { continue }
+            let color = rgb == 0x8080ff ? secondary:primary
+            let shade = rgb == 0x800080 ? 0.67:1.0
+            for component in 0...2 {
+                let v = (color >> ((2-component)*8)) & 255
+                data[i+component] = UInt8((Double(v)*shade).rounded())
+            }
+        }
+        guard let output = context.makeImage() else { return image }
+        return UIImage(cgImage:output)
+    }
+    // Bake the five rows once, preserving the original seat pitch, stairways and shirt masks.
+    private func fans(_ home: School,visitor: School?,weather: Int) {
+        let seats = FieldArt.graphic("Stands")
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let r = UIGraphicsImageRenderer(size:seats.size,format:format)
+        var atlas = [CGImage]()
+        for color in [home.color,visitor?.color ?? home.trim] {
+            for key in ["Female_Regular","Male_Regular"] {
+                let sprite = FieldArt.graphic(key)
+                atlas.append(uniformsInImage(sprite,primary:color,secondary:color).cgImage!)
+            }
+        }
+        var frames = [SKTexture]()
+        for frame in 0..<4 {
+            var dice = Dice(value:UInt64(home.id+721))
+            let img = r.image { context in
+                context.cgContext.interpolationQuality = .none
+                seats.draw(at:.zero)
+                let sections = [1...161,171...355,365...549,559...743,753...937,947...1131,1141...1300]
+                for feet in [5,11,17,23,29] {
+                    for span in sections {
+                        for x in stride(from:span.lowerBound+1,through:span.upperBound-6,by:8) {
+                            let male = dice.draw(100) < 65, tone = dice.draw(9), roll = dice.draw(100)
+                            let second = visitor == nil ? dice.draw(100) >= 72:x < 650
+                            let sweater = male ? 1:2
+                            let outfit: Int
+                            if weather == 2 { outfit = sweater }
+                            else if weather == 1 { outfit = roll < 70 ? sweater:sweater-1 }
+                            else if male { outfit = roll < 20 ? 1:0 }
+                            else { outfit = roll < 35 ? 0:(roll < 85 ? 1:2) }
+                            let longHair = dice.draw(100) < 30
+                            let look = (frame+dice.draw(16))%16
+                            let up = (frame+dice.draw(36))%36 < 2
+                            var row = look < 2 ? 1:(look < 4 ? 2:0)
+                            if male && longHair { row += 3 }
+                            if up { row = male ? (longHair ? 7:6):3 }
+                            let sheet = atlas[(second ? 2:0)+(male ? 1:0)]
+                            let from = box(CGFloat(1+76*outfit+8*tone),CGFloat(1+14*row),7,13)
+                            if let cell = sheet.cropping(to:from) {
+                                UIImage(cgImage:cell).draw(at:CGPoint(x:x,y:feet-13))
+                            }
+                        }
+                    }
+                }
+            }
+            let texture = SKTexture(image:img); texture.filteringMode = .nearest; frames.append(texture)
+        }
+        crowdNode.removeAllActions()
+        crowdNode.texture = frames[0]
+        crowdNode.color = rgba(0x243457)
+        crowdNode.colorBlendFactor = 0.22
+        crowdNode.run(.repeatForever(.animate(with:frames,timePerFrame:0.34,resize:false,restore:false)))
+    }
     // Repaint the playing surface but retain the supplied sideline and stands.
     private func fieldSurface(_ team: School,visitor: School?,title: String?) -> SKTexture {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
@@ -708,7 +783,8 @@ final class FieldScene: SKScene, ObservableObject {
         let texture = SKTexture(image:r.image { ctx in
             let c = ctx.cgContext
             c.interpolationQuality = .none; c.setShouldAntialias(false)
-            UIImage(cgImage:art.grass.cgImage()).draw(in:box(0,0,1300,237))
+            let sideline = uniformsInImage(UIImage(cgImage:art.grass.cgImage()),primary:team.color,secondary:team.trim)
+            sideline.draw(in:box(0,0,1300,237))
             func fill(_ rect: CGRect,_ color: Int,_ alpha: CGFloat = 1) {
                 c.setFillColor(rgba(color).withAlphaComponent(alpha).cgColor); c.fill(rect)
             }
@@ -735,7 +811,7 @@ final class FieldScene: SKScene, ObservableObject {
                     c.translateBy(x:CGFloat(150+100*i),y:side==0 ? 61:174)
                     if side == 0 { c.rotate(by:.pi) }
                     let label = String(10*min(i,10-i)) as NSString
-                    let attrs: [NSAttributedString.Key:Any] = [.font:UIFont(name:"PixelPurl",size:21) ?? pixel(12),.foregroundColor:rgba(chalk)]
+                    let attrs: [NSAttributedString.Key:Any] = [.font:UIFont(name:"PixelPurl",size:24) ?? pixel(12),.foregroundColor:rgba(chalk)]
                     let sz = label.size(withAttributes:attrs)
                     label.draw(at:CGPoint(x:-sz.width/2,y:-sz.height/2),withAttributes:attrs)
                     if i != 5 {
@@ -755,7 +831,7 @@ final class FieldScene: SKScene, ObservableObject {
             } else if !team.high {
                 for x in [400,900] {
                     let label = String(team.conference.prefix(5)).uppercased() as NSString
-                    let attrs: [NSAttributedString.Key:Any] = [.font:pixel(13),.foregroundColor:rgba(team.color)]
+                    let attrs: [NSAttributedString.Key:Any] = [.font:pixel(15),.obliqueness:0.45,.foregroundColor:rgba(team.color)]
                     let sz = label.size(withAttributes:attrs)
                     label.draw(at:CGPoint(x:CGFloat(x)-sz.width/2,y:x==400 ? 150:75),withAttributes:attrs)
                 }
@@ -790,7 +866,7 @@ final class FieldScene: SKScene, ObservableObject {
     func specialFrame(_ k: SpecialTeams) {
         let flight = k.phase == .flight || k.phase == .returning || k.phase == .done
         let frame = k.ticks/5
-        let center = k.punt ? k.line-50 : min(2330,k.kicker.x+340)
+        let center = k.punt ? k.line-50 : max(k.line,2520-Double(size.width))
         let tracking = k.punt ? k.ball.x+80:max(center,k.ball.x)
         let fraction = min(1,Double(k.age)/56)
         followKick(flight ? (k.phase == .flight ? center+(tracking-center)*fraction:tracking):center)
