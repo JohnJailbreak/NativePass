@@ -49,7 +49,8 @@ extension Desk {
     }
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
         drill = false
-        match = resume ?? Match(minutes:prefs.minutes,receive:linked && stadiumID==0 ? 1:0)
+        match = resume ?? Match(minutes:prefs.minutes,receive:Int.random(in:0...1))
+        if resume == nil { match.firstLeft = Bool.random() }
         if match.wind == nil { match.wind = .weather(prefs.weather) }
         calls = 3; coverage = 2; disguise = -1
         scene.art = uniforms()
@@ -76,9 +77,53 @@ extension Desk {
         if match.stage == .final { finalScore() }
         else { advance() }
     }
+    func kickoffPage() {
+        stagePage(1300)
+        let receiving = humans[match.side]
+        banner("GET READY!")
+        let label = receiving ? "Receive":"Kick Off"
+        let start = pitchButton("",box(192,180,96,32)) { self.startKickoff() }
+        start.accessibilityLabel = label
+        photo(FieldArt.graphic("fieldgoalbtn"),start.bounds,start)
+        text(label,box(3,1,90,12),8,white,start)
+    }
+    func startKickoff() {
+        guard match.stage == .receive else { return }
+        let team = 1-match.side
+        let kicker = rosters[team].first { $0.position == "K" && $0.eligible }
+        if humans[match.side] && prefs.returns && !(linked && program.career) {
+            defensive = false
+            snap(returning:true)
+            return
+        }
+        let previous = match.quarter
+        let last = kicker?.name.split(separator:" ").last.map(String.init)
+        let school = Campus.team(teams[team])
+        let message = (last.map { $0+" kicks off for " } ?? "Kickoff by ")+school.name
+        match.simulateKickoff(kicker:humans[team] ? kicker?.traits:nil)
+        if linked { save(match) }
+        let next = match.side
+        func announce(_ caption: String, _ x: Double, _ color: Int, next action: @escaping ()->Void) {
+            self.stagePage(x)
+            self.banner(caption,color)
+            self.continueArea(action)
+            self.timer = Timer.scheduledTimer(withTimeInterval:1.4,repeats:false) { _ in action() }
+        }
+        Audio.shared.cue("kick",0.75)
+        announce(message,850,school.color) {
+            guard self.match.quarter == previous, self.match.stage == .scrimmage else {
+                self.possession(next,previous); return
+            }
+            let receiving = Campus.team(self.teams[next])
+            announce(receiving.name+" in their own half",Double(300+20*self.match.ball),receiving.color) {
+                self.advance()
+            }
+        }
+    }
     func advance() {
         if linked { save(match) }
         if match.stage == .final { finalScore(); return }
+        if match.stage == .receive { kickoffPage(); return }
         let cpu = !humans[match.side]
         defensive = cpu && prefs.defense && !(linked && program.career)
         if defensive && match.stage == .scrimmage && match.downs == 4 && match.distance > 2 && !match.ot {
@@ -99,18 +144,6 @@ extension Desk {
             for (i,line) in match.log.prefix(4).enumerated() { text(line,box(20,104+CGFloat(i)*19,440,18),8,dim) }
             key("CONTINUE",box(158,192,164,31),sand) { self.advance() }
             scoreBug(); return
-        }
-        if match.stage == .receive {
-            if !prefs.returns { match.series(25); advance(); return }
-            stagePage(1300)
-            banner("GET READY!")
-            pitchButton("Receive",box(192,180,96,32)) {
-                self.match.series(3); self.match.stage = .receive; self.snap(returning:true)
-            }
-            pitchButton("Touchback",box(192,218,96,20)) {
-                self.match.record("TOUCHBACK"); self.match.series(25); self.advance()
-            }
-            return
         }
         if !cpu, let decision = match.kickChoice {
             let pat = decision == .extraPoint
@@ -184,7 +217,12 @@ extension Desk {
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
                                  accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0)
-        if returning { model.giveBall(returnKick:true) }
+        if returning {
+            let kicker = rosters[1-side].first { $0.position == "K" && $0.eligible }
+            let leg = kicker?.traits ?? [4,Campus.team(teams[1-side]).offense,4,4]
+            model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
+                              aim:Int.random(in:-100...100)-9,edge:edge)
+        }
         passed = false
         scene.leftward = leftward
         scene.play(model,side:side,defense:defensive,line:match.line,labels:prefs.labels ? shortNames:[],steer:prefs.steer)
@@ -223,7 +261,9 @@ extension Desk {
                 panel(box(i==0 ? 154:466,CGFloat(39+9*j),19,4),white,j < match.timeouts[i] ? 1:0.22,base)
             }
         }
-        label(match.down,box(269,2,105,24),19)
+        if match.stage == .scrimmage || match.stage == .final {
+            label(match.down,box(269,2,105,24),19)
+        }
         scoreLabel = label(match.time,box(269,25,105,24),21)
         label(match.period,box(269,44,105,24),20)
     }
@@ -333,11 +373,20 @@ extension Desk {
     }
     func watchPlay() {
         if scene.replaying { return }
+        if scene.result.returning {
+            if scene.result.canKneel && phaseButton == nil {
+                phaseButton = pitchButton("Touchback",box(leftward ? 375:9,48,96,32)) {
+                    self.scene.takeTouchback()
+                }
+            } else if !scene.result.canKneel {
+                phaseButton?.removeFromSuperview(); phaseButton = nil
+            }
+        }
         if !passed && scene.result.flight != nil {
             passed = true
             Audio.shared.cue("throw")
         }
-        if !scene.preSnap && (phaseButton != nil || (!defensive && snapBar != nil)) {
+        if !scene.preSnap && !scene.result.returning && (phaseButton != nil || (!defensive && snapBar != nil)) {
             snapBar?.removeFromSuperview(); phaseButton?.removeFromSuperview()
             phaseButton = nil; snapBar = nil
             if defensive { switchControl() }
@@ -352,7 +401,7 @@ extension Desk {
             let play = scene.result
             if play.result == .touchdown { Audio.shared.cue("audience_fg",0.62) }
             else if play.result == .pick || play.result == .miss { Audio.shared.cue("audience_dis",0.32) }
-            else if play.carrier != nil || play.result == .sack { Audio.shared.cue("tackle",0.76) }
+            else if (play.carrier != nil && play.result != .touchback) || play.result == .sack { Audio.shared.cue("tackle",0.76) }
             postPlay()
         }
     }
@@ -360,7 +409,8 @@ extension Desk {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
         let p = scene.result
         let result = p.result == .keeper && p.handoff ? (p.returning ? "KICK RETURN":"RUSH") : (p.result?.rawValue ?? "DOWN")
-        let yards = p.carrier != nil || p.result == .sack ? "   \(p.gained) YD":""
+        let measured = p.returning ? p.returnYards:p.gained
+        let yards = (p.carrier != nil || p.result == .sack) && p.result != .touchback ? "   \(measured) YD":""
         resultStrip(result+yards)
         continueArea {
             let side = self.match.side, quarter = self.match.quarter
@@ -378,6 +428,10 @@ extension Desk {
             }
         }
         scoreBug()
+        if !match.ot && !match.tryPlay {
+            let seconds = max(0,match.clock-max(1,(p.liveTicks+30)/60))
+            scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
+        }
     }
     func pausePage() {
         Audio.shared.cue("timeout",0.35)
@@ -456,6 +510,10 @@ extension Desk {
             if old == .snap && k.phase == .flight { Audio.shared.cue("kick",0.8) }
         }
         kickState = k; scene.specialFrame(k); layer.setNeedsDisplay()
+        if !match.tryPlay && !match.ot && k.liveTicks > 0 {
+            let seconds = max(0,match.clock-(k.punt ? k.liveTicks/60:min(4,k.liveTicks/60)))
+            scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
+        }
         if k.phase == .flight { snapBar?.removeFromSuperview(); snapBar = nil }
         if k.phase != .power { phaseButton?.removeFromSuperview(); phaseButton = nil }
         guard k.phase == .done else { return }
@@ -552,7 +610,15 @@ extension Desk {
             self.office(); self.statsPage(); self.league(); self.schedulePage()
             self.program = Program(school:10001,name:"Test")
             self.hub(); self.offers(); grab("09-career")
-            self.exhibition(true); self.newGame(); self.match.series(25); self.snap()
+            self.exhibition(true); self.prefs.weather = 2
+            self.newGame(Match(receive:1)); grab("20-kickoff")
+            self.startKickoff()
+            precondition(self.match.stage == .scrimmage && self.match.side == 1 && self.match.clock < 120)
+            self.match = Match(receive:0); self.advance(); self.startKickoff()
+            precondition(self.scene.result.returning && self.scene.result.coverage.count == 11)
+            self.scene.validateSprites(); grab("21-return")
+            self.prefs.weather = 0
+            self.newGame(Match(receive:0)); self.match.series(25); self.snap()
             DispatchQueue.main.asyncAfter(deadline:.now()+0.7) {
                 precondition(self.scene.preSnap && self.playing)
                 self.scene.validateSprites()
