@@ -26,9 +26,22 @@ extension PassingDrill {
             let a = offense.starters[slot].traits, b = line[j].traits
             return 2*(a[0]+a[1]-b[0]-b[1])
         }
+        func contact(_ player: Athlete, cpuSide: Bool) -> ContactRating {
+            ContactRating(player.position,player.traits[1],player.traits[0],factor:cpuSide ? cpu:1)
+        }
+        let reads = shell.map { p in
+            let scale = cpuDefense ? cpu:1
+            return DefenderMotion.reaction(skill:FieldRatings.curve(p.traits[0])*scale,
+                                           stamina:FieldRatings.curve(p.traits[3])*scale)
+        }
         let rates = FieldRatings(acceleration:running,stamina:backs.map { FieldRatings.curve($0.traits[3]) },
                                  defending:pursuit,tackle:shell.map { $0.traits[1] },
-                                 rush:rush,matchup:matchups,cpuCatching:cpuOffense)
+                                 rush:rush,matchup:matchups,cpuCatching:cpuOffense,qbSpeed:FieldRatings.curve(backs[0].traits[2]),
+                                 offenseContact:backs.map { contact($0,cpuSide:cpuOffense) },
+                                 defenseContact:(shell+line).map { contact($0,cpuSide:cpuDefense) },
+                                 receiving:offense.receivers.map { $0.traits[0] },
+                                 ballSkill:shell.map { $0.traits[0] },reaction:reads,
+                                 speed:shell.map { FieldRatings.curve($0.traits[2]) })
         strengths = backs.map { $0.traits[1] }
         defenseStrength = defense.rating(offense:false)
         blockRating = offense.starters[6...10].reduce(0) { $0+$1.traits[1] }/5
@@ -143,6 +156,19 @@ struct Match: Codable {
     // Only the unrounded marks decide whether the runner reached the sticks.
     var spotFraction: Double?
     var lineFraction: Double?
+    // Optional for pre-0.9 saves. Only an actual human defensive call
+    // teaches the opposing QB, never a replay, a menu change or a simulation.
+    private var coverageHistory: [Int:CoverageHistory]?
+    private var situation: PlayContext {
+        PlayContext(down:tryPlay ? 6:downs,need:distance,yard:ball,quarter:quarter,
+                    seconds:clock,margin:score[side]-score[1-side])
+    }
+    private var historyKey: Int { side*10+situation.situation.rawValue }
+    var playContext: PlayContext {
+        var context = situation
+        context.calls = coverageHistory?[historyKey] ?? CoverageHistory()
+        return context
+    }
     var exactBall: Double { Double(ball)+(spotFraction ?? 0) }
     var exactLine: Double { Double(line)+(lineFraction ?? 0) }
     var attacksLeft: Bool {
@@ -357,6 +383,13 @@ struct Match: Codable {
             finishClock(); return
         }
         guard !play.returning, stage != .final else { return }
+        if cpuOffense && play.defender != nil {
+            let key = historyKey
+            var history = coverageHistory?[key] ?? CoverageHistory()
+            history.record(play.scheme)
+            if coverageHistory == nil { coverageHistory = [:] }
+            coverageHistory?[key] = history
+        }
         if result == .pick { resolveInterception(play); return }
         let y = play.gained
         let isTD = result == .touchdown
@@ -424,12 +457,12 @@ struct Match: Codable {
             else { change(75) }
             return
         }
+        let context = situation
         let play = Playbook.choose(down:downs,need:distance,yard:ball)
         var p = PassingDrill(concept:play,strength:attack,live:true,extended:true,
-                             yard:ball,contest:true,speed:attack,edge:attack-defense,
+                             yard:ball,contest:true,difficulty:2,scheme:context.coverage(),accuracy:attack,speed:attack,edge:attack-defense,
                              formation:Int.random(in:0..<10),flipped:Bool.random(),hash:hashOffset ?? 0,fraction:spotFraction ?? 0)
-        p.snapCPU(run:Double.random(in:0..<1) >= SkillMove.passChance(downs,distance),
-                  release:Int.random(in:66...141),need:distance,down:downs)
+        p.startCPU(run:Double.random(in:0..<1) >= context.passChance,context:context)
         p.advance(32)
         resolve(p,cpuOffense:true)
     }
