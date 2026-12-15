@@ -14,6 +14,38 @@ private enum ClockArt {
     ].map { UIImage(data:Data(base64Encoded:$0)!)! }
 }
 
+// The field messages use fnt_tecmo, different from the menu typeface.
+// Atlas entry 35 has a constant 15-unit advance. Preserve the supplied
+// glyph offsets and the empty pixels around each 19-unit line.
+private enum MessageArt {
+    private static let atlas = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAA3UAAAATCAYAAAA3SyT6AAAFKklEQVR42u2dx5IjIQxAzdb8/y/3HrZc5eklKBHUfu840yIIiSTA5bqul5VSSvXvtTRb3/ZkRmlYyv5OI6Nsq94j3Up1Jk3HkoalfWfJRtTTYtcRPrDSrp7qR8jG9O0eP1rhg6tlsStk6Z+RxSbR1U5d/XkBAAAAAABAWljUAQAAAAAAJOZnUrq1mGHRyJRSyvV/7LHcvvknePuuJltusdDasZu3TBmcDbrn2/v+oxyllu9nOYv8HOWl1G213iP9SvIvmrOfIG6bYQMo7EraVj3baMm2fLDxbbHK3m2057+Cel+KNun2G72ye/Jt1VeZn7uNTvQJR79lHsMkeonwBYtdOX3/WF+IKHPFRtw+KKnvKN9a3QR2HdJPKvL1lPly9CtT823JOvtJtx+dmK+g3S6vD65q342yQ7uW5iuBSB0AAAAAAEBifr5dAbVdilGU4h6hq0XsRlE8i8ysemvz+4yEKsrc/O4edark99qho5Pt1WJXUt1pImeSiN4of8muV2SZa/bs7TcsaQh3+9R6bvVXnja6+3HPX1v+eyvHFp1r2+ZTLzP8RtNWozbqnVhRnEJR24anzB6ZCDvY5fvesu4qw478P+1A289r5guR/aRG9sR8PX67yyZ3zcM8cw9P/9TK97hFXa0SHPHrTzgAnm7rlg2HE8sHeXWu3VDSLNoBAAC8pI7USXe1pbsU2p3BiGjb6shT1G5KbSe7l15NZ98edYucUErOxWvaSjr5tOwkWXw6Mg+L7iLy0+hKGhX6Ft8x6l1z52nrJoFk19wiq/X96LHEE8GeUeYTxs4n+eFKHXj8UBJph++zbeucv2eTs3U3ejvgpEXdW2nNv0XqSjJYaye/nsEn4ujON03oFg0u7kkhxLSz5Ujh7onGKf7ZmiQziYxdZEQu2k9cPD+xzFH1VTzS9Mrmg/Cc8dQ6LrAgzrMA/1md4czBtrdga+0i1gxa0+H2onbsjrQXwuycPXMBn2mRI6nHbP0rXhkd7hSu0G+m/o3+BWBOX5XRt1hIP3t+5Dnloz2ZZHxdfLiIjri3/bXHL2tKbB3RjHz0RPOQRSffaRHMHU6ouQhvuNdSswmpwsopusq+kLd+p/XB1Xp0Pjqi7sx7x/IEP+PiPirrmdhZZC0PlmjqFPWAgjT/1Y9g7bLnLIv3qLpo77lnv2+50hZqcwWNnnfo1bu5aS2zZ7HRS+8U39e0/4yyRswzpEEna/2+/vVLANg7kURnAGsnJwAAjKXPq9+URd3qJ36txy9bytLKSqJ9PZ2svBju2fm26Kinq8ijqyf746eaNLrV6ENjQ5F61t4l8diQ9FvpT5JknzRHPOKSRRfGn1EJfQzE8hJrpP9qj+rOnvREljmDTZ76gMsqXdbmVat0EBGNzfQqsubnDqxtlHkc9ByDlOhMM8+Z6ROW+RU/Pg4AAAAAAJCYKZG6TBdqLfe1JFGQ0R0+zRP0syJ21h1HY/vWXjf99b9OfsN0WsXItBsV+dhO7TKu5xJu5I+Bv2V3vb7lyfeUMkv7NG2bSP3YOh549LIyUhJR5l2X6SPrLcl31gMAq+9Ozug/VrVNy16j+6vRg02e1z5XRftG0Y8TxyPPya9WG2Ucf3vzWM9JCs+d2B2R4F5eROoAAAAAAAASUzyLy050RPxtT2aUhqXsH68hppNt1VuzQdHLX5qOJQ1L+86Sjainxa4jfGClXT3Vj5CN6ds9frTCB1fLYlfI0j8ji02iq526IlIHAAAAAACQGBZ1AAAAAAAAifkLuc9j3ecNKJAAAAAASUVORK5CYII=")!)!.cgImage!
+    static let stop = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAEcAAAAICAYAAACrvuKmAAAArUlEQVR42r1VQQ7AIAgD4/+/3F2mIaaK4Bw3rULBmqqICACICVVVu2442RcW7dgKHzFzZ8rFYsN+mseqv2KBBmKW7XJ4XEbyt6OSaVLVsAm/ClipDl7+L8LjscGTPlKxL9RiUUSZzD3VZVU51ssqLvI77NnK/jUA/C1hj+jHStOdeoWp5UaTtxo95cOG1rnuuJXjFK67TPIduVUEi/Ls64wNnlrkbDhRLgEeKfwBfIruFx8ZI/YAAAAASUVORK5CYII=")!)!
+
+    static func title(_ string: String, color: UIColor, maxWidth: CGFloat) -> UIImageView {
+        let bytes = Array(string.uppercased().utf8)
+        let size = CGSize(width:CGFloat(max(1,bytes.count)*15),height:19)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size:size,format:format).image { context in
+            context.cgContext.interpolationQuality = .none
+            for (index,code) in bytes.enumerated() where (33...90).contains(code) {
+                let rect = box(CGFloat(Int(code)-32)*15,0,15,19)
+                if let glyph = atlas.cropping(to:rect) {
+                    UIImage(cgImage:glyph).draw(at:CGPoint(x:CGFloat(index)*15,y:0))
+                }
+            }
+        }
+        let view = UIImageView(image:image.withRenderingMode(.alwaysTemplate))
+        view.tintColor = color
+        view.layer.magnificationFilter = .nearest
+        view.layer.minificationFilter = .nearest
+        let scale = min(1.5,maxWidth/size.width)
+        view.bounds = box(0,0,size.width*scale,size.height*scale)
+        view.isAccessibilityElement = true; view.accessibilityLabel = string
+        return view
+    }
+}
+
 private final class ReplayLines: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -424,7 +456,7 @@ extension Desk {
         b.layer.borderWidth = stopAtWhistle ? 2:0
         let clocks = match.duration <= 120 && match.timeouts[side] <= 2 ? ClockArt.two:ClockArt.three
         photo(clocks[min(match.timeouts[side],clocks.count)-1],b.bounds,b)
-        text("Stop Clock",box(2,0,92,12),8,white,b)
+        photo(MessageArt.stop,box(12.5,2,71,8),b)
         b.accessibilityLabel = "Stop Clock"
         b.accessibilityValue = stopAtWhistle ? "On":"Off"
         clockButton = b
@@ -891,7 +923,11 @@ extension Desk {
         let band = panel(box(240-width/2,182.5,width,detail.isEmpty ? 40:55),0,0.8)
         band.isUserInteractionEnabled = false
         band.tag = 804
-        let title = text(message,box(width/2-185,0,370,40),22,color,band)
+        let switching = (defensive && scene.result.interceptor == nil) || scene.result.chaser != nil
+        let limit = switching ? 2*(240-defensiveInset-88):width-24
+        let title = MessageArt.title(message,color:rgba(color),maxWidth:max(200,limit))
+        title.center = CGPoint(x:width/2,y:20)
+        band.addSubview(title)
         title.layer.shadowColor = UIColor.black.cgColor
         title.layer.shadowOpacity = 0.6; title.layer.shadowRadius = 0
         title.layer.shadowOffset = CGSize(width:-1,height:1)
@@ -1077,7 +1113,36 @@ extension Desk {
                 d.throwCPU(); d.tackle(); d.advance(0.15)
                 precondition(d.jumping)
                 let jump = d
+                func scoringScreens() {
+                    func showResult(_ p: PassingDrill,_ expected: String,_ file: String,_ next: @escaping () -> Void) {
+                        self.defensive = true
+                        self.scene.play(p,side:0,defense:true,line:42,labels:[],steer:false)
+                        self.postPlay()
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.48) {
+                            let band = self.board.viewWithTag(804)
+                            precondition(band?.subviews.first?.accessibilityLabel == expected)
+                            precondition(band?.bounds.height == (p.pickSix ? 55:40))
+                            self.scene.validateSprites()
+                            grab(file); next()
+                        }
+                    }
+                    var sack = PassingDrill(live:true,yard:32,contest:true,formation:2)
+                    sack.select(2); sack.snapCPU(run:false); sack.advance(12)
+                    precondition(sack.result == .sack)
+                    showResult(sack,"SACKED!","45-sack") {
+                        self.match.series(5)
+                        var td = PassingDrill(live:true,yard:5,contest:true,formation:2)
+                        td.select(2); td.snapCPU(run:false)
+                        td.lift(Point(245,140),errorOverride:0)
+                        td.beginInterception(by:3,at:Point(358,314)); td.advance(2)
+                        precondition(td.pickSix)
+                        showResult(td,"TOUCHDOWN!!!","46-pick-six") { scrimmageScreens() }
+                    }
+                }
                 func turnoverScreens() {
+                    // Match the clear Florida State reference for these shots.
+                    self.scene.stadium(Campus.team(35),self.mark(35),weather:0)
+                    self.match.broadcast = .abc
                     func interception(_ controlled: Bool) -> PassingDrill {
                         var p = PassingDrill(live:true,yard:32,contest:true,formation:2)
                         if controlled { p.select(2) }
@@ -1089,7 +1154,10 @@ extension Desk {
                     }
                     self.scene.leftward = false
                     frame(interception(false),"41-interception",false) {
-                        precondition(self.board.viewWithTag(803) != nil && self.clockButton == nil)
+                        let band = self.board.viewWithTag(803)
+                        precondition(band != nil && self.clockButton == nil)
+                        precondition(band?.subviews.first?.accessibilityLabel == "INTERCEPTION!")
+                        precondition(band!.bounds.height == 40)
                         let before = self.scene.result.chaser
                         tap("SWITCH")
                         precondition(before != nil && self.scene.result.chaser != before)
@@ -1112,6 +1180,9 @@ extension Desk {
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
                                 grab("43-incomplete")
                                 precondition(self.clockButton == nil && self.playerLabel != nil)
+                                let title = self.board.viewWithTag(804)?.subviews.first
+                                precondition(title?.accessibilityLabel == "INCOMPLETE")
+                                precondition(title?.bounds.width == 225)
                                 tap("Pause"); tap("Resume")
                                 precondition(self.scoreLabel != nil && self.resumeMessage == nil)
                                 var run = PassingDrill(live:true,yard:32,contest:true,formation:2)
@@ -1130,7 +1201,7 @@ extension Desk {
                                         precondition(self.stopAtWhistle && self.match.clock == original)
                                         precondition(self.scoreLabel?.text != running)
                                         self.stopAtWhistle = false
-                                        scrimmageScreens()
+                                        scoringScreens()
                                     }
                                 }
                             }
