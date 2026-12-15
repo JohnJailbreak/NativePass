@@ -28,6 +28,25 @@ struct Preferences: Codable {
     var minutes = 2, difficulty = 1, weather = 0, slot = 0, scheme = 0
     var defense = true, extended = true, steer = false, returns = true, vibration = true
     var labels = true, replay = true, slow = false
+    // Optional keys keep the saved 0.5 preferences decodable.
+    var cameraZoom: Bool?
+    var dynamicReplay: Bool?
+    var replayTitle: String { !replay ? "OFF" : (dynamicReplay == true ? "DYNAMIC":"EVERY\nPLAY") }
+    mutating func cycleReplay() {
+        if !replay { replay = true; dynamicReplay = true }
+        else if dynamicReplay == true { dynamicReplay = false }
+        else { replay = false }
+    }
+    func shouldReplay(_ play: PassingDrill) -> Bool {
+        guard replay else { return false }
+        if dynamicReplay != true { return true }
+        switch play.result {
+        case .touchdown, .pick, .fumble, .recovered: return true
+        default:
+            if play.returning { return play.returnYards > 25 }
+            return play.gained > (play.handoff || play.carrier == -1 ? 15:25)
+        }
+    }
 }
 
 struct Slot: Codable {
@@ -87,6 +106,12 @@ func box(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat) -> CGRect { CGRect
 final class Overlay: UIView {
     var passThrough = false
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // The exhibition Quit button sits in the extra space on wide phones.
+        if !bounds.contains(point), !isHidden && isUserInteractionEnabled && alpha > 0.01 {
+            for child in subviews.reversed() {
+                if let hit = child.hitTest(convert(point,to:child),with:event) { return hit }
+            }
+        }
         let hit = super.hitTest(point,with:event)
         return passThrough && hit === self ? nil : hit
     }
@@ -127,6 +152,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     weak var clockButton: UIButton?
     var lastCarrier: Int?
     var stopAtWhistle = false
+    var resumeMessage: (() -> Void)?
     var phaseButton: UIView?, scoreLabel: UILabel?, snapBar: UIView?
     var passed = false, timer: Timer?, meterStart = 0.0
     var setupName = "", starCount = 3, favorite = 64
