@@ -213,7 +213,7 @@ extension Desk {
             panel(box(258,y+16,CGFloat(p.traits[j])*18.8,16),sand)
             if season && xp >= 25 && p.traits[j] < cap {
                 key("+",box(426,y-6,23,19),blue,11) {
-                    refresh { $0.xp -= 25; $0.traits[j] += 1; $0.upgrades = 1+bound($0.upgrades ?? 0,0,1000) }
+                    refresh { $0.spendXP(j) }
                 }
             } else {
                 key("i",box(434,y-5,16,16)) {
@@ -297,11 +297,28 @@ extension Desk {
         frame("OFFENSE",box(14,45,214,158))
         text("\(total.completions)/\(total.attempts) PASSING\n\(total.yards) YARDS\n\(total.touchdowns) TD   \(total.picks) INT\n\(total.sacks) SACKS\n\n\(total.rush) RUSH YARDS\n\(total.rushingTD) RUSH TD",box(22,54,196,140),10)
         frame("RECEIVERS",box(244,45,220,158))
-        let targets = eligible(p.roster)
-        for i in targets.indices {
-            let y = 59+CGFloat(i)*26
-            text(targets[i].name,box(250,y,116,21),8,white,nil,.left)
-            text("\(total.catches[i]) / \(total.receiving[i]) / \(total.scores[i])",box(367,y,90,21),7,gold)
+        let chart = DepthChart(p.roster)
+        let eligibleSlots = DepthChart.receiverSlots.compactMap { chart.starterIndices[$0] }
+        let subs = p.roster.indices.filter { !eligibleSlots.contains($0) && p.roster[$0].seasonReceiving != nil }
+        let receivers = eligibleSlots+subs
+        // Older saves and generic backups only have anonymous team totals.
+        // Keep the difference visible without assigning old catches to a
+        // newly promoted starter.
+        var remainder = ReceivingLine(catches:total.catches.reduce(0,+),yards:total.receiving.reduce(0,+),
+                                      scores:total.scores.reduce(0,+))
+        let list = scroll(box(249,54,208,139),receivers.count+1,23)
+        func row(_ label: String,_ value: ReceivingLine,_ index: Int) {
+            let y = CGFloat(23*index)
+            text(label,box(1,y,114,20),8,white,list,.left)
+            text("\(value.catches) / \(value.yards) / \(value.scores)",box(117,y,88,20),7,gold,list)
+        }
+        for (n,i) in receivers.enumerated() {
+            let record = p.roster[i].seasonReceiving ?? ReceivingLine()
+            row(p.roster[i].name,record,n)
+            remainder.catches -= record.catches; remainder.yards -= record.yards; remainder.scores -= record.scores
+        }
+        if remainder.catches != 0 || remainder.yards != 0 || remainder.scores != 0 {
+            row("OTHER / PRIOR",remainder,receivers.count)
         }
         text("REC / YDS / TD",box(253,211,200,14),8,dim)
         text("LAST GAME    \(p.last.yards) YDS   \(p.last.touchdowns) TD   \(p.last.picks) INT",box(55,231,406,30),8)
