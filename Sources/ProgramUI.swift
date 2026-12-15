@@ -837,11 +837,13 @@ enum RosterArt {
         for n in 1...10 {
             for y in [300,318] {
                 let tile = crop(n%8*41,y+(n/8)*9,41,9).cgImage!
-                let ctx = CGContext(data:nil,width:41,height:9,bitsPerComponent:8,bytesPerRow:41,
-                                    space:nil,bitmapInfo:CGImageAlphaInfo.alphaOnly.rawValue)!
+                let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+                let ctx = CGContext(data:nil,width:41,height:9,bitsPerComponent:8,bytesPerRow:41*4,
+                                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:format)!
+                ctx.clear(box(0,0,41,9))
                 ctx.draw(tile,in:box(0,0,41,9))
                 let data = ctx.data!.assumingMemoryBound(to:UInt8.self)
-                let count = (0..<369).filter { data[$0] != 0 }.count
+                let count = (0..<369).filter { data[4*$0+3] != 0 }.count
                 precondition(count > 0 && count < 369,"Bad half-star tile")
             }
         }
