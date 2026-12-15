@@ -239,9 +239,17 @@ struct Match: Codable {
         guard stage == .scrimmage && !ot && !play.returning && !play.outOfBounds && downs < 4,
               let outcome = play.result, [.complete,.keeper,.sack,.recovered].contains(outcome) else { return false }
         let spot = exactBall+play.exactGain
-        return spot > 0 && spot < exactLine && clock > max(1,(play.ticks+30)/60)
+        return spot > 0 && spot < exactLine && clock > play.clockSeconds
     }
-    mutating func resolve(_ play: PassingDrill, stopClock: Int? = nil) {
+    // cpu-brain.js uses the original line of scrimmage and the time at
+    // the whistle. The CPU has its own timeout count, even in solo games.
+    func wantsTimeout(after play: PassingDrill) -> Bool {
+        let remaining = clock-play.clockSeconds
+        guard canStopClock(after:play), timeouts[side] > 0 else { return false }
+        if quarter == 2 { return remaining <= 60 && exactBall > 20 }
+        return quarter == 4 && remaining <= 120 && (0...8).contains(score[1-side]-score[side])
+    }
+    mutating func resolve(_ play: PassingDrill, stopClock: Int? = nil, cpuOffense: Bool = false) {
         guard let result = play.result else { return }
         if stage == .receive {
             guard play.returning else { return }
@@ -271,8 +279,8 @@ struct Match: Codable {
         }
         credit(play)
         let runoff = canStopClock(after:play)
-        let elapsed = max(1,(play.ticks+30)/60)
-        runClock(elapsed)
+        let timeout = stopClock ?? (cpuOffense && wantsTimeout(after:play) ? side:nil)
+        runClock(play.clockSeconds)
         if result == .sack {
             stats[index].sacks += 1; stats[index].rush += y
             stats[index].sackYards = (stats[index].sackYards ?? 0)+y
@@ -302,7 +310,7 @@ struct Match: Codable {
         else if isTD { touchdown() }
         else {
             if runoff {
-                if let team = stopClock, timeouts.indices.contains(team), timeouts[team] > 0 {
+                if let team = timeout, timeouts.indices.contains(team), timeouts[team] > 0 {
                     timeouts[team] -= 1; record("TIMEOUT P" + String(team+1))
                 } else { runClock(5) }
             }
@@ -331,9 +339,9 @@ struct Match: Codable {
                              yard:ball,contest:true,speed:attack,edge:attack-defense,
                              formation:Int.random(in:0..<10),flipped:Bool.random(),hash:hashOffset ?? 0,fraction:spotFraction ?? 0)
         p.snapCPU(run:Double.random(in:0..<1) >= SkillMove.passChance(downs,distance),
-                  release:Int.random(in:66...141),need:distance)
+                  release:Int.random(in:66...141),need:distance,down:downs)
         p.advance(25)
-        resolve(p)
+        resolve(p,cpuOffense:true)
     }
 }
 
