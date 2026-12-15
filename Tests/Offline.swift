@@ -449,7 +449,7 @@ enum OfflineChecks {
         d.touchdown(); precondition(d.exactBall == 97 && d.exactLine == 100)
         var keeper = PassingDrill(yard:25)
         keeper.touchDown(.zero); keeper.drag(Point(-50,0)); keeper.drag(.zero); keeper.lift(.zero); keeper.advance(2)
-        var saved = Match(); saved.series(25)
+        var saved = Match(minutes:3); saved.series(25)
         precondition(saved.canStopClock(after:keeper))
         var skipped = saved, lateStop = saved
         skipped.resolve(keeper,runoffSeconds:2)
@@ -459,7 +459,7 @@ enum OfflineChecks {
         running.resolve(keeper); saved.resolve(keeper,stopClock:1)
         precondition(saved.clock == running.clock+5 && saved.timeouts == [3,2])
         precondition(saved.exactBall == running.exactBall)
-        var late = Match(); late.series(25); late.quarter = 4
+        var late = Match(minutes:3); late.series(25); late.quarter = 4
         late.clock = 120+keeper.clockSeconds
         precondition(late.wantsTimeout(after:keeper))
         late.clock += 1
@@ -712,6 +712,7 @@ enum OfflineChecks {
                 var down = pick(1503,174,defending:human)
                 down.advance(30)
                 precondition(down.phase == .dead && down.result == .pick && down.returnTackler != nil)
+                precondition(down.whistleDuration == 2.5)
                 m = before; m.resolve(down)
                 precondition(m.side == defense && m.downs == 1 && m.stage == .scrimmage)
                 precondition(abs(m.exactBall-(2300-down.ballSpot.x)/20) < 1e-8)
@@ -734,6 +735,8 @@ enum OfflineChecks {
         m = Match(); m.series(42); m.resolve(sideline)
         precondition(sideline.outOfBounds && m.side == 1 && m.exactBall > 0 && m.exactBall < 1 && m.hashOffset == -60)
         precondition(Match.runoff(at:0.249) == 0 && Match.runoff(at:0.5) == 2 && Match.runoff(at:2.5) == 5)
+        precondition(Match().timeouts == [2,2] && Match(minutes:3).timeouts == [3,3])
+        precondition(tb.whistleDuration == 100.0/60)
         var short = Match(minutes:1); precondition(short.timeouts == [2,2])
         short.quarter = 2; short.clock = 0; short.timeouts = [0,1]; short.finishClock()
         precondition(short.timeouts == [2,2])
