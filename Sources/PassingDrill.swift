@@ -552,6 +552,13 @@ struct Kickoff {
 
 // Inputs are sampled in screen space. Gameplay durations use 60 Hz ticks.
 enum FieldCamera {
+    // s_update_camera uses separate per-frame gains for zoom and tracking.
+    static func zoom(_ current: Double, enabled: Bool, aiming: Bool, furthest: Double,
+                     seconds: Double, reset: Bool) -> Double {
+        guard enabled, !reset else { return 1 }
+        let target = aiming ? min(1,max(0.7,furthest*0.003)) : 0.6
+        return current+(target-current)*(1-pow(0.975,max(0,seconds)*60))
+    }
     // In the normalized rightward world the holder stays at 35% of the
     // viewport. The field transform mirrors the entire view on left drives.
     static func origin(_ current: Double, focus: Double, span: Double, seconds: Double, reset: Bool) -> Double {
@@ -577,8 +584,21 @@ struct TouchSequence {
 struct SkillMove {
     static let stickRadius = 36.0
     static let deadZone = 6.0
-    static func flick(_ distance: Double, _ seconds: Double) -> Bool {
-        seconds >= 0 && seconds < 0.160 && distance >= 12
+    // A drag-to-run flick restores the old heading. In normal play the
+    // native manual gesture checks release displacement regardless of age.
+    static func flick(_ distance: Double, _ seconds: Double, steering: Bool) -> Bool {
+        distance > 20 && seconds >= 0 && (!steering || seconds < 0.160)
+    }
+    static func fieldInput(_ screenDelta: Point, leftward: Bool) -> Point {
+        Point(leftward ? -screenDelta.x:screenDelta.x,screenDelta.y)
+    }
+    static let stutterTicks = 30 // spr_jockey, four frames at 8 fps
+    static let diveTicks = 23    // spr_dive_ball, three frames at 8 fps
+    static let coastTicks = 38   // first step at t=0, last at 616.7 ms
+    static func stickForce(_ dir: Point, floated: Bool) -> Point {
+        guard dir.length >= deadZone else { return .zero }
+        let force = floated ? 1.12 : min(1.12,0.85+dir.length/520)
+        return dir.unit*(force*(1+0.20*abs(dir.unit.y)))
     }
     static func passChance(_ down: Int, _ yards: Int) -> Double {
         switch down {
@@ -742,9 +762,10 @@ struct PassingDrill {
     let shownCall: Int
     private var jobs = [0,3,4,1,2,4,1]
     var drive: Point { runHeading }
-    var diveFrame: Int { min(2,(23-dive)*8/60) }
+    var diveFrame: Int { min(2,(SkillMove.diveTicks-dive)*8/60) }
     var caught: Bool { !handoff && (carrier ?? -1) >= 0 }
-    private var fatigue = 0
+    private var sidestep = 2.1
+    private var cutTick = -1
     var handoff = false
     private(set) var kickoff: Kickoff?
     private var returnEdge = 0
@@ -967,12 +988,10 @@ struct PassingDrill {
     }
     mutating func control(_ dir: Point, floated: Bool = false) {
         coast = 0
-        guard dir.length >= SkillMove.deadZone else { manual = .zero; return }
-        let force = floated ? 1.12 : min(1.12,0.85+dir.length/520)
-        manual = dir.unit*force
+        manual = SkillMove.stickForce(dir,floated:floated)
     }
     mutating func releaseControl(flick: Bool) {
-        if flick && manual.length > 0 { coast = 37 }
+        if flick && manual.length > 0 { coast = SkillMove.coastTicks }
         else { manual = .zero; coast = 0 }
     }
     mutating func tackle() {
@@ -1013,22 +1032,25 @@ struct PassingDrill {
         if let restore = restore { runHeading = restore }
         guard flick.length > 0 else { return }
         let v = runnerMotion
-        if abs(flick.y) > abs(flick.x) {
-            let power = max(1.4, 4.8 - Double(fatigue)/15)
-            runnerVelocity(Point(v.x*0.55, flick.y < 0 ? -power : power))
-            evade = 9; fatigue = 50
+        if abs(flick.y) > 0.85*abs(flick.x) {
+            // s_check_human_control brakes longitudinal motion before drag.
+            runnerVelocity(Point(v.x*0.1, flick.y < 0 ? -sidestep : sidestep))
+            if contested { sidestep *= 0.925 }
+            cutTick = ticks; evade = 9
         } else if flick.x > 0 {
             let limit = carryStrength >= 8 ? 2:1
             if contested && !returning && defender == nil && trucksUsed < limit &&
                 coverage.indices.contains(where: { motion[$0].down == 0 && !blocked($0) && SkillMove.headOn(coverage[$0].pos-ballSpot) }) {
                 truck = 20; trucksUsed += 1
             } else {
-                dive = 23
-                runnerVelocity(Point(max(1.5,v.x*1.9),v.y*1.7))
+                if canKneel { kneel(); return }
+                dive = SkillMove.diveTicks
+                runnerVelocity(Point(v.x*1.9,v.y*1.7))
             }
         } else {
-            stutter = 12
-            runnerVelocity(Point(v.x*0.1,v.y*0.25))
+            if canKneel { kneel(); return }
+            stutter = SkillMove.stutterTicks
+            runnerVelocity(Point(v.x*0.1,v.y))
         }
     }
 
@@ -1333,9 +1355,11 @@ struct PassingDrill {
     private mutating func tick() {
         ticks += 1
         if phase == .loose { chaseSpill(); return }
-        if coast > 0 {
-            coast -= 1
-            if coast == 0 { manual = .zero }
+        defer {
+            if coast > 0 {
+                coast -= 1
+                if coast == 0 { manual = .zero }
+            }
         }
         if phase == .exchange {
             let gap = receivers[4].pos-qb.pos
@@ -1353,23 +1377,15 @@ struct PassingDrill {
         }
         if phase == .running {
             runAge += 1
-            if fatigue > 0 { fatigue -= 1 }
+            if sidestep < 2.1 { sidestep = min(2.1,sidestep+0.003) }
             if evade > 0 { evade -= 1 }
             if truck > 0 {
                 truck -= 1
                 if truck == 0 { runnerVelocity(runnerMotion*0.5); stutter = 8 }
             }
-            if stutter > 0 { stutter -= 1 }
-            if dive > 0 {
-                dive -= 1
-                if dive == 0 {
-                    let finish: Outcome = handoff || carrier == -1 ? .keeper : .complete
-                    end(ballSpot.x >= Self.goal ? .touchdown : finish, at: ballSpot)
-                    return
-                }
-            }
             if let i = carrier {
-                let destination = stutter > 0 || dive > 0 ? ballSpot : ballSpot + runHeading * 100
+                let braking = stutter > 0 || dive > 0 || cutTick == ticks-1
+                let destination = braking ? ballSpot : ballSpot + runHeading * 100
                 if i == -1 { qb.chase(destination, acceleration: 0.107) }
                 else {
                     // Long sprints gradually lose pace. Recovery on a new
@@ -1397,16 +1413,21 @@ struct PassingDrill {
         // Resolve the play after the runners and coverage have both moved.
 
         if phase == .running {
+            // The last frame of each gesture still integrates velocity and
+            // checks the line, boundary and contact before spotting the ball.
+            if stutter > 0 { stutter -= 1 }
+            let landingDive = dive == 1
+            if dive > 0 { dive -= 1 }
             let pos = ballSpot
             if pos.x >= Self.goal { end(.touchdown, at: pos); return }
-            let tackled = contact(at:pos)
+            let tackled = !landingDive && contact(at:pos)
             if tackled && contested && !returning && !diving && pos.x > 320 && pos.x < 2280 &&
                 abs(pos.y-240) < 163 && Double.random(in:0..<1) < (0.019-Double(carryStrength)*0.001) {
                 spillBall(sign:Bool.random() ? 1:-1)
                 return
             }
             outOfBounds = pos.y < 72 || pos.y > 408
-            if pos.y < 72 || pos.y > 408 || tackled || pos.x < 110 || runAge >= (contested ? 1200 : (live ? 300 : 66)) {
+            if landingDive || pos.y < 72 || pos.y > 408 || tackled || pos.x < 110 || runAge >= (contested ? 1200 : (live ? 300 : 66)) {
                 end(handoff || carrier == -1 ? .keeper : .complete, at: pos)
             }
             return
@@ -1622,7 +1643,7 @@ struct PassingDrill {
                 target = Point(scrimmage + 310 + min(180, Double(ticks) * 0.65), 252 + 59 * cos(Double(ticks) / 60))
             }
             let base = i == 2 ? 0.103 : 0.127
-            let stick = manual.length > 0.01 ? manual.length*(1+0.20*abs(manual.unit.y)) : 1
+            let stick = manual.length > 0.01 ? manual.length : 1
             let boost = defender == i ? (1+0.3*assistance)*burst*stick : (contested ? min(1.2, 0.80 + 60/Double(pressure)) : 1)
             let scale = handoff && defender == nil ? [0.75+0.25*min(1,Double(runAge)/60),1,1.25,1.28][level] : 1.0
             coverage[i].chase(target, acceleration: base*boost*scale)
