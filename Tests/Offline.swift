@@ -469,11 +469,28 @@ enum OfflineChecks {
         let active = changed.starterIndices.compactMap { $0 }
         precondition(active.count == Set(active).count && !active.contains(18))
         var season = Program(school:141,name:"Test")
-        season.roster = decoded
         for _ in 0..<10 where season.next == nil { season.finish(nil) }
         precondition(season.next != nil)
-        season.finish(Match())
-        precondition(season.roster[2].xp == 0 && season.roster[24].xp > 0)
+        season.roster = decoded
+        var played = Match()
+        played.stats[0].receiving[1] = 50; played.stats[0].scores[1] = 1; played.stats[0].catches[1] = 3
+        played.stats[0].yards = 50; played.stats[0].touchdowns = 1
+        let before = season.roster.map { $0.xp }
+        precondition(season.earnedXP(3,played) == 15 && season.earnedXP(6,played) == 8)
+        precondition(season.earnedXP(0,played) == 9)
+        season.finish(played)
+        precondition(season.roster[2].xp == before[2] && season.roster[24].xp == before[24]+15)
+        season.roster.swapAt(2,24)
+        let restored = try JSONDecoder().decode(Program.self,from:JSONEncoder().encode(season))
+        precondition(restored.roster[2].id == backup.id && restored.roster[2].seasonReceiving?.yards == 50)
+        precondition(restored.roster[24].seasonReceiving == nil && restored.totals.catches[1] == 3)
+        var develop = pool[0]
+        develop.xp = 25; develop.spendXP(0); develop.spendXP(0)
+        precondition(develop.xp == 0 && develop.traits[0] == 6 && develop.upgrades == 1)
+        develop.traits[0] = develop.ceiling[0]; develop.xp = 25; develop.spendXP(0)
+        precondition(develop.xp == 25 && develop.upgrades == 1)
+        precondition(Set(florida.map { $0.mood }).count > 2 && florida.allSatisfy { (27...40).contains($0.gpa) })
+        print("Individual receiving totals, game XP, swap and upgrade limits passed")
         for (mood,value) in [(0,0),(15,0),(16,1),(30,1),(31,2),(90,5),(91,6),(100,6)] {
             var sample = pool[0]; sample.morale = mood; precondition(sample.mood == value)
         }
