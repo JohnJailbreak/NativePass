@@ -196,9 +196,64 @@ enum OfflineChecks {
         print("450 kickoff runs at 30/60/120 Hz, halftime, save direction, return, touchback, penalty and punt clock passed")
     }
 
+    static func gestureChecks() {
+        precondition(!SkillMove.flick(20,0.12,steering:false))
+        precondition(SkillMove.flick(21,0.6,steering:false))
+        precondition(SkillMove.flick(21,0.159,steering:true))
+        precondition(!SkillMove.flick(45,0.160,steering:true))
+        precondition(SkillMove.stickForce(Point(5,0),floated:false) == .zero)
+        precondition(abs(SkillMove.stickForce(Point(0,40),floated:true).y-1.344) < 1e-9)
+        func distance(_ initial: Double, _ ticks: Int) -> Double {
+            initial*0.94*(1-pow(0.94,Double(ticks)))/0.06
+        }
+        for hz in [30,60,120] {
+            let frame = 1.0/Double(hz)
+            var zoom = 1.0
+            for _ in 0..<hz {
+                zoom = FieldCamera.zoom(zoom,enabled:true,aiming:false,furthest:0,seconds:frame,reset:false)
+            }
+            precondition(abs(zoom-(0.6+0.4*pow(0.975,60.0))) < 1e-9)
+            precondition(FieldCamera.zoom(zoom,enabled:false,aiming:true,furthest:300,seconds:frame,reset:false) == 1)
+            var run = PassingDrill()
+            run.touchDown(.zero); run.drag(Point(-55,0)); run.drag(.zero); run.lift(.zero)
+            for _ in 0..<hz/3 { run.advance(frame) }
+            let start = run.ballSpot, velocity = run.runnerMotion
+            precondition(run.phase == .running && velocity.x > 0)
+            for sign in [-1.0,1.0] {
+                let horizontal = Point(sign*60,0)
+                var dive = run, stop = run, cut = run
+                dive.moveRunner(SkillMove.fieldInput(horizontal,leftward:sign < 0))
+                stop.moveRunner(SkillMove.fieldInput(horizontal,leftward:sign > 0))
+                cut.moveRunner(Point(40,sign*35))
+                precondition(dive.diving && stop.stutter == 30 && !cut.diving)
+                for _ in 0..<hz/2 {
+                    dive.advance(frame); stop.advance(frame); cut.advance(frame)
+                }
+                precondition(dive.phase == .dead && dive.ticks-run.ticks == 23)
+                precondition(abs(dive.ballSpot.x-start.x-distance(velocity.x*1.9,23)) < 1e-7)
+                precondition(stop.stutter == 0 && abs(stop.ballSpot.x-start.x-distance(velocity.x*0.1,30)) < 1e-7)
+                precondition(abs(cut.ballSpot.y-start.y-sign*distance(2.1,30)) < 1e-7)
+
+                var db = PassingDrill(live:true,yard:32,contest:true,difficulty:3,scheme:4)
+                db.select(3); db.snapCPU(run:false,release:130)
+                let before = db.coverage[3].pos.x
+                db.control(Point(sign*24,0)); db.releaseControl(flick:true)
+                for _ in 0..<(hz*38/60) { db.advance(frame) }
+                let speed = 0.127*(0.85+24.0/520)*0.94/0.06
+                let expected = speed*(38-distance(1,38))
+                precondition(abs(db.coverage[3].pos.x-before-sign*expected) < 1e-6)
+            }
+        }
+        var back = PassingDrill(live:true,yard:32,contest:true,formation:2)
+        back.giveBall(); back.advance(0.64)
+        back.moveRunner(Point(0,50)); back.advance(0.1)
+        back.moveRunner(Point(0,-50))
+        precondition(abs(back.runnerMotion.y+2.1*0.925+6*0.003) < 1e-9)
+        print("Mirrored dives, stutters, cuts, recovery, defensive swipes and zoom passed at 30/60/120 Hz")
+    }
+
     static func liveChecks() {
-        precondition(!SkillMove.flick(11.9,0.10) && SkillMove.flick(12,0.159))
-        precondition(!SkillMove.flick(40,0.160))
+        gestureChecks()
         precondition(SkillMove.passChance(1,10) == 0.78 && SkillMove.passChance(4,2) == 0.23)
         precondition(SkillMove.passChance(2,5) == 0.80 && SkillMove.passChance(3,9) == 0.94)
         precondition(SkillMove.truckChance(0,10,1) == 0.85 && SkillMove.truckChance(3,1,10) == 0.10)
