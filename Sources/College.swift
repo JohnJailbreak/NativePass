@@ -35,6 +35,14 @@ struct School: Identifiable {
     }
 }
 
+// Receiving totals travel with an athlete, even when a backup is promoted.
+struct ReceivingLine: Codable {
+    var catches = 0, yards = 0, scores = 0
+    mutating func add(_ line: LineStats,_ n: Int) {
+        catches += line.catches[n]; yards += line.receiving[n]; scores += line.scores[n]
+    }
+}
+
 struct Athlete: Codable, Identifiable {
     var id = UUID()
     var name: String, position: String, year: Int, traits: [Int], ceiling: [Int]
@@ -42,6 +50,12 @@ struct Athlete: Codable, Identifiable {
     // Optional fields keep pre-0.7 dynasty and senior saves readable.
     var benched: Bool?
     var upgrades: Int?
+    var seasonReceiving: ReceivingLine?
+    mutating func spendXP(_ index: Int) {
+        guard traits.indices.contains(index), ceiling.indices.contains(index), xp >= 25,
+              traits[index] < min(10,ceiling[index]) else { return }
+        xp -= 25; traits[index] += 1; upgrades = 1+bound(upgrades ?? 0,0,1000)
+    }
     var rating: Int { (traits.reduce(0,+)+2)/4 }
     var grade: String { ["FR","SO","JR","SR","GR"][bound(year-1,0,4)] }
     var eligible: Bool { gpa >= 20 && injury == 0 && benched != true }
@@ -277,6 +291,9 @@ ufXlN2/ZikTx+nJlm+F4NF5GvmFfII9jeI5TnInF+aok4fibgj52hX96zY8c8mwf+8lbtoI+a4ZsMzxP
         var dice = Dice(value:UInt64(max(1,uid)))
         let school = team(uid)
         var rows = players[uid] ?? []
+        // Roll the profile separately to preserve the existing generated
+        // names, ratings and ordering for schools without community rows.
+        var profile = Dice(value:UInt64(max(1,uid)) ^ 0x52424327)
         let group: [Athlete] = positions.map { pos in
             let yr = 1+dice.draw(4)
             var p = create(pos,school.power,yr,&dice)
@@ -288,6 +305,13 @@ ufXlN2/ZikTx+nJlm+F4NF5GvmFfII9jeI5TnInF+aok4fibgj52hX96zY8c8mwf+8lbtoI+a4ZsMzxP
                     p.ceiling[j] = bound(Int(row[j+8]) ?? p.ceiling[j],p.traits[j],10)
                 }
             }
+            p.morale = p.year == 1 ? 40+profile.draw(61):1+profile.draw(100)
+            // Normalize the web roster's 0...99 progress to the native 25 XP bar.
+            p.xp = p.year == 1 ? 0:profile.draw(100)/4
+            let u = Double(profile.draw(10000))/10000
+            let maximum = profile.draw(100) < 2 ? 100:bound(90+Int(10*u*u),93,100)
+            let grade = 82+profile.draw(maximum-81)
+            p.gpa = grade <= 82 ? 27:grade <= 86 ? 30:grade <= 89 ? 33:grade <= 92 ? 37:40
             return p
         }
         // Order fresh teams within each position, keeping custom swaps
@@ -374,6 +398,7 @@ struct Program: Codable {
     mutating func startYear() {
         games = []; wins = [:]; losses = [:]; week = 1; phase = 0; bracket = []; seeds = []
         totals = LineStats(); last = LineStats(); prospects = []
+        for i in roster.indices { roster[i].seasonReceiving = nil }
         let clubs = schools
         pool = clubs.map(\.id)
         if career {
@@ -435,10 +460,52 @@ struct Program: Codable {
         let g = games[i]
         wins[g.winner,default:0] += 1; losses[g.other(g.winner),default:0] += 1
     }
+    // roster-overhaul.js rb27XpTarget for the statistics tracked by
+    // NativePass. The unmodeled development multiplier defaults to 1.
+    func earnedXP(_ slot: Int,_ match: Match) -> Int {
+        let line = match.stats[0]
+        var base = Double(training)*2
+        var bonus = 0.0
+        switch slot {
+        case 0:
+            bonus = Double(line.yards+line.qbRush)*0.1
+            bonus += Double(line.touchdowns+line.qbTD-line.picks-line.sacks)*2.5
+        case 1:
+            bonus = Double(line.rush-line.qbRush-(line.sackYards ?? 0))*0.3
+            bonus += Double(line.receiving[4])*0.25
+            bonus += Double(line.rushingTD-line.qbTD+line.scores[4])*5
+        case 2...5:
+            if let n = DepthChart.receiverSlots.firstIndex(of:slot) {
+                bonus = Double(line.receiving[n])*(slot == 5 ? 0.3:0.2)+Double(line.scores[n])*5
+            }
+        case 6...10: base += 6
+        case 11...21:
+            let n = DepthChart.coverageSlots.firstIndex(of:slot) ?? (slot-11+7)
+            let stops = match.defenderStats(n,team:0)
+            bonus = Double(stops.tackles+stops.sacks)*5
+        case 22: bonus = Double((line.fieldGoals ?? 0)*4+(line.extraPoints ?? 0)*2)
+        case 23: bonus = Double(line.punts ?? 0)*2
+        default: return 0
+        }
+        let factor = [0.6,1.0,1.5][bound(intensity,0,2)]*0.8
+        return bound(Int(((base+max(0,bonus))*factor).rounded()),0,200)
+    }
+    private mutating func receivingTotals(_ chart: DepthChart,_ line: LineStats) {
+        for (n,slot) in DepthChart.receiverSlots.enumerated() {
+            guard let i = chart.starterIndices[slot] else { continue }
+            var record = roster[i].seasonReceiving ?? ReceivingLine()
+            record.add(line,n)
+            roster[i].seasonReceiving = record
+        }
+    }
     mutating func finish(_ match: Match?) {
         guard phase == 0 else { return }
         let current = next
-        if let m = match { last = m.stats[0]; totals.add(last) }
+        let chart = DepthChart(roster)
+        if let m = match {
+            last = m.stats[0]; totals.add(last)
+            if current != nil { receivingTotals(chart,last) }
+        }
         for i in games.indices where games[i].week == week && !games[i].played {
             if let m = match, games[i].involves(school) {
                 games[i].a = m.score[games[i].away == school ? 0:1]
@@ -458,15 +525,15 @@ struct Program: Codable {
         }
         if !career {
             recruit()
-            let starters = Set(DepthChart(roster).starterIndices.compactMap { $0 })
             for i in roster.indices {
                 var p = roster[i]
-                let active = current != nil && starters.contains(i)
+                let slot = chart.starterIndices.firstIndex(of:i)
+                let active = current != nil && slot != nil
                 p.energy = bound(p.energy+rehab*2+9-(active ? 10+intensity*5:0))
                 p.morale = bound(p.morale+(active ? (won ? 4:-3):-1))
                 p.injury = max(0,p.injury-1)
-                if active {
-                    p.xp += training+3+intensity*3
+                if active, let slot = slot, let match = match {
+                    p.xp += earnedXP(slot,match)
                     p.gpa = bound(p.gpa+Int.random(in:-2...1),10,40)
                     if p.energy < 45 && Int.random(in:0..<8)==0 { p.injury = 2 }
                 }
@@ -522,7 +589,7 @@ struct Program: Codable {
             for (i,pos) in Campus.positions.enumerated() {
                 let best = roster.indices.filter { roster[$0].position == pos }.max { roster[$0].rating < roster[$1].rating }
                 if let index = best { start.append(roster.remove(at:index)) }
-                else { var p = depth[i]; p.year = 1; p.name = "Walk-on \(i+1)"; start.append(p) }
+                else { var p = depth[i]; p.year = 1; p.xp = 0; p.name = "Walk-on \(i+1)"; start.append(p) }
             }
             roster = start + Array(roster.prefix(6))
         }
