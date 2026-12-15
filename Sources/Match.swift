@@ -100,6 +100,7 @@ enum Broadcast: String, Codable {
 
 struct DefenderStats: Codable {
     var tackles = 0, sacks = 0, picks = 0
+    var returnYards: Int?, returnTD: Int?
 }
 
 struct Match: Codable {
@@ -124,7 +125,11 @@ struct Match: Codable {
         guard let slot = play.interceptor ?? play.tackler else { return }
         let team = 1-side
         var row = defenderStats(slot,team:team)
-        if play.interceptor != nil { row.picks += 1 }
+        if play.interceptor != nil {
+            row.picks += 1
+            row.returnYards = (row.returnYards ?? 0)+play.pickYards
+            if play.pickSix { row.returnTD = (row.returnTD ?? 0)+1 }
+        }
         else {
             row.tackles += 1
             if play.result == .sack { row.sacks += 1 }
@@ -173,8 +178,10 @@ struct Match: Codable {
 
     init(minutes: Int = 2, receive: Int = 0) {
         duration = 60*minutes; clock = duration; side = receive; first = receive
+        timeouts = halfTimeouts
     }
 
+    private var halfTimeouts: [Int] { duration <= 120 ? [2,2]:[3,3] }
     mutating func record(_ note: String) {
         log.insert("\(period)  \(time)   P\(side+1)   " + note, at: 0)
         if log.count > 120 { log.removeLast() }
@@ -232,7 +239,7 @@ struct Match: Codable {
         quarter += 1
         wind?.change(Int.random(in:0...4))
         clock = duration
-        if quarter == 3 { timeouts = [3,3]; side = 1-first; series(25); stage = .receive }
+        if quarter == 3 { timeouts = halfTimeouts; side = 1-first; series(25); stage = .receive }
         if quarter == 5 { side = first; series(75); timeouts = [1,1] }
     }
     mutating func runClock(_ seconds: Int) {
@@ -294,7 +301,45 @@ struct Match: Codable {
         if quarter == 2 { return remaining <= 60 && exactBall > 20 }
         return quarter == 4 && remaining <= 120 && (0...8).contains(score[1-side]-score[side])
     }
-    mutating func resolve(_ play: PassingDrill, stopClock: Int? = nil, cpuOffense: Bool = false) {
+    // Preview the clock without mutating the match. A timeout before the
+    // next snap refunds the runoff. Skipping drops the untaken seconds.
+    static func runoff(at seconds: Double) -> Int {
+        min(5,Int(max(0,seconds)*4))
+    }
+    private mutating func resolveInterception(_ play: PassingDrill) {
+        let defense = 1-side
+        let note = play.pickSix ? (tryPlay ? "DEFENSIVE TWO":"PICK SIX"):
+            (play.pickTouchback ? "INTERCEPTION  TOUCHBACK":(play.returnSafety ? "INTERCEPTION  SAFETY":"INTERCEPTION"))
+        record(note+"  "+String(play.pickYards)+" YD")
+        if tryPlay {
+            if play.pickSix { score[defense] += 2 }
+            if play.returnSafety { score[side] += 1 }
+            change(25,kickoff:true); finishClock(); return
+        }
+        stats[side].attempts += 1
+        stats[side].picks += 1
+        credit(play)
+        runClock(play.clockSeconds)
+        if play.pickSix {
+            side = defense; hashOffset = nil
+            if ot { score[side] += 6; stage = .final }
+            else { touchdown() }
+        } else if play.returnSafety {
+            score[side] += 2
+            if ot { change(75) }
+            else { side = defense; change(35,kickoff:true) }
+        } else if ot {
+            change(75)
+        } else {
+            // Preserve sub-yard marks, including returns inside the one.
+            side = defense
+            hashOffset = play.pickTouchback ? nil:min(60,max(-60,play.ballSpot.y-240))
+            startSeries(play.pickTouchback ? 20:(PassingDrill.goal-play.ballSpot.x)/20)
+        }
+        finishClock()
+    }
+    mutating func resolve(_ play: PassingDrill, stopClock: Int? = nil, cpuOffense: Bool = false,
+                          runoffSeconds: Int = 5) {
         guard let result = play.result else { return }
         if stage == .receive {
             guard play.returning else { return }
@@ -312,6 +357,7 @@ struct Match: Codable {
             finishClock(); return
         }
         guard !play.returning, stage != .final else { return }
+        if result == .pick { resolveInterception(play); return }
         let y = play.gained
         let isTD = result == .touchdown
         let wasTry = tryPlay
@@ -345,19 +391,18 @@ struct Match: Codable {
                 stats[index].receiving[i] += y; stats[index].catches[i] += 1
                 if isTD { stats[index].touchdowns += 1; stats[index].scores[i] += 1 }
             }
-            if result == .pick { stats[index].picks += 1 }
         }
         if play.carrier != nil || result == .sack {
             hashOffset = min(60,max(-60,play.ballSpot.y-240))
         }
         let spot = exactBall+play.exactGain
-        if result == .pick || result == .fumble { turnOver(at:spot) }
+        if result == .fumble { turnOver(at:spot) }
         else if isTD { touchdown() }
         else {
             if runoff {
                 if let team = timeout, timeouts.indices.contains(team), timeouts[team] > 0 {
                     timeouts[team] -= 1; record("TIMEOUT P" + String(team+1))
-                } else { runClock(5) }
+                } else { runClock(max(0,min(5,runoffSeconds))) }
             }
             spotBall(spot)
         }
@@ -385,7 +430,7 @@ struct Match: Codable {
                              formation:Int.random(in:0..<10),flipped:Bool.random(),hash:hashOffset ?? 0,fraction:spotFraction ?? 0)
         p.snapCPU(run:Double.random(in:0..<1) >= SkillMove.passChance(downs,distance),
                   release:Int.random(in:66...141),need:distance,down:downs)
-        p.advance(25)
+        p.advance(32)
         resolve(p,cpuOffense:true)
     }
 }

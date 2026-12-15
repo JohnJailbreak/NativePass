@@ -1,6 +1,51 @@
 import UIKit
 import SpriteKit
 
+// Supplied spr_clock2 and spr_clock frames, in remaining-timeout order.
+private enum ClockArt {
+    static let two = [
+        "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAABWUlEQVR4nO2a0Q3DIAxEz1GXyQbs/8UGHYd+tG4sQhPSJBwSfj9tMYrQHSbYqmAhwWmJAMD0+eHitycBbxes+E/OWoZj1i+TGXTx2/HVetqa5dyPG0DGDSDjBpBxA8i4AWTcADJuABk3gMyDvQAASCnN+ZiIXFaZhxBWz48xdlH5215Q8wWVhM85Y0RJ+ByiETNANMCKLyKlOEz88Nqs+DHGUhwmzjBhBkjvgD3x8/GaTLHsiZ+P12TKXTQ3YEt8u+tL8Rq2xLe7vhRnQLsF1Yqr845mQa24Oo+VBX4NJdOdASml1VF0JSGE1VHEpIs6QPnnzD9CD2d+TncZMBrNDdA7fe0xo/NqawG909ceMzqPVZBRM2DPhLPvgj0TengXUAywu/mXyGcqYbubf4ncQSUMwHtB4/aCLIN2Q/sxYFBWzThaQ2pAln7Y59P/nMtBNAPuLUGdEgIAL1MpkYHSVU8UAAAAAElFTkSuQmCC",
+        "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAABM0lEQVR4nO2ZfQ7CIAzFXxcvs/sfxuPUPxyK7MMttDyU/pJljpAG34Nm7QRvFEFLBACm5SHEb48CTxdy8e+ctQzHnH5M2WCI346X1tPRrMCfMIBMGEAmDCATBpAJA8iEAWTCADJhAJkbewEAoKpzOSYiZpW5d/wa8l5Q8wVtCVNSI5R3/EpmgJiCcnFEZHVtzespvhUUA0pxtqgRyTu+Jc0NOBJH9fOzxJ54zPjW0FLQ2T+f5l3dpd7xrYjXUDLdGaCqq1TxS/Gv0kUdkPDOyT3k/JLuTsBoNDcgFT5n00Cad7Zg8o5vDfUEfBOpNld7x7eAYkC+2/ZEyMev7k7v+JYw64APkcpra15P8a2gNuMSg3ZDZ6ATAwZl1Q2ldgUH492vWu7814ExkXQC+isR/x8BgAeMpqovjZrDXQAAAABJRU5ErkJggg=="
+    ].map { UIImage(data:Data(base64Encoded:$0)!)! }
+    static let three = [
+        "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAABe0lEQVR4nO2aUY7DIAxETbSXyQ24/xc32OOwH1tvLSDBSWysVef9tAU0qWbABdREbyqBlSQiou31AeavpxL9piDN/475Lh/Hzm820Qjz1/Hn9XY2CviDAIJBAMEggGAQQDAIIBgEEAwCCAYBBPPlJVxr3du2lJLZaTvn3OmXUkz0PbVb5F2QyQNGxncPfRDEyJyWu2Z5ag/YiYwDkOanlEb9JPovP08aVEoZ9ZPov6TvqX3ATmT4GzAzv23XrBTJzKC2XTObV2jPMAngzHw560f9Gs4MkjNz1B+prcF0F6Q1l8ddXQVaA3jclZnqqX0GtqHBLAmg1tqVIktyzl25+A/aRI7nAOZOzb+CR11eoc2gBAVjEgDv6bVlhsdpzwK879aWAh6n2a97amswXwGzEJ7+FsyMelKvPbWPMAtAzuYjk5+chOWMOzLi7mnVU3sG7oIWaQ+wvwuS4DZ0im8AYEp3GWd2wQSmvO/OXq/4c24MiVeA73EVjEhERD+0uM7R1YGyXQAAAABJRU5ErkJggg==",
+        "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAABcElEQVR4nO2aUXLDIAxEV55exjfg/l/coMehHw2NCsSQWrKS6b6fJMCIZBdk0ERwp4BciQDAdvtA8a+nAN8uaPE/Y77Lv2OvbzbVSPGv40fr7WgU8YcGBEMDgqEBwdCAYGhAMDQgGBoQDA0I5sMrcCllb9tExOy27Rk/pdTFzjm7VAp0LchkgpEw3aQnhPKMPxK+xdCIHTA2QIsjIqN+qP6n5/OMr8XPOY/6ofotTNgBw2fATJy2fWUlXxV/Jn7bvrJTVjEx4EgcvSpH/dHxj8TXq37Ub4HpKWj1x9dxz+4Cz/ir4tZxVruAx9BgLjGglNKlineJn1LqUpElbveAyl9y/qvE98j5LUxBwZgYUM/cq2mgjls9q3vGr2f61TRTx1ldyMx3wEyks7naM/7MBI9ngZkBerU9EuHMTdUzvl7Nj0R2uAkDYC3oF29fC9KwGjrF1wAypSvGmRWYyJR7bev2yj/nxiB1B/heV8kIAYAv63nTezWZQQUAAAAASUVORK5CYII=",
+        "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAgCAYAAADtwH1UAAABSUlEQVR4nO2aUY7DIBBDTbSXyf0P0+NMP7Y0hARIlTHT1fpJUVuEHA8OqNAmbBjETBIALK8PGvz5GPCbQjn4jxgv/441v1mKRg3+PN5jvfR6CT4KIBgFEIwCCEYBBKMAglEAwSiAYBRAMD8sYTNb67aUkttum6nP9r7TxXYWRDN/uOmNYpj6bO8VK+C8BJUFpJQO11m/b9Fne2/hFkBdwBl3CmHqs733cAmgV4DZ/qeGVoFR+mzvI1yXoKsGc79PnySmPtt7C30NDWZKAGZ2mM5/RZ/tnbYPyDDWzVn6bO+AlqBwXALIm5OrUzX3u7qpYeqzvY9wnwGjQu6up0x9tvcz3AIon4iW0bL90yeIqc/23sN7H7ArpL7O+n2LPtt7875wPozL6DR0yAoQAxBDDqehrqd8ost2/vR61Z9zY0h5BvC3fKImAcATeIv4KZmDwLkAAAAASUVORK5CYII="
+    ].map { UIImage(data:Data(base64Encoded:$0)!)! }
+}
+
+// The field messages use fnt_tecmo, different from the menu typeface.
+// Atlas entry 35 has a constant 15-unit advance. Preserve the supplied
+// glyph offsets and the empty pixels around each 19-unit line.
+private enum MessageArt {
+    private static let atlas = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAA3UAAAATCAYAAAA3SyT6AAAFKklEQVR42u2dx5IjIQxAzdb8/y/3HrZc5eklKBHUfu840yIIiSTA5bqul5VSSvXvtTRb3/ZkRmlYyv5OI6Nsq94j3Up1Jk3HkoalfWfJRtTTYtcRPrDSrp7qR8jG9O0eP1rhg6tlsStk6Z+RxSbR1U5d/XkBAAAAAABAWljUAQAAAAAAJOZnUrq1mGHRyJRSyvV/7LHcvvknePuuJltusdDasZu3TBmcDbrn2/v+oxyllu9nOYv8HOWl1G213iP9SvIvmrOfIG6bYQMo7EraVj3baMm2fLDxbbHK3m2057+Cel+KNun2G72ye/Jt1VeZn7uNTvQJR79lHsMkeonwBYtdOX3/WF+IKHPFRtw+KKnvKN9a3QR2HdJPKvL1lPly9CtT823JOvtJtx+dmK+g3S6vD65q342yQ7uW5iuBSB0AAAAAAEBifr5dAbVdilGU4h6hq0XsRlE8i8ysemvz+4yEKsrc/O4edark99qho5Pt1WJXUt1pImeSiN4of8muV2SZa/bs7TcsaQh3+9R6bvVXnja6+3HPX1v+eyvHFp1r2+ZTLzP8RtNWozbqnVhRnEJR24anzB6ZCDvY5fvesu4qw478P+1A289r5guR/aRG9sR8PX67yyZ3zcM8cw9P/9TK97hFXa0SHPHrTzgAnm7rlg2HE8sHeXWu3VDSLNoBAAC8pI7USXe1pbsU2p3BiGjb6shT1G5KbSe7l15NZ98edYucUErOxWvaSjr5tOwkWXw6Mg+L7iLy0+hKGhX6Ft8x6l1z52nrJoFk19wiq/X96LHEE8GeUeYTxs4n+eFKHXj8UBJph++zbeucv2eTs3U3ejvgpEXdW2nNv0XqSjJYaye/nsEn4ujON03oFg0u7kkhxLSz5Ujh7onGKf7ZmiQziYxdZEQu2k9cPD+xzFH1VTzS9Mrmg/Cc8dQ6LrAgzrMA/1md4czBtrdga+0i1gxa0+H2onbsjrQXwuycPXMBn2mRI6nHbP0rXhkd7hSu0G+m/o3+BWBOX5XRt1hIP3t+5Dnloz2ZZHxdfLiIjri3/bXHL2tKbB3RjHz0RPOQRSffaRHMHU6ouQhvuNdSswmpwsopusq+kLd+p/XB1Xp0Pjqi7sx7x/IEP+PiPirrmdhZZC0PlmjqFPWAgjT/1Y9g7bLnLIv3qLpo77lnv2+50hZqcwWNnnfo1bu5aS2zZ7HRS+8U39e0/4yyRswzpEEna/2+/vVLANg7kURnAGsnJwAAjKXPq9+URd3qJ36txy9bytLKSqJ9PZ2svBju2fm26Kinq8ijqyf746eaNLrV6ENjQ5F61t4l8diQ9FvpT5JknzRHPOKSRRfGn1EJfQzE8hJrpP9qj+rOnvREljmDTZ76gMsqXdbmVat0EBGNzfQqsubnDqxtlHkc9ByDlOhMM8+Z6ROW+RU/Pg4AAAAAAJCYKZG6TBdqLfe1JFGQ0R0+zRP0syJ21h1HY/vWXjf99b9OfsN0WsXItBsV+dhO7TKu5xJu5I+Bv2V3vb7lyfeUMkv7NG2bSP3YOh549LIyUhJR5l2X6SPrLcl31gMAq+9Ozug/VrVNy16j+6vRg02e1z5XRftG0Y8TxyPPya9WG2Ucf3vzWM9JCs+d2B2R4F5eROoAAAAAAAASUzyLy050RPxtT2aUhqXsH68hppNt1VuzQdHLX5qOJQ1L+86Sjainxa4jfGClXT3Vj5CN6ds9frTCB1fLYlfI0j8ji02iq526IlIHAAAAAACQGBZ1AAAAAAAAifkLuc9j3ecNKJAAAAAASUVORK5CYII=")!)!.cgImage!
+    static let stop = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAEcAAAAICAYAAACrvuKmAAAArUlEQVR42r1VQQ7AIAgD4/+/3F2mIaaK4Bw3rULBmqqICACICVVVu2442RcW7dgKHzFzZ8rFYsN+mseqv2KBBmKW7XJ4XEbyt6OSaVLVsAm/ClipDl7+L8LjscGTPlKxL9RiUUSZzD3VZVU51ssqLvI77NnK/jUA/C1hj+jHStOdeoWp5UaTtxo95cOG1rnuuJXjFK67TPIduVUEi/Ls64wNnlrkbDhRLgEeKfwBfIruFx8ZI/YAAAAASUVORK5CYII=")!)!
+
+    static func title(_ string: String, color: UIColor, maxWidth: CGFloat) -> UIImageView {
+        let bytes = Array(string.uppercased().utf8)
+        let size = CGSize(width:CGFloat(max(1,bytes.count)*15),height:19)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size:size,format:format).image { context in
+            context.cgContext.interpolationQuality = .none
+            for (index,code) in bytes.enumerated() where (33...90).contains(code) {
+                let rect = box(CGFloat(Int(code)-32)*15,0,15,19)
+                if let glyph = atlas.cropping(to:rect) {
+                    UIImage(cgImage:glyph).draw(at:CGPoint(x:CGFloat(index)*15,y:0))
+                }
+            }
+        }
+        let view = UIImageView(image:image.withRenderingMode(.alwaysTemplate))
+        view.tintColor = color
+        view.layer.magnificationFilter = .nearest
+        view.layer.minificationFilter = .nearest
+        let scale = min(1.5,maxWidth/size.width)
+        view.bounds = box(0,0,size.width*scale,size.height*scale)
+        view.isAccessibilityElement = true; view.accessibilityLabel = string
+        return view
+    }
+}
+
 private final class ReplayLines: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -199,8 +244,13 @@ extension Desk {
         } else if side != match.side && match.stage == .scrimmage {
             calls = 3; stagePage(300+match.exactBall*20)
             let school = Campus.team(teams[match.side])
-            banner(school.name+" on the "+String(min(match.ball,100-match.ball)),school.color)
+            let turnover = match.log.first?.contains("INTERCEPTION") == true
+            if turnover { banner(Campus.team(teams[side]).name+" turn it over") }
+            else { banner(school.name+" on the "+String(min(match.ball,100-match.ball)),school.color) }
             continueArea { self.advance() }
+            if turnover {
+                timer = Timer.scheduledTimer(withTimeInterval:1.4,repeats:false) { [weak self] _ in self?.advance() }
+            }
         } else { advance() }
     }
     func continueArea(_ action: @escaping ()->Void) {
@@ -351,8 +401,9 @@ extension Desk {
             name = lineup[selected].name
             let line = match.defenderStats(selected,team:who)
             let pressure = (selected == 2 || selected == 4 || selected == 5 || line.sacks > 0)
+            let picks = line.picks+(play.interceptor == selected && !match.tryPlay ? 1:0)
             let sacks = pressure ? " \(line.sacks) SACKS":""
-            detail = "\(line.tackles) TOT\(sacks) \(line.picks) INT"
+            detail = "\(line.tackles) TOT\(sacks) \(picks) INT"
             mood = lineup[selected].mood
         } else if let i = play.carrier, i >= 0 {
             let targets = eligible(rosters[side])
@@ -367,7 +418,8 @@ extension Desk {
         } else {
             let qb = DepthChart(rosters[side]).starters[0]
             name = qb.name; mood = qb.mood
-            detail = "\(stats.completions)/\(stats.attempts) \(stats.yards) YDS \(stats.touchdowns) TD \(stats.picks) INT"
+            let pick = play.interceptor != nil && !match.tryPlay ? 1:0
+            detail = "\(stats.completions)/\(stats.attempts+pick) \(stats.yards) YDS \(stats.touchdowns) TD \(stats.picks+pick) INT"
         }
         let words = name.split(separator:" ")
         let short = String(words.first?.prefix(1) ?? "")+" "+String(words.last ?? "")
@@ -392,27 +444,26 @@ extension Desk {
     private func clockControl() {
         let side = defensive ? 1-match.side:match.side
         guard clockButton == nil, humans[side], !match.ot, !match.tryPlay, !scene.result.returning,
-              match.timeouts[side] > 0, match.clock > scene.elapsed else { return }
-        let b = pitchButton("",box(leftward ? 375:9,48,96,32)) { [weak self] in
-            guard let self, self.clockButton != nil else { return }
+              scene.result.interceptor == nil, match.timeouts[side] > 0, match.clock > scene.elapsed else { return }
+        let b = pitchButton("",box(leftward ? 384-clockInset:clockInset,48,96,32)) { [weak self] in
+            guard let self, let button = self.clockButton else { return }
             self.stopAtWhistle.toggle()
-            self.clockButton?.backgroundColor = self.stopAtWhistle ? rgba(0x0b3069):UIColor.black.withAlphaComponent(0.84)
-            self.clockButton?.accessibilityValue = self.stopAtWhistle ? "On":"Off"
-            Audio.shared.cue("click",0.18)
+            button.layer.borderWidth = self.stopAtWhistle ? 2:0
+            button.accessibilityValue = self.stopAtWhistle ? "On":"Off"
+            if self.stopAtWhistle { Audio.shared.cue("timeout",0.35) }
         }
-        text("Stop Clock",box(2,1,92,12),8,white,b)
-        let count = min(3,match.timeouts[side])
-        for i in 0..<count {
-            let x = 41+CGFloat(i)*23-CGFloat(count-1)*11.5
-            let clock = panel(box(x,13,14,14),0,0.85,b)
-            clock.isUserInteractionEnabled = false
-            clock.layer.cornerRadius = 7; clock.layer.borderColor = UIColor.white.cgColor; clock.layer.borderWidth = 1.6
-            panel(box(6,3,1,5),white,1,clock)
-            panel(box(7,7,3,1),white,1,clock)
-        }
+        b.backgroundColor = .clear; b.layer.borderColor = rgba(0xffdf39).cgColor
+        b.layer.borderWidth = stopAtWhistle ? 2:0
+        let clocks = match.duration <= 120 && match.timeouts[side] <= 2 ? ClockArt.two:ClockArt.three
+        photo(clocks[min(match.timeouts[side],clocks.count)-1],b.bounds,b)
+        photo(MessageArt.stop,box(12.5,2,71,8),b)
         b.accessibilityLabel = "Stop Clock"
+        b.accessibilityValue = stopAtWhistle ? "On":"Off"
         clockButton = b
-        if stopAtWhistle { b.backgroundColor = rgba(0x0b3069) }
+    }
+    private var clockInset: CGFloat {
+        let inset = max(view.safeAreaInsets.left,view.safeAreaInsets.right)/max(0.01,board.transform.a)
+        return 240-scene.size.width/2+max(32,inset)
     }
 
     func scoreBug() {
@@ -514,7 +565,8 @@ extension Desk {
                     phaseButton = b
                 }
             }
-        } else if defensive { switchControl() }
+        } else if scene.result.interceptor != nil { turnoverControls(scene.result) }
+        else if defensive { switchControl() }
         timer = Timer.scheduledTimer(withTimeInterval:0.045,repeats:true) { [weak self] _ in self?.watchPlay() }
     }
     private var defensiveInset: CGFloat {
@@ -560,7 +612,24 @@ extension Desk {
     }
     func switchControl() {
         snapBar = key("SWITCH",box(defensiveInset,186,84,30)) { self.scene.switchPlayer(); self.playerRibbon() }
-        clockControl()
+    }
+    private func showInterception(_ p: PassingDrill) {
+        let banner = board.viewWithTag(803)
+        if p.ticks-p.caughtAt < 36 {
+            if banner == nil { resultStrip("INTERCEPTION!",color:0xff0000,flash:true).tag = 803 }
+        } else { banner?.removeFromSuperview() }
+    }
+    private func turnoverControls(_ p: PassingDrill) {
+        showInterception(p)
+        clockButton?.removeFromSuperview()
+        stopAtWhistle = false
+        phaseButton?.removeFromSuperview(); phaseButton = nil
+        if defensive {
+            snapBar?.removeFromSuperview(); snapBar = nil
+        } else if snapBar == nil {
+            switchControl()
+        }
+        if lastCarrier != -2 { playerRibbon(); lastCarrier = -2 }
     }
     func watchPlay() {
         if scene.replaying { return }
@@ -573,12 +642,12 @@ extension Desk {
                 phaseButton?.removeFromSuperview(); phaseButton = nil
             }
         }
-        if !scene.result.returning && !scene.preSnap && (playerLabel == nil || scene.result.carrier != lastCarrier) {
+        if scene.result.interceptor == nil && !scene.result.returning && !scene.preSnap && (playerLabel == nil || scene.result.carrier != lastCarrier) {
             playerRibbon(); lastCarrier = scene.result.carrier
         }
         // Also restore the live control after resuming from pause. A
         // handoff or completion has a holder, an airborne pass does not.
-        if !defensive && scene.result.carrier != nil && !scene.endPlay && !scene.result.returning {
+        if scene.result.carrier != nil && !scene.endPlay && !scene.result.returning {
             clockControl()
         }
         if !passed && scene.result.flight != nil {
@@ -590,53 +659,81 @@ extension Desk {
             phaseButton = nil; snapBar = nil
             if defensive { switchControl() }
         }
+        if scene.result.interceptor != nil { turnoverControls(scene.result) }
         if !match.ot && !match.tryPlay {
             let t = max(0,match.clock-scene.elapsed)
+            if t == 0 { clockButton?.removeFromSuperview() }
             scoreLabel?.text = String(format:"%d:%02d",t/60,t%60)
         }
         if scene.endPlay {
             timer?.invalidate(); timer = nil
             if prefs.vibration { UIImpactFeedbackGenerator(style:.light).impactOccurred() }
             let play = scene.result
-            if play.result == .touchdown { Audio.shared.cue("audience_fg",0.62) }
-            else if play.result == .pick || play.result == .miss { Audio.shared.cue("audience_dis",0.32) }
-            else if (play.carrier != nil && play.result != .touchback) || play.result == .sack { Audio.shared.cue("tackle",0.76) }
+            if play.result == .touchdown || play.pickSix { Audio.shared.cue("audience_fg",0.62) }
+            else if play.result == .breakup || play.result == .miss { Audio.shared.cue("audience_dis",0.32) }
+            else if (play.carrier != nil && play.result != .touchback) || play.result == .sack || play.returnTackler != nil { Audio.shared.cue("tackle",0.76) }
             postPlay()
         }
     }
-    func postPlay() {
+    func postPlay(held: Double = 0) {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
-        let p = scene.result
-        if match.canStopClock(after:p) { clockControl() }
-        let result = p.result == .keeper && p.handoff ? (p.returning ? "KICK RETURN":"RUSH") : (p.result?.rawValue ?? "DOWN")
-        let measured = p.returning ? p.returnYards:p.gained
-        let yards = (p.carrier != nil || p.result == .sack) && p.result != .touchback ? "   \(measured) YD":""
-        resultStrip(result+yards)
-        // The replay only reads snapshots. Both the skip gesture and the
-        // natural ending resolve this play through the same one-shot closure.
+        let p = scene.result, side = match.side
+        let running = match.canStopClock(after:p)
+        let cpuStops = !humans[side] && match.wantsTimeout(after:p) && !stopAtWhistle
+        let whistle = max(0,match.clock-p.clockSeconds)
+        let start = CACurrentMediaTime()-held
+        let duration = p.whistleDuration
+        var taken = 0
         var resolved = false
+        let updateClock: () -> Void = { [weak self] in
+            guard let self, !self.match.ot && !self.match.tryPlay else { return }
+            let elapsed = CACurrentMediaTime()-start
+            if running && !self.scene.replaying {
+                taken = self.stopAtWhistle || cpuStops ? 0:Match.runoff(at:elapsed)
+            }
+            let seconds = max(0,whistle-taken)
+            self.scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
+            if seconds == 0 { self.clockButton?.removeFromSuperview() }
+        }
         let finish: () -> Void = { [weak self] in
-            guard let self = self, !resolved else { return }
+            guard let self, !resolved else { return }
             resolved = true
+            updateClock()
             self.timer?.invalidate(); self.timer = nil
             if self.scene.replaying { self.scene.stopReplay() }
-            let side = self.match.side, quarter = self.match.quarter
+            let quarter = self.match.quarter
             let caller = self.defensive ? 1-side:side
-            self.match.resolve(p,stopClock:self.stopAtWhistle ? caller:nil,cpuOffense:!self.humans[side])
+            self.match.resolve(p,stopClock:self.stopAtWhistle ? caller:nil,cpuOffense:!self.humans[side],runoffSeconds:taken)
             self.possession(side,quarter)
         }
-        let showScore: () -> Void = { [weak self] in
-            guard let self = self else { return }
-            self.scoreBug()
-            if !self.match.ot && !self.match.tryPlay {
-                let seconds = max(0,self.match.clock-p.clockSeconds)
-                self.scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
-            }
+        whistleMessage(p)
+        if !p.returning { playerRibbon() }
+        if defensive && p.interceptor == nil {
+            let b = key("SWITCH",box(defensiveInset,186,84,30)) {}
+            b.isUserInteractionEnabled = false
         }
-        continueArea(finish)
-        showScore()
-        timer = Timer.scheduledTimer(withTimeInterval:1.12,repeats:false) { [weak self] _ in
-            guard let self = self, !resolved else { return }
+        if running && !cpuStops { clockControl() }
+        if cpuStops { banner("Time Out!") }
+        pauseControl { [weak self] in
+            guard let self, !resolved else { return }
+            let seconds = CACurrentMediaTime()-start
+            self.resumeMessage = { [weak self] in
+                self?.scene.resumeGame()
+                self?.postPlay(held:seconds)
+            }
+            self.pausePage()
+        }
+        continueArea(finish); scoreBug(); updateClock()
+        timer = Timer.scheduledTimer(withTimeInterval:1.0/30,repeats:true) { [weak self] timer in
+            guard let self, !resolved else { timer.invalidate(); return }
+            updateClock()
+            if CACurrentMediaTime()-start >= 100.0/60 { self.board.viewWithTag(804)?.removeFromSuperview() }
+            if p.result == .pick && !p.pickTouchback && !p.pickSix {
+                let age = Double(p.ticks-p.caughtAt)/60+CACurrentMediaTime()-start
+                if age >= 0.6 { self.board.viewWithTag(803)?.removeFromSuperview() }
+            }
+            guard CACurrentMediaTime()-start >= duration else { return }
+            timer.invalidate()
             guard self.prefs.shouldReplay(p) else { finish(); return }
             self.scene.replay()
             guard self.scene.replaying else { finish(); return }
@@ -648,7 +745,7 @@ extension Desk {
             let badge = self.text("R",box(433,6,39,32),28)
             badge.layer.shadowOpacity = 1; badge.layer.shadowRadius = 0
             badge.layer.shadowOffset = CGSize(width:2,height:2); badge.layer.shadowColor = UIColor.black.cgColor
-            self.continueArea(finish); showScore()
+            self.continueArea(finish); self.scoreBug(); updateClock()
             self.timer = Timer.scheduledTimer(withTimeInterval:0.04,repeats:true) { [weak self] _ in
                 if self?.scene.replaying == false { finish() }
             }
@@ -809,18 +906,77 @@ extension Desk {
         timer?.invalidate(); timer = nil; layer.isUserInteractionEnabled = false
         if !k.punt { Audio.shared.cue(k.outcome == .good ? "audience_fg":"audience_dis",0.55) }
         let side = match.side, quarter = match.quarter
-        let title = k.punt ? "PUNT  \(k.yards) YD  "+k.resultText : k.resultText
-        resultStrip(title)
-        continueArea {
+        if k.outcome != .tackled { resultStrip(k.resultText) }
+        let finish: () -> Void = { [weak self] in
+            guard let self, self.kickState != nil else { return }
             self.match.resolveKick(k); self.kickState = nil
             self.possession(side,quarter)
         }
+        continueArea(finish)
+        timer = Timer.scheduledTimer(withTimeInterval:100.0/60,repeats:false) { _ in finish() }
     }
-    func resultStrip(_ message: String) {
+    // obj_match_msg uses a full-width, 80% opaque strip at 3/4 height.
+    // Its optional scorer line extends the bottom by another 15 points.
+    @discardableResult
+    func resultStrip(_ message: String, color: Int = white, detail: String = "", flash: Bool = false) -> UIView {
         let width = max(480,scene.size.width)
-        let band = panel(box(240-width/2,183,width,41),0,0.8)
+        let band = panel(box(240-width/2,182.5,width,detail.isEmpty ? 40:55),0,0.8)
         band.isUserInteractionEnabled = false
-        text(message,box(50,183,380,41),22)
+        band.tag = 804
+        let switching = (defensive && scene.result.interceptor == nil) || scene.result.chaser != nil
+        let limit = switching ? 2*(240-defensiveInset-88):width-24
+        let title = MessageArt.title(message,color:rgba(color),maxWidth:max(200,limit))
+        title.center = CGPoint(x:width/2,y:20)
+        band.addSubview(title)
+        title.layer.shadowColor = UIColor.black.cgColor
+        title.layer.shadowOpacity = 0.6; title.layer.shadowRadius = 0
+        title.layer.shadowOffset = CGSize(width:-1,height:1)
+        if flash && !UIAccessibility.isReduceMotionEnabled {
+            // Reference opacity follows (sin(milliseconds / 80) + 1) / 2.
+            let wave = CAKeyframeAnimation(keyPath:"opacity")
+            let pulse: [Double] = (0...30).map { index in
+                let angle = Double(index)*Double.pi/15
+                return (1+cos(angle))/2
+            }
+            wave.values = pulse
+            wave.duration = 2*Double.pi*0.08
+            wave.repeatCount = .infinity
+            title.layer.add(wave,forKey:"pulse")
+        }
+        if !detail.isEmpty { text(detail,box(width/2-170,38,340,14),8,white,band) }
+        return band
+    }
+    private func whistleMessage(_ play: PassingDrill) {
+        if play.pickSix || play.result == .touchdown {
+            let name: String
+            if let k = play.interceptor {
+                name = DepthChart(rosters[1-match.side]).coverage[k].name
+            } else if let k = play.carrier, k >= 0 {
+                name = eligible(rosters[match.side])[k].name
+            } else { name = DepthChart(rosters[match.side]).starters[0].name }
+            let yards = play.pickSix ? play.pickYards:(play.returning ? play.returnYards:play.gained)
+            let surname = String(name.split(separator:" ").last ?? "").uppercased()
+            let detail = surname+(yards > 0 ? " "+String(yards)+" YDS":"")
+            resultStrip(match.tryPlay ? "TWO POINTS!":"TOUCHDOWN!!!",color:0xffff00,detail:detail,flash:true)
+            return
+        }
+        if play.returnSafety || ((play.carrier != nil || play.result == .sack) && play.result != .touchback && play.ballSpot.x <= 300) {
+            resultStrip("SAFETY!",color:0xff0000,flash:true)
+            return
+        }
+        if play.outOfBounds { resultStrip("OUT OF BOUNDS"); return }
+        switch play.result {
+        case .miss, .breakup: resultStrip("INCOMPLETE")
+        case .out, .kickOut: resultStrip("OUT OF BOUNDS")
+        case .sack: resultStrip("SACKED!",color:0xff0000,flash:true)
+        case .pick:
+            if play.pickTouchback { resultStrip("INTERCEPTION!",color:0xff0000,detail:"TOUCHBACK",flash:true) }
+            else if play.ticks-play.caughtAt < 36 { showInterception(play) }
+        case .touchback: resultStrip("TOUCHBACK")
+        case .fumble: resultStrip("FUMBLE!",color:0xff0000,flash:true)
+        case .recovered: resultStrip("RECOVERED")
+        default: break // A tackle leaves the field and the get-up animation unobscured.
+        }
     }
     func finalScore() {
         Audio.shared.cue("success")
@@ -957,6 +1113,101 @@ extension Desk {
                 d.throwCPU(); d.tackle(); d.advance(0.15)
                 precondition(d.jumping)
                 let jump = d
+                func scoringScreens() {
+                    func showResult(_ p: PassingDrill,_ expected: String,_ file: String,_ next: @escaping () -> Void) {
+                        self.defensive = true
+                        self.scene.play(p,side:0,defense:true,line:42,labels:[],steer:false)
+                        self.postPlay()
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.48) {
+                            let band = self.board.viewWithTag(804)
+                            precondition(band?.subviews.first?.accessibilityLabel == expected)
+                            precondition(band?.bounds.height == (p.pickSix ? 55:40))
+                            self.scene.validateSprites()
+                            grab(file); next()
+                        }
+                    }
+                    var sack = PassingDrill(live:true,yard:32,contest:true,formation:2)
+                    sack.select(2); sack.snapCPU(run:false); sack.advance(12)
+                    precondition(sack.result == .sack)
+                    showResult(sack,"SACKED!","45-sack") {
+                        self.match.series(5)
+                        var td = PassingDrill(live:true,yard:5,contest:true,formation:2)
+                        td.select(2); td.snapCPU(run:false)
+                        td.lift(Point(245,140),errorOverride:0)
+                        td.beginInterception(by:3,at:Point(358,314)); td.advance(2)
+                        precondition(td.pickSix)
+                        showResult(td,"TOUCHDOWN!!!","46-pick-six") { scrimmageScreens() }
+                    }
+                }
+                func turnoverScreens() {
+                    // Match the clear Florida State reference for these shots.
+                    self.scene.stadium(Campus.team(35),self.mark(35),weather:0)
+                    self.match.broadcast = .abc
+                    func interception(_ controlled: Bool) -> PassingDrill {
+                        var p = PassingDrill(live:true,yard:32,contest:true,formation:2)
+                        if controlled { p.select(2) }
+                        p.snapCPU(run:false); p.lift(Point(245,140),errorOverride:0)
+                        p.beginInterception(by:3,at:Point(1190,334))
+                        p.advance(0.25)
+                        precondition(p.phase == .running && p.result == nil)
+                        return p
+                    }
+                    self.scene.leftward = false
+                    frame(interception(false),"41-interception",false) {
+                        let band = self.board.viewWithTag(803)
+                        precondition(band != nil && self.clockButton == nil)
+                        precondition(band?.subviews.first?.accessibilityLabel == "INTERCEPTION!")
+                        precondition(band!.bounds.height == 40)
+                        let before = self.scene.result.chaser
+                        tap("SWITCH")
+                        precondition(before != nil && self.scene.result.chaser != before)
+                        var p = interception(true)
+                        p.moveRunner(Point(0,-40)); p.advance(0.43)
+                        self.scene.leftward = true
+                        frame(p,"42-return-left-drive",true) {
+                            precondition(self.scene.result.defender == 3 && self.snapBar == nil)
+                            precondition(self.board.viewWithTag(803) == nil && self.clockButton == nil)
+                            let spot = self.scene.result.ballSpot
+                            tap("Pause"); tap("Resume")
+                            precondition(self.scene.result.ballSpot == spot)
+                            self.scene.leftward = false
+                            var miss = PassingDrill(live:true,yard:32,contest:true,formation:2)
+                            miss.select(3); miss.touchDown(.zero); miss.drag(Point(-22,0))
+                            miss.lift(Point(-22,0),errorOverride:0); miss.advance(1)
+                            precondition(miss.result == .miss)
+                            self.scene.play(miss,side:0,defense:true,line:42,labels:[],steer:false)
+                            self.postPlay()
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
+                                grab("43-incomplete")
+                                precondition(self.clockButton == nil && self.playerLabel != nil)
+                                let title = self.board.viewWithTag(804)?.subviews.first
+                                precondition(title?.accessibilityLabel == "INCOMPLETE")
+                                precondition(title?.bounds.width == 225)
+                                tap("Pause"); tap("Resume")
+                                precondition(self.scoreLabel != nil && self.resumeMessage == nil)
+                                var run = PassingDrill(live:true,yard:32,contest:true,formation:2)
+                                run.giveBall(); run.advance(0.7); run.moveRunner(Point(50,0))
+                                run.advance(1)
+                                precondition(self.match.canStopClock(after:run))
+                                self.defensive = false
+                                self.scene.play(run,side:0,defense:false,line:42,labels:[],steer:false)
+                                self.postPlay()
+                                let original = self.match.clock
+                                DispatchQueue.main.asyncAfter(deadline:.now()+0.65) {
+                                    grab("44-stop-clock")
+                                    let running = self.scoreLabel?.text
+                                    tap("Stop Clock")
+                                    DispatchQueue.main.asyncAfter(deadline:.now()+0.13) {
+                                        precondition(self.stopAtWhistle && self.match.clock == original)
+                                        precondition(self.scoreLabel?.text != running)
+                                        self.stopAtWhistle = false
+                                        scoringScreens()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 func carryScreens() {
                     frame(carry,"30-carry",false) {
                         guard let clock = self.clockButton else { preconditionFailure("Missing offensive timeout") }
@@ -980,7 +1231,7 @@ extension Desk {
                             frame(loose,"25-fumble",false) {
                                 frame(lunge,"26-dive",true) {
                                     frame(prone,"27-miss",true) {
-                                        frame(jump,"28-jump",true) { scrimmageScreens() }
+                                        frame(jump,"28-jump",true) { turnoverScreens() }
                                     }
                                 }
                             }

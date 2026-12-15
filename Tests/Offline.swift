@@ -449,13 +449,17 @@ enum OfflineChecks {
         d.touchdown(); precondition(d.exactBall == 97 && d.exactLine == 100)
         var keeper = PassingDrill(yard:25)
         keeper.touchDown(.zero); keeper.drag(Point(-50,0)); keeper.drag(.zero); keeper.lift(.zero); keeper.advance(2)
-        var saved = Match(); saved.series(25)
+        var saved = Match(minutes:3); saved.series(25)
         precondition(saved.canStopClock(after:keeper))
+        var skipped = saved, lateStop = saved
+        skipped.resolve(keeper,runoffSeconds:2)
+        lateStop.resolve(keeper,stopClock:1,runoffSeconds:2)
+        precondition(lateStop.clock == skipped.clock+2 && lateStop.timeouts == [3,2])
         var running = saved
         running.resolve(keeper); saved.resolve(keeper,stopClock:1)
         precondition(saved.clock == running.clock+5 && saved.timeouts == [3,2])
         precondition(saved.exactBall == running.exactBall)
-        var late = Match(); late.series(25); late.quarter = 4
+        var late = Match(minutes:3); late.series(25); late.quarter = 4
         late.clock = 120+keeper.clockSeconds
         precondition(late.wantsTimeout(after:keeper))
         late.clock += 1
@@ -648,7 +652,99 @@ enum OfflineChecks {
         print("Scripted Texas–Florida State model game, snaps",snaps,"final",game.score)
     }
 
+    static func interceptionChecks() throws {
+        func pick(_ x: Double,_ y: Double = 240,defending: Bool = true) -> PassingDrill {
+            var p = PassingDrill(live:true,yard:42,contest:true)
+            if defending { p.select(2) }
+            p.snapCPU(run:false)
+            p.lift(Point(245,140),errorOverride:0)
+            precondition(p.phase == .inFlight)
+            p.beginInterception(by:3,at:Point(x,y))
+            precondition(p.interceptor == 3 && p.flight == nil && p.carrier == nil)
+            return p
+        }
+        for human in [true,false] {
+            var reference: Point?
+            for hz in [30,60,120] {
+                var p = pick(900,210,defending:human)
+                precondition(p.phase == .running && p.result == nil && p.drive.x == -1)
+                precondition(p.chaseMotion.count == 11 && (p.defender == 3) == human)
+                if human {
+                    p.switchPlayer(); precondition(p.defender == 3 && p.chaser == nil)
+                    p.moveRunner(Point(0,44))
+                } else {
+                    let first = p.chaser
+                    p.switchPlayer(); precondition(first != nil && first != p.chaser)
+                    p.control(Point(-32,0))
+                }
+                for _ in 0..<hz { p.advance(1/Double(hz)) }
+                precondition(p.phase == .running && p.pickYards > 0 && p.ballSpot == p.coverage[3].pos)
+                precondition(p.qb.pos.x < p.takeoff.x && p.front.allSatisfy { $0.free })
+                if human { precondition(p.ballSpot.y > 225) }
+                else {
+                    let k = p.chaser!
+                    p.tackle(); p.switchPlayer()
+                    precondition(p.chaseMotion[k].dive > 0 && p.chaser != k)
+                }
+                if let ref = reference { precondition(ref == p.ballSpot) }
+                reference = p.ballSpot
+            }
+            for side in 0...1 {
+                var m = Match(receive:side); m.series(42)
+                var p = pick(351,240,defending:human)
+                m.resolve(p)
+                precondition(m.side == side && m.stats[side].attempts == 0)
+                p.advance(5)
+                precondition(p.result == .pick && p.pickSix && !m.canStopClock(after:p))
+                let before = m
+                m.resolve(p)
+                let defense = 1-side
+                precondition(m.score[defense] == 6 && m.side == defense && m.stage == .conversion)
+                precondition(m.stats[side].attempts == 1 && m.stats[side].picks == 1 && m.stats[side].completions == 0)
+                precondition(m.stats[side].touchdowns == 0 && m.stats[defense].carries == 0)
+                precondition(m.defenderStats(3,team:defense).returnTD == 1 && m.clock == 120-p.clockSeconds)
+                m.kick(good:true)
+                precondition(m.score[defense] == 7 && m.side == side && m.stage == .receive)
+                m = before; m.touchdown(); m.stage = .two; m.resolve(p)
+                precondition(m.score[defense] == 2 && m.side == defense && m.stage == .receive && m.clock == 120)
+                m = before; m.quarter = 5; m.resolve(p)
+                precondition(m.stage == .final && m.score[defense] == 6)
+                var down = pick(1503,174,defending:human)
+                down.advance(30)
+                precondition(down.phase == .dead && down.result == .pick && down.returnTackler != nil)
+                precondition(down.whistleDuration == 2.5)
+                m = before; m.resolve(down)
+                precondition(m.side == defense && m.downs == 1 && m.stage == .scrimmage)
+                precondition(abs(m.exactBall-(2300-down.ballSpot.x)/20) < 1e-8)
+                precondition(m.stats[side].yards == 0 && m.timeouts == before.timeouts)
+                let saved = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(m))
+                let db = saved.defenderStats(3,team:defense)
+                precondition(db.picks == 1 && db.returnYards == down.pickYards)
+            }
+        }
+        var tb = pick(2370)
+        tb.moveRunner(Point(-60,0)); tb.advance(1)
+        var m = Match(); m.series(42); m.resolve(tb)
+        precondition(tb.pickTouchback && m.side == 1 && m.ball == 20 && m.score == [0,0])
+        var safety = pick(2297,74)
+        safety.steer(Point(60,0)); safety.advance(0.4); safety.moveRunner(Point(0,-36)); safety.advance(1)
+        m = Match(); m.series(42); m.resolve(safety)
+        precondition(safety.returnSafety && m.side == 0 && m.stage == .receive && m.score == [2,0])
+        var sideline = pick(2296,74)
+        sideline.moveRunner(Point(0,-36)); sideline.advance(1)
+        m = Match(); m.series(42); m.resolve(sideline)
+        precondition(sideline.outOfBounds && m.side == 1 && m.exactBall > 0 && m.exactBall < 1 && m.hashOffset == -60)
+        precondition(Match.runoff(at:0.249) == 0 && Match.runoff(at:0.5) == 2 && Match.runoff(at:2.5) == 5)
+        precondition(Match().timeouts == [2,2] && Match(minutes:3).timeouts == [3,3])
+        precondition(tb.whistleDuration == 100.0/60)
+        var short = Match(minutes:1); precondition(short.timeouts == [2,2])
+        short.quarter = 2; short.clock = 0; short.timeouts = [0,1]; short.finishClock()
+        precondition(short.timeouts == [2,2])
+        print("Both interception controls, 30/60/120 Hz, pursuit, spots, pick six, PAT, tries, OT, safety, touchback and return saves passed")
+    }
+
     static func main() throws {
+        try interceptionChecks()
         try rotationChecks(); coverageUnitChecks()
         try gameplayChecks(); exhibition()
         liveChecks()
