@@ -85,7 +85,9 @@ final class FieldScene: SKScene, ObservableObject {
         }
         snow.isHidden = condition != 2
         snow.texture = condition == 2 ? snowCover(team.id):nil
-        shade.color = FieldArt.color(condition == 1 ? 0x37394a:0x06122a)
+        // At 47% opacity this leaves the wet turf close to #60684E, the
+        // mid-field sample from the rainy Texas–Florida State recording.
+        shade.color = FieldArt.color(condition == 1 ? 0x54395e:0x06122a)
         shade.alpha = condition == 3 ? 0.23 : (condition == 1 ? 0.47 : 0)
         weather?.removeFromParent()
         weather = nil
@@ -998,8 +1000,8 @@ final class FieldScene: SKScene, ObservableObject {
         }
         crowdNode.removeAllActions()
         crowdNode.texture = frames[0]
-        crowdNode.color = rgba(0x243457)
-        crowdNode.colorBlendFactor = 0.08
+        crowdNode.color = rgba(weather == 1 ? 0x202e5c:0x252e94)
+        crowdNode.colorBlendFactor = weather == 1 ? 0.69:(weather == 0 ? 0.22:0.08)
         crowdNode.run(.repeatForever(.animate(with:frames,timePerFrame:0.34,resize:false,restore:false)))
     }
     // Repaint the playing surface but retain the supplied sideline and stands.
