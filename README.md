@@ -1,4 +1,4 @@
-# NativePass 0.6
+# NativePass 0.7
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -13,6 +13,12 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 5. On fourth down, stay on offense or take the offered kick. For a **field goal or PAT**, tap to lock power in the green, then tap to aim between the uprights. Red power skips manual aim. For a **punt**, select one of the three circled players, tap for direction, then tap for power. Drag to pursue the returner.
 6. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
 7. Tap the pause bars above the field. Use **Cam Zoom** to change the camera and **Replays** to cycle through Off, Dynamic and Every Play. The three controller rows are inactive on touch. Tap the white triangle to resume or **Game Paused** to open the box score and other match options.
+
+## Roster and depth chart
+
+Open **Roster** for a human team in Exhibition or from the season hub. Use the arrows to page through ten cards at a time. Blue cards show offense, red cards show defense and orange cards show specialists. Tap a card for the full name, condition, eligibility and current and potential attributes. The arrows on the profile move through the same card order.
+
+**Bench** gives the next eligible teammate at that position the spot. Tap **Benched** to reverse it. **Swap** lets you choose a teammate at the same position. A missing starter gets a generic backup. The active lineup drives both team ratings and the individual movement, pursuit and blocking calculations. In Dynasty, only active players earn game XP. Spend 25 XP with **+** to improve a bar up to its limit.
 
 **Extras → Saves & Backups** exports NativePass JSON. Import into an empty slot of the same mode. The website uses a different save format.
 
