@@ -899,6 +899,7 @@ extension Desk {
             self.pick(false,"SCHOOLS",back:{},done:{ _ in }); grab("05-picker")
             self.program = Program(school:141,name:"Test")
             self.hub(); grab("06-dynasty")
+            RosterArt.validateRatings()
             self.rosterPage(0,true); grab("07-roster")
             tap("Next page"); grab("34-defense-roster")
             tap("Next page"); grab("35-specialists")
@@ -1033,37 +1034,43 @@ extension Desk {
                         self.coverageBar(true); grab("15-coverage"); self.scene.switchPlayer()
                         self.pausePage(); self.boxScore(false)
                         self.match.side = 0; self.defensive = false
-                        self.match.series(25); self.kick(true)
+                        self.match.series(28); self.match.broadcast = .espn; self.kick(true)
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
                             grab("12-punt")
-                            let selection = self.kickState!.coverage[0]
+                            let selection = self.kickState!.coverage[1]
                             self.kickState!.tap(selection)
                             precondition(self.kickState?.phase == .direction)
                             self.timer?.invalidate()
-                            self.kickState?.aim = 65
+                            self.kickState?.aim = 56
                             self.scene.specialFrame(self.kickState!)
                             self.kickView?.setNeedsDisplay()
-                            grab("39-punt-aim")
-                            self.kickState?.tap(); self.kickState?.power = 41; self.kickState?.tap()
-                            for _ in 0..<109 { self.kickState!.tick() }
-                            self.scene.specialFrame(self.kickState!)
-                            self.kickView?.setNeedsDisplay()
-                            self.scene.validateSprites()
-                            precondition(self.kickState?.phase == .flight)
-                            grab("40-punt-flight")
-                            self.match.series(87); self.match.wind = Wind(speed:1,direction:2); self.kick(false)
-                            DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
-                                grab("13-fg")
-                                self.kickState?.power = 51; self.kickState?.tap()
-                                precondition(self.kickState?.phase == .direction)
-                                DispatchQueue.main.asyncAfter(deadline:.now()+0.22) {
-                                    grab("14-aim")
-                                    self.match.downs = 4; self.advance(); grab("16-decision")
-                                    self.match.quarter = 2; self.match.clock = 1; self.match.downs = 1
-                                    self.advance(); grab("19-half")
-                                    precondition(self.match.kickChoice == .goal && !self.playing)
-                                    self.practice(); self.home()
-                                    try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
+                            // UIKit can paint the guide before SpriteKit presents the
+                            // corresponding players. Give both layers a render pass.
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                                grab("39-punt-aim")
+                                self.kickState?.tap(); self.kickState?.power = 41; self.kickState?.tap()
+                                for _ in 0..<109 { self.kickState!.tick() }
+                                self.scene.specialFrame(self.kickState!)
+                                self.kickView?.setNeedsDisplay()
+                                self.scene.validateSprites()
+                                precondition(self.kickState?.phase == .flight)
+                                DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                                    grab("40-punt-flight")
+                                    self.match.series(87); self.match.wind = Wind(speed:1,direction:2); self.kick(false)
+                                    DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                                        grab("13-fg")
+                                        self.kickState?.power = 51; self.kickState?.tap()
+                                        precondition(self.kickState?.phase == .direction)
+                                        DispatchQueue.main.asyncAfter(deadline:.now()+0.22) {
+                                            grab("14-aim")
+                                            self.match.downs = 4; self.advance(); grab("16-decision")
+                                            self.match.quarter = 2; self.match.clock = 1; self.match.downs = 1
+                                            self.advance(); grab("19-half")
+                                            precondition(self.match.kickChoice == .goal && !self.playing)
+                                            self.practice(); self.home()
+                                            try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
+                                        }
+                                    }
                                 }
                             }
                         }
