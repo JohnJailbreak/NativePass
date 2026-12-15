@@ -41,6 +41,7 @@ struct LineStats: Codable {
     var rush = 0, rushingTD = 0, sacks = 0, carries = 0, firstDowns = 0
     var qbRush = 0, qbTD = 0
     var qbCarries: Int?, sackYards: Int?
+    var fieldGoals: Int?, extraPoints: Int?, punts: Int?
     var receiving = [Int](repeating: 0, count: 5)
     var catches = [Int](repeating: 0, count: 5)
     var scores = [Int](repeating: 0, count: 5)
@@ -56,6 +57,9 @@ struct LineStats: Codable {
         touchdowns += b.touchdowns; picks += b.picks; sacks += b.sacks
         rush += b.rush; rushingTD += b.rushingTD; carries += b.carries
         qbRush += b.qbRush; qbTD += b.qbTD; firstDowns += b.firstDowns
+        fieldGoals = (fieldGoals ?? 0)+(b.fieldGoals ?? 0)
+        extraPoints = (extraPoints ?? 0)+(b.extraPoints ?? 0)
+        punts = (punts ?? 0)+(b.punts ?? 0)
         qbCarries = (qbCarries ?? 0)+(b.qbCarries ?? 0)
         sackYards = (sackYards ?? 0)+(b.sackYards ?? 0)
         for i in 0..<5 {
@@ -245,11 +249,16 @@ struct Match: Codable {
         let value = pat ? 1 : 3
         record((pat ? "PAT" : "\(117-ball) YD FG") + (good ? " GOOD" : " MISSED"))
         runClock(4)
-        if good { score[side] += value }
+        if good {
+            score[side] += value
+            if pat { stats[side].extraPoints = (stats[side].extraPoints ?? 0)+1 }
+            else { stats[side].fieldGoals = (stats[side].fieldGoals ?? 0)+1 }
+        }
         change(good || pat ? 25 : max(20,100-ball),kickoff:good || pat)
         finishClock()
     }
     mutating func punt(_ yards: Int) {
+        stats[side].punts = (stats[side].punts ?? 0)+1
         record("PUNT  \(yards) YD")
         runClock(6)
         let next = 100 - ball - yards
@@ -661,6 +670,7 @@ extension Match {
     mutating func resolveKick(_ k: SpecialTeams) {
         guard let result = k.outcome, stage == .scrimmage || stage == .conversion else { return }
         if !k.punt { kick(good:result == .good); return }
+        stats[side].punts = (stats[side].punts ?? 0)+1
         record("PUNT  \(k.yards) NET YD  " + k.resultText)
         runClock(max(4,k.liveTicks/60))
         let yard = Int(((2300-k.ball.x)/20).rounded())
