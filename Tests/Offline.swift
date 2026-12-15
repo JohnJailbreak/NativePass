@@ -283,6 +283,15 @@ enum OfflineChecks {
     }
 
     static func gameplayChecks() throws {
+        let texas = Campus.team(64), fsu = Campus.team(35)
+        let draws = (0..<100).flatMap { n in
+            [true,false].map { Broadcast.choose(texas,fsu,awayRoll:n,homeRoll:n,useHome:$0) }
+        }
+        precondition(draws.filter { $0 == .abc }.count == 100)
+        precondition(draws.filter { $0 == .espn }.count == 90)
+        precondition(draws.filter { $0 == .cw }.count == 10)
+        precondition(Broadcast.choose(texas,Campus.team(99)) == .nbc)
+        precondition(Broadcast.choose(fsu,fsu,awayRoll:0,homeRoll:90,useHome:false) == .cw)
         var taps = TouchSequence()
         precondition(!taps.paired(0) && taps.paired(0.319,at:Point(59,0)))
         precondition(!taps.paired(1) && !taps.paired(1.1,at:Point(60,0)))
@@ -317,9 +326,12 @@ enum OfflineChecks {
         precondition(FieldCamera.origin(10,focus:50,span:960,seconds:0,reset:true) == 0)
         precondition(FieldCamera.origin(10,focus:2400,span:960,seconds:0,reset:true) == 1640)
         var d = Match(); d.series(25)
+        precondition(d.broadcast == nil)
+        d.broadcast = .espn
         d.spotBall(34.8)
         precondition(d.down == "2nd & Inches" && d.exactLine == 35 && d.stats[0].firstDowns == 0)
         let next = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(d))
+        precondition(next.broadcast == .espn && next.defenderStats(2,team:0).tackles == 0)
         let snap = PassingDrill(yard:next.ball,contest:true,fraction:next.spotFraction ?? 0)
         precondition(abs(snap.scrimmage-996) < 1e-8)
         d.spotBall(35.1); d.spotBall(45.0)
@@ -378,7 +390,15 @@ enum OfflineChecks {
             }
             p.advance(30)
             precondition(p.phase == .dead && p.result != nil)
+            let previous = game
             game.resolve(p)
+            if let slot = p.interceptor ?? p.tackler, !previous.tryPlay {
+                let before = previous.defenderStats(slot,team:1-side)
+                let after = game.defenderStats(slot,team:1-side)
+                precondition(after.tackles == before.tackles + (p.tackler == nil ? 0:1))
+                precondition(after.picks == before.picks + (p.result == .pick ? 1:0))
+                precondition(after.sacks == before.sacks + (p.result == .sack ? 1:0))
+            }
             precondition((1...4).contains(game.downs) && game.clock >= 0 && game.clock <= 60)
         }
         precondition(game.stage == .final && periods.isSuperset(of:[1,2,3,4]) && snaps.min()! > 0)
