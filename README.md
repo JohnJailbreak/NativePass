@@ -18,7 +18,7 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 
 Open **Roster** for a human team in Exhibition or from the season hub. Use the arrows to page through ten cards at a time. Blue cards show offense, red cards show defense and orange cards show specialists. Tap a card for the full name, condition, eligibility and current and potential attributes. The arrows on the profile move through the same card order.
 
-**Bench** gives the next eligible teammate at that position the spot. Tap **Benched** to reverse it. **Swap** lets you choose a teammate at the same position. A missing starter gets a generic backup. The active lineup drives both team ratings and the individual movement, pursuit and blocking calculations. In Dynasty, only active players earn game XP. Spend 25 XP with **+** to improve a bar up to its limit.
+**Bench** gives the next eligible teammate at that position the spot. Tap **Benched** to reverse it. **Swap** lets you choose a teammate at the same position. A missing starter gets a generic backup. The active lineup drives both team ratings and the individual movement, pursuit and blocking calculations. In Dynasty, active players earn XP from their game stats, training intensity and facilities. Season receiving totals follow individual players through swaps. Earlier saves retain anonymous receiving totals in Other / Prior. Spend 25 XP with **+** to improve a bar up to its limit.
 
 **Extras → Saves & Backups** exports NativePass JSON. Import into an empty slot of the same mode. The website uses a different save format.
 
