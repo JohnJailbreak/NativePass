@@ -847,7 +847,7 @@ final class FieldScene: SKScene, ObservableObject {
                     model.snapCPU(run:cpuRun,release:cpuTicks,need:cpuNeed,down:cpuDown)
                     _ = taps.paired(touch.timestamp,at:viewPoint)
                 }
-                runnerTime = touch.timestamp; floated = false
+                floated = false
                 mainTouch = touch; steerOrigin = spot
                 continue
             }
@@ -906,9 +906,8 @@ final class FieldScene: SKScene, ObservableObject {
             if defending {
                 if let origin = steerOrigin {
                     let offset = input(touch)*gestureScale-origin
-                    model.control(offset,floated:floated || offset.length > SkillMove.stickRadius)
+                    model.releaseControl(offset,floated:floated || offset.length > SkillMove.stickRadius)
                 }
-                model.releaseControl(flick:touch.timestamp-runnerTime <= 0.18)
             }
             else if steerOrigin == nil { model.lift(input(touch)) }
             else if contest {
