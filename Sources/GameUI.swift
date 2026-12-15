@@ -13,16 +13,7 @@ private final class ReplayLines: UIView {
 
 extension Desk {
     func eligible(_ roster: [Athlete]) -> [Athlete] {
-        var remaining = roster
-        return ["WR","WR","TE","WR","RB"].map { position in
-            if let i = remaining.firstIndex(where:{$0.position==position && $0.eligible}) {
-                return remaining.remove(at:i)
-            }
-            var substitute = roster[0]
-            substitute.name = "Backup "+position
-            substitute.traits = [3,3,4,4]
-            return substitute
-        }
+        DepthChart(roster).receivers
     }
     func pickRoute() {
         screen(); header("PASSING CONCEPTS") { self.practice() }
@@ -78,9 +69,10 @@ extension Desk {
         let side = match.side
         let a = Campus.team(teams[side])
         let d = Campus.team(teams[1-side])
-        let line = rosters[side].prefix(11).map { $0.eligible ? $0.rating:3 }.reduce(0,+)/11
+        let line = DepthChart(rosters[side]).rating(offense:true)
+        let shell = DepthChart(rosters[1-side]).rating(offense:false)
         let bonus = linked ? (side==0 ? program.staff[0]/4 : -program.staff[1]/4) : 0
-        match.simulateSnap(attack:bound((a.offense+line)/2+bonus,1,10),defense:d.defense)
+        match.simulateSnap(attack:bound((a.offense+line)/2+bonus,1,10),defense:(d.defense+shell)/2)
     }
     func simulateAll() {
         for _ in 0..<500 {
@@ -225,14 +217,13 @@ extension Desk {
         if change { concept = Playbook.choose(down:match.downs,need:match.distance,yard:match.ball,avoiding:concept) }
         let formation = change ? Int.random(in:0..<10):scene.result.formation
         let side = match.side
-        let offense = rosters[side]
-        let qb = offense.first { $0.position == "QB" && $0.eligible }
-        let ratings = qb?.traits ?? [3,4,4,3]
-        let receivers = eligible(offense)
+        let offense = DepthChart(rosters[side]), defense = DepthChart(rosters[1-side])
+        let ratings = offense.starters[0].traits
+        let receivers = offense.receivers
         let shortNames = receivers.map { p in p.name.split(separator:" ").prefix(2).map { String($0.prefix(1)) }.joined(separator:".") }
         let pace = receivers.map { $0.traits[2] }.reduce(0,+)/receivers.count
         let staff = linked ? (side==0 ? program.staff[0]/2 : -program.staff[1]/2):0
-        let edge = Campus.team(teams[side]).offense - Campus.team(teams[1-side]).defense + staff
+        let edge = offense.rating(offense:true)-defense.rating(offense:false)+staff
         let difficulty = defensive ? 3-prefs.difficulty:prefs.difficulty
         if defensive && change {
             coverage = match.distance >= 16 && match.downs >= 3 ? 4 : [1,2,2,3,3,0].randomElement()!
@@ -242,13 +233,10 @@ extension Desk {
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
                                  accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0,
                                  fraction:match.spotFraction ?? 0)
-        model.strengths = [ratings[1]] + receivers.map { $0.traits[1] }
-        model.defenseStrength = Campus.team(teams[1-side]).defense
-        let blockers = offense.filter { $0.position == "OL" && $0.eligible }
-        model.blockRating = blockers.isEmpty ? Campus.team(teams[side]).offense : blockers.map { $0.traits[1] }.reduce(0,+)/blockers.count
+        model.dress(offense:offense,defense:defense,cpuOffense:!humans[side],
+                    cpuDefense:!humans[1-side],difficulty:prefs.difficulty)
         if returning {
-            let kicker = rosters[1-side].first { $0.position == "K" && $0.eligible }
-            let leg = kicker?.traits ?? [4,Campus.team(teams[1-side]).offense,4,4]
+            let leg = defense.starters[22].traits
             model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
                               aim:Int.random(in:-100...100)-9,edge:edge)
         }
@@ -355,18 +343,17 @@ extension Desk {
         let stats = match.stats[side]
         let who = defensive ? 1-side:side
         let name: String, detail: String
-        var badgeColor = 0xffde39
+        let mood: Int
         if defensive {
             guard let selected = play.defender else { playerLabel?.text = nil; return }
-            let order = [18,19,17,20,15,16,21]
-            let roster = rosters[who]
-            guard order.indices.contains(selected), roster.indices.contains(order[selected]) else { return }
-            name = roster[order[selected]].name
+            let lineup = DepthChart(rosters[who]).coverage
+            guard lineup.indices.contains(selected) else { return }
+            name = lineup[selected].name
             let line = match.defenderStats(selected,team:who)
             let pressure = (selected == 2 || selected == 4 || selected == 5 || line.sacks > 0)
             let sacks = pressure ? " \(line.sacks) SACKS":""
             detail = "\(line.tackles) TOT\(sacks) \(line.picks) INT"
-            badgeColor = roster[order[selected]].rating >= 7 ? 0x3ac083:0xff9e36
+            mood = lineup[selected].mood
         } else if let i = play.carrier, i >= 0 {
             let targets = eligible(rosters[side])
             guard targets.indices.contains(i) else { return }
@@ -376,9 +363,10 @@ extension Desk {
                 let yards = stats.rush-stats.qbRush-(stats.sackYards ?? 0)
                 detail = "\(stats.carries-(stats.qbCarries ?? 0)) CAR \(yards) RUSH YDS "+catches
             } else { detail = catches }
-            badgeColor = targets[i].rating >= 7 ? 0x3ac083:0xff9e36
+            mood = targets[i].mood
         } else {
-            name = rosters[side].first { $0.position == "QB" && $0.eligible }?.name ?? "Backup QB"
+            let qb = DepthChart(rosters[side]).starters[0]
+            name = qb.name; mood = qb.mood
             detail = "\(stats.completions)/\(stats.attempts) \(stats.yards) YDS \(stats.touchdowns) TD \(stats.picks) INT"
         }
         let words = name.split(separator:" ")
@@ -391,13 +379,13 @@ extension Desk {
             stat.layer.shadowOpacity = 1; stat.layer.shadowColor = rgba(Campus.team(teams[who]).color).cgColor
             stat.layer.shadowOffset = CGSize(width:1,height:1); stat.layer.shadowRadius = 0
             playerLabel = stat
-            let badge = panel(box(-16,4,10,10),badgeColor,1,row)
-            badge.tag = 201
-            badge.layer.borderColor = UIColor.black.cgColor; badge.layer.borderWidth = 1; badge.layer.cornerRadius = 2
-            for x in [CGFloat(3),6] { panel(box(x,3,1,2),0,1,badge) }
-            panel(box(3,7,4,1),0,1,badge)
+            let badge = UIImageView(frame:box(-16,4,11,11))
+            badge.layer.magnificationFilter = .nearest
+            badge.layer.minificationFilter = .nearest
+            badge.tag = 201; row.addSubview(badge)
         }
-        playerLabel?.superview?.viewWithTag(201)?.backgroundColor = rgba(badgeColor)
+        let badge = playerLabel?.superview?.viewWithTag(201) as? UIImageView
+        badge?.image = RosterArt.mood(mood)
         playerLabel?.text = value
     }
 
@@ -765,11 +753,13 @@ extension Desk {
         snapBar = card
     }
     func kick(_ punt: Bool,cpu: Bool = false) {
-        let team = rosters[match.side]
-        let pos = punt ? "P":"K"
-        let athlete = team.first { $0.position == pos && $0.eligible } ?? team.first { $0.position == "K" && $0.eligible }
-        let skills = athlete?.traits ?? [3,4,4,3]
-        var state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],difficulty:prefs.difficulty,cpu:cpu)
+        let team = DepthChart(rosters[match.side])
+        let punter = punt && team.starterIndices[23] != nil
+        let skills = team.starters[punter ? 23:22].traits
+        var state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],
+                                 difficulty:prefs.difficulty,cpu:cpu,hash:match.hashOffset ?? 0,
+                                 fraction:match.spotFraction ?? 0)
+        if punt { state.assignKickers(team,DepthChart(rosters[1-match.side])) }
         if !punt, let wind = match.wind { state.wind = wind; state.leftward = leftward }
         stagePage(state.line)
         kickState = state
@@ -910,6 +900,20 @@ extension Desk {
             self.program = Program(school:141,name:"Test")
             self.hub(); grab("06-dynasty")
             self.rosterPage(0,true); grab("07-roster")
+            tap("Next page"); grab("34-defense-roster")
+            tap("Next page"); grab("35-specialists")
+            tap("Next page")
+            let qbName = self.program.roster[0].name
+            tap("QB "+qbName); grab("36-player")
+            tap("MORE"); grab("37-more"); tap("BACK")
+            tap("Next player"); tap("Previous player")
+            // Only mutate the throwaway exhibition. No write to save slot 1.
+            self.rosterPage(0,false)
+            tap("QB "+self.rosters[0][0].name); tap("BENCH")
+            precondition(DepthChart(self.rosters[0]).starterIndices[0] == nil)
+            grab("38-bench"); tap("BENCHED")
+            precondition(DepthChart(self.rosters[0]).starterIndices[0] == 0)
+            tap("arrow.left"); tap("Previous page"); tap("Next page")
             self.recruits(); grab("08-recruiting")
             self.office(); self.statsPage(); self.league(); self.schedulePage()
             self.program = Program(school:10001,name:"Test")
@@ -1035,6 +1039,18 @@ extension Desk {
                             let selection = self.kickState!.coverage[0]
                             self.kickState!.tap(selection)
                             precondition(self.kickState?.phase == .direction)
+                            self.timer?.invalidate()
+                            self.kickState?.aim = 65
+                            self.scene.specialFrame(self.kickState!)
+                            self.kickView?.setNeedsDisplay()
+                            grab("39-punt-aim")
+                            self.kickState?.tap(); self.kickState?.power = 41; self.kickState?.tap()
+                            for _ in 0..<109 { self.kickState!.tick() }
+                            self.scene.specialFrame(self.kickState!)
+                            self.kickView?.setNeedsDisplay()
+                            self.scene.validateSprites()
+                            precondition(self.kickState?.phase == .flight)
+                            grab("40-punt-flight")
                             self.match.series(87); self.match.wind = Wind(speed:1,direction:2); self.kick(false)
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
                                 grab("13-fg")
@@ -1144,7 +1160,7 @@ final class KickLayer: UIView {
             let origin = desk.scene.kickPixel(k.kicker)
             func edge(_ offset: Double) -> CGPoint {
                 let v = Point(k.axis,-offset).unit
-                return desk.scene.kickPixel(k.kicker+v*(k.punt ? 480:224))
+                return desk.scene.kickPixel(k.kicker+v*k.guideLength)
             }
             let halfWidth = k.punt ? k.limit:31
             c.beginPath(); c.move(to:origin)
@@ -1157,8 +1173,14 @@ final class KickLayer: UIView {
             c.closePath()
             c.setFillColor(rgba(0xdaebff).withAlphaComponent(k.punt ? 0.21:0.075).cgColor)
             c.setStrokeColor(UIColor.white.withAlphaComponent(k.punt ? 0.45:0).cgColor)
-            c.setLineWidth(scale); c.drawPath(using:.fillStroke)
-            let end = edge(k.aim), theta = atan2(end.y-origin.y,end.x-origin.x)
+            c.fillPath()
+            if k.punt {
+                c.setLineWidth(scale)
+                for direction in [-halfWidth,halfWidth] {
+                    c.move(to:origin); c.addLine(to:edge(direction)); c.strokePath()
+                }
+            }
+            let end = edge(k.targetOffset), theta = atan2(end.y-origin.y,end.x-origin.x)
             c.setStrokeColor(UIColor.white.withAlphaComponent(0.88).cgColor)
             c.setLineWidth(scale*1.4); c.move(to:origin); c.addLine(to:end); c.strokePath()
             c.saveGState()
