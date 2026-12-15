@@ -28,6 +28,25 @@ struct Preferences: Codable {
     var minutes = 2, difficulty = 1, weather = 0, slot = 0, scheme = 0
     var defense = true, extended = true, steer = false, returns = true, vibration = true
     var labels = true, replay = true, slow = false
+    // Optional keys keep the saved 0.5 preferences decodable.
+    var cameraZoom: Bool?
+    var dynamicReplay: Bool?
+    var replayTitle: String { !replay ? "OFF" : (dynamicReplay == true ? "DYNAMIC":"EVERY\nPLAY") }
+    mutating func cycleReplay() {
+        if !replay { replay = true; dynamicReplay = true }
+        else if dynamicReplay == true { dynamicReplay = false }
+        else { replay = false }
+    }
+    func shouldReplay(_ play: PassingDrill) -> Bool {
+        guard replay else { return false }
+        if dynamicReplay != true { return true }
+        switch play.result {
+        case .touchdown, .pick, .fumble, .recovered: return true
+        default:
+            if play.returning { return play.returnYards > 25 }
+            return play.gained > (play.handoff || play.carrier == -1 ? 15:25)
+        }
+    }
 }
 
 struct Slot: Codable {
@@ -59,6 +78,10 @@ struct Storage {
         if let game = file.match {
             guard (0...1).contains(game.side), game.score.count==2, game.stats.count==2, game.timeouts.count==2,
                   (1...4).contains(game.downs), (1...100).contains(game.quarter), (1...99).contains(game.ball),
+                  (1...100).contains(game.line), game.exactBall > 0, game.exactBall < 100,
+                  game.exactLine <= 100, game.exactLine >= game.exactBall,
+                  abs(game.spotFraction ?? 0) < 1, abs(game.lineFraction ?? 0) < 1,
+                  game.timeouts.allSatisfy({ (0...3).contains($0) }),
                   game.stats.allSatisfy({$0.receiving.count==5 && $0.catches.count==5 && $0.scores.count==5})
             else { throw CocoaError(.fileReadCorruptFile) }
         }
@@ -83,6 +106,12 @@ func box(_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat) -> CGRect { CGRect
 final class Overlay: UIView {
     var passThrough = false
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // The exhibition Quit button sits in the extra space on wide phones.
+        if !bounds.contains(point), !isHidden && isUserInteractionEnabled && alpha > 0.01 {
+            for child in subviews.reversed() {
+                if let hit = child.hitTest(convert(point,to:child),with:event) { return hit }
+            }
+        }
         let hit = super.hitTest(point,with:event)
         return passThrough && hit === self ? nil : hit
     }
@@ -119,6 +148,11 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var rosters = [[Athlete]](), stadiumID = 1, ballKind = 0
     var concept = 0, arm = 8, calls = 3, coverage = 2, disguise = -1, highMode = false
     var activeTab = 0, playing = false, runningReturn = false
+    weak var playerLabel: UILabel?
+    weak var clockButton: UIButton?
+    var lastCarrier: Int?
+    var stopAtWhistle = false
+    var resumeMessage: (() -> Void)?
     var phaseButton: UIView?, scoreLabel: UILabel?, snapBar: UIView?
     var passed = false, timer: Timer?, meterStart = 0.0
     var setupName = "", starCount = 3, favorite = 64
@@ -169,6 +203,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     func screen(_ color: Int = navy,field: Bool = false) {
         timer?.invalidate(); timer = nil; playing = false; kickView?.removeFromSuperview(); kickView = nil
         board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
+        playerLabel = nil; clockButton = nil; lastCarrier = nil
         phaseButton = nil; scoreLabel = nil; snapBar = nil; searchField = nil
         Audio.shared.stadium(field && !drill)
         board.passThrough = field

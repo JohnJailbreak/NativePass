@@ -7,7 +7,7 @@ extension Desk {
         screen(); header("OPTIONS",back)
         let titles = ["QUARTER","DIFFICULTY","DEFENSE","PASS STYLE","DRAG TO RUN","KICK RETURNS","WEATHER","NAMES","REPLAYS","VIBRATION","GAME SPEED","HELP"]
         let yn = { (b: Bool) in b ? "ON":"OFF" }
-        let values = ["\(prefs.minutes) MIN",["EASY","NORMAL","HARD","EXTREME"][prefs.difficulty],yn(prefs.defense),prefs.extended ? "EXTENDED":"ORIGINAL",yn(prefs.steer),yn(prefs.returns),["CLEAR","RAIN","SNOW","NIGHT"][prefs.weather],yn(prefs.labels),yn(prefs.replay),yn(prefs.vibration),prefs.slow ? "SLOW":"NORMAL","CONTROLS"]
+        let values = ["\(prefs.minutes) MIN",["EASY","NORMAL","HARD","EXTREME"][prefs.difficulty],yn(prefs.defense),prefs.extended ? "EXTENDED":"ORIGINAL",yn(prefs.steer),yn(prefs.returns),["CLEAR","RAIN","SNOW","NIGHT"][prefs.weather],yn(prefs.labels),prefs.replayTitle,yn(prefs.vibration),prefs.slow ? "SLOW":"NORMAL","CONTROLS"]
         for i in titles.indices {
             let x = CGFloat(i/6)*224+17, y = CGFloat(i%6)*31+33
             text(titles[i],box(x,y,110,24),8,white,nil,.left)
@@ -21,7 +21,7 @@ extension Desk {
                 case 5: self.prefs.returns.toggle()
                 case 6: self.prefs.weather = (self.prefs.weather+1)%4
                 case 7: self.prefs.labels.toggle()
-                case 8: self.prefs.replay.toggle()
+                case 8: self.prefs.cycleReplay()
                 case 9: self.prefs.vibration.toggle()
                 case 10: self.prefs.slow.toggle()
                 default: self.guide(0) { self.options(back) }; return

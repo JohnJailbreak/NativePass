@@ -196,9 +196,64 @@ enum OfflineChecks {
         print("450 kickoff runs at 30/60/120 Hz, halftime, save direction, return, touchback, penalty and punt clock passed")
     }
 
+    static func gestureChecks() {
+        precondition(!SkillMove.flick(20,0.12,steering:false))
+        precondition(SkillMove.flick(21,0.6,steering:false))
+        precondition(SkillMove.flick(21,0.159,steering:true))
+        precondition(!SkillMove.flick(45,0.160,steering:true))
+        precondition(SkillMove.stickForce(Point(5,0),floated:false) == .zero)
+        precondition(abs(SkillMove.stickForce(Point(0,40),floated:true).y-1.344) < 1e-9)
+        func distance(_ initial: Double, _ ticks: Int) -> Double {
+            initial*0.94*(1-pow(0.94,Double(ticks)))/0.06
+        }
+        for hz in [30,60,120] {
+            let frame = 1.0/Double(hz)
+            var zoom = 1.0
+            for _ in 0..<hz {
+                zoom = FieldCamera.zoom(zoom,enabled:true,aiming:false,furthest:0,seconds:frame,reset:false)
+            }
+            precondition(abs(zoom-(0.6+0.4*pow(0.975,60.0))) < 1e-9)
+            precondition(FieldCamera.zoom(zoom,enabled:false,aiming:true,furthest:300,seconds:frame,reset:false) == 1)
+            var run = PassingDrill()
+            run.touchDown(.zero); run.drag(Point(-55,0)); run.drag(.zero); run.lift(.zero)
+            for _ in 0..<hz/3 { run.advance(frame) }
+            let start = run.ballSpot, velocity = run.runnerMotion
+            precondition(run.phase == .running && velocity.x > 0)
+            for sign in [-1.0,1.0] {
+                let horizontal = Point(sign*60,0)
+                var dive = run, stop = run, cut = run
+                dive.moveRunner(SkillMove.fieldInput(horizontal,leftward:sign < 0))
+                stop.moveRunner(SkillMove.fieldInput(horizontal,leftward:sign > 0))
+                cut.moveRunner(Point(40,sign*35))
+                precondition(dive.diving && stop.stutter == 30 && !cut.diving)
+                for _ in 0..<hz/2 {
+                    dive.advance(frame); stop.advance(frame); cut.advance(frame)
+                }
+                precondition(dive.phase == .dead && dive.ticks-run.ticks == 23)
+                precondition(abs(dive.ballSpot.x-start.x-distance(velocity.x*1.9,23)) < 1e-7)
+                precondition(stop.stutter == 0 && abs(stop.ballSpot.x-start.x-distance(velocity.x*0.1,30)) < 1e-7)
+                precondition(abs(cut.ballSpot.y-start.y-sign*distance(2.1,30)) < 1e-7)
+
+                var db = PassingDrill(live:true,yard:32,contest:true,difficulty:3,scheme:4)
+                db.select(3); db.snapCPU(run:false,release:130)
+                let before = db.coverage[3].pos.x
+                db.control(Point(sign*24,0)); db.releaseControl(flick:true)
+                for _ in 0..<(hz*38/60) { db.advance(frame) }
+                let speed = 0.127*(0.85+24.0/520)*0.94/0.06
+                let expected = speed*(38-distance(1,38))
+                precondition(abs(db.coverage[3].pos.x-before-sign*expected) < 1e-6)
+            }
+        }
+        var back = PassingDrill(live:true,yard:32,contest:true,formation:2)
+        back.giveBall(); back.advance(0.64)
+        back.moveRunner(Point(0,50)); back.advance(0.1)
+        back.moveRunner(Point(0,-50))
+        precondition(abs(back.runnerMotion.y+2.1*0.925+6*0.003) < 1e-9)
+        print("Mirrored dives, stutters, cuts, recovery, defensive swipes and zoom passed at 30/60/120 Hz")
+    }
+
     static func liveChecks() {
-        precondition(!SkillMove.flick(11.9,0.10) && SkillMove.flick(12,0.159))
-        precondition(!SkillMove.flick(40,0.160))
+        gestureChecks()
         precondition(SkillMove.passChance(1,10) == 0.78 && SkillMove.passChance(4,2) == 0.23)
         precondition(SkillMove.passChance(2,5) == 0.80 && SkillMove.passChance(3,9) == 0.94)
         precondition(SkillMove.truckChance(0,10,1) == 0.85 && SkillMove.truckChance(3,1,10) == 0.10)
@@ -282,7 +337,162 @@ enum OfflineChecks {
         print("900 defensive alignments, 60 handoffs and recoveries, switch order, jump and dive checks passed")
     }
 
+    static func gameplayChecks() throws {
+        let texas = Campus.team(64), fsu = Campus.team(35)
+        let draws = (0..<100).flatMap { n in
+            [true,false].map { Broadcast.choose(texas,fsu,awayRoll:n,homeRoll:n,useHome:$0) }
+        }
+        precondition(draws.filter { $0 == .abc }.count == 100)
+        precondition(draws.filter { $0 == .espn }.count == 90)
+        precondition(draws.filter { $0 == .cw }.count == 10)
+        precondition(Broadcast.choose(texas,Campus.team(99)) == .nbc)
+        precondition(Broadcast.choose(fsu,fsu,awayRoll:0,homeRoll:90,useHome:false) == .cw)
+        // A pass clears a distant rusher at its crossing height. A defender
+        // close to the quarterback still obstructs the same throw.
+        for distance in [120.0,220,400,600] {
+            let launch = PassingDrill.cpuFlight(from:.zero,to:Point(distance,0),arc:0.43)
+            var ball = launch.ball
+            for _ in 0..<launch.ticks { ball.step() }
+            precondition(ball.vertical < 0 && ball.height <= 18 && abs(ball.ground.x-distance) < 9)
+            precondition(!PassingDrill.clears(launch.ball,distance:distance,defender:Point(16,2)))
+            precondition(PassingDrill.clears(launch.ball,distance:distance,defender:Point(16,28)))
+            if distance > 300 {
+                precondition(PassingDrill.clears(launch.ball,distance:distance,defender:Point(145,1)))
+            }
+        }
+        var taps = TouchSequence()
+        precondition(!taps.paired(0) && taps.paired(0.319,at:Point(59,0)))
+        precondition(!taps.paired(1) && !taps.paired(1.1,at:Point(60,0)))
+        precondition(!taps.paired(1.43,at:Point(60,0)))
+        var runner = Runner(.zero)
+        runner.velocity = Point(0.5,0)
+        for _ in 0..<15 { runner.updateStride() }
+        precondition(runner.runFrame == 1)
+        runner.velocity = .zero; runner.updateStride()
+        precondition(runner.runFrame == 0)
+        var pair = LineBattle(1,800,240,290,2)
+        for tick in 1...200 {
+            let old = pair.blocker.pos, rush = pair.rusher.pos
+            pair.move(tick:tick,line:800,center:240,ball:Point(900,240),run:tick >= 120,pass:tick < 120)
+            precondition((pair.blocker.pos-old).length < 2 && (pair.rusher.pos-rush).length < 3)
+        }
+        precondition(!pair.free && pair.blocker.pos.x > 790)
+        for hz in [30,60,120] {
+            var x = FieldCamera.origin(0,focus:800,span:960,seconds:0,reset:true)
+            precondition(x == 464)
+            var play = PassingDrill(live:true,yard:25,contest:true,scheme:4)
+            play.snapCPU(run:false,release:87,need:6)
+            for _ in 0..<hz {
+                x = FieldCamera.origin(x,focus:900,span:960,seconds:1/Double(hz),reset:false)
+                play.advance(1/Double(hz))
+            }
+            precondition(abs(x-(564-100*pow(0.95,60))) < 1e-7)
+            precondition(play.phase == .aiming && play.clockSeconds == 1)
+            for _ in 0..<(hz*3/5) { play.advance(1/Double(hz)) }
+            precondition(play.releasedAt == 87)
+        }
+        precondition(FieldCamera.origin(10,focus:50,span:960,seconds:0,reset:true) == 0)
+        precondition(FieldCamera.origin(10,focus:2400,span:960,seconds:0,reset:true) == 1640)
+        var d = Match(); d.series(25)
+        precondition(d.broadcast == nil)
+        d.broadcast = .espn
+        d.spotBall(34.8)
+        precondition(d.down == "2nd & Inches" && d.exactLine == 35 && d.stats[0].firstDowns == 0)
+        let next = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(d))
+        precondition(next.broadcast == .espn && next.defenderStats(2,team:0).tackles == 0)
+        let snap = PassingDrill(yard:next.ball,contest:true,fraction:next.spotFraction ?? 0)
+        precondition(abs(snap.scrimmage-996) < 1e-8)
+        d.spotBall(35.1); d.spotBall(45.0)
+        precondition(d.downs == 2 && d.stats[0].firstDowns == 1 && abs(d.exactLine-45.1)<1e-8)
+        d.series(91); d.spotBall(99.96)
+        precondition(d.exactBall == 99 && d.score == [0,0] && d.down == "2nd & Goal")
+        d.series(10); d.spotBall(0.2)
+        precondition(abs(d.exactBall-0.2)<1e-8 && d.score == [0,0])
+        d.downs = 4; d.spotBall(8.25)
+        precondition(d.side == 1 && d.exactBall == 91.75)
+        d.touchdown(); precondition(d.exactBall == 97 && d.exactLine == 100)
+        var keeper = PassingDrill(yard:25)
+        keeper.touchDown(.zero); keeper.drag(Point(-50,0)); keeper.drag(.zero); keeper.lift(.zero); keeper.advance(2)
+        var saved = Match(); saved.series(25)
+        precondition(saved.canStopClock(after:keeper))
+        var running = saved
+        running.resolve(keeper); saved.resolve(keeper,stopClock:1)
+        precondition(saved.clock == running.clock+5 && saved.timeouts == [3,2])
+        precondition(saved.exactBall == running.exactBall)
+        var late = Match(); late.series(25); late.quarter = 4
+        late.clock = 120+keeper.clockSeconds
+        precondition(late.wantsTimeout(after:keeper))
+        late.clock += 1
+        precondition(!late.wantsTimeout(after:keeper))
+        late.clock = 15; late.score = [0,9]
+        precondition(!late.wantsTimeout(after:keeper))
+        late.score = [0,8]
+        var human = late
+        late.resolve(keeper,cpuOffense:true)
+        human.resolve(keeper,stopClock:0)
+        precondition(late.timeouts == [2,3] && late.clock == 15-keeper.clockSeconds)
+        precondition(human.timeouts == late.timeouts && human.clock == late.clock)
+        var half = Match(); half.quarter = 2; half.clock = 45; half.series(20)
+        precondition(!half.wantsTimeout(after:keeper))
+        half.series(21); precondition(half.wantsTimeout(after:keeper))
+        half.timeouts[0] = 0
+        precondition(!half.wantsTimeout(after:keeper))
+        print("Camera, taps, run cycle, blocking continuity, release timing and fractional spots passed")
+    }
+
+    // Full-length model exercise. Check invariants, never a random final score.
+    static func exhibition() {
+        let teams = [Campus.team(64),Campus.team(35)]
+        precondition(teams.map { $0.name } == ["Texas","Florida State"])
+        var game = Match(minutes:1,receive:1)
+        var snaps = [0,0], periods = Set<Int>()
+        for turn in 0..<300 {
+            if game.stage == .final { break }
+            periods.insert(game.quarter)
+            if game.stage == .receive { game.simulateKickoff(distance:60,seconds:4); continue }
+            if game.stage == .conversion { game.kick(good:true); continue }
+            // Exercise both halves of overtime if regulation ended level.
+            if game.ot { game.kick(good:game.otHalf == 0); continue }
+            if game.downs == 4 {
+                if game.ball >= 65 { game.kick(good:true) } else { game.punt(39) }
+                continue
+            }
+            let side = game.side, a = teams[side].offense, d = teams[1-side].defense
+            snaps[side] += 1
+            var p = PassingDrill(concept:turn%PassingDrill.playNames.count,strength:a,live:true,
+                                 yard:game.ball,contest:true,scheme:turn%5,speed:a,edge:a-d,
+                                 formation:turn%10,flipped:turn%2==1,hash:game.hashOffset ?? 0,
+                                 fraction:game.spotFraction ?? 0)
+            if side == 1 {
+                p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance,down:game.downs)
+                p.control(Point(-32,6)); p.advance(0.65); p.tackle()
+                p.switchPlayer(now:Double(turn)); p.releaseControl(flick:false)
+            } else if snaps[side]%4 == 2 {
+                p.giveBall(); p.advance(1); p.moveRunner(Point(0,32))
+            } else {
+                p.touchDown(.zero); p.drag(Point(-54,14)); p.advance(1.15)
+                if snaps[side]%4 == 3 { p.drag(.zero) }
+                p.lift(Point(-54,14),errorOverride:0)
+            }
+            p.advance(30)
+            precondition(p.phase == .dead && p.result != nil)
+            let previous = game
+            game.resolve(p)
+            if let slot = p.interceptor ?? p.tackler, !previous.tryPlay {
+                let before = previous.defenderStats(slot,team:1-side)
+                let after = game.defenderStats(slot,team:1-side)
+                precondition(after.tackles == before.tackles + (p.tackler == nil ? 0:1))
+                precondition(after.picks == before.picks + (p.result == .pick ? 1:0))
+                precondition(after.sacks == before.sacks + (p.result == .sack ? 1:0))
+            }
+            precondition((1...4).contains(game.downs) && game.clock >= 0 && game.clock <= 60)
+        }
+        precondition(game.stage == .final && periods.isSuperset(of:[1,2,3,4]) && snaps.min()! > 0)
+        print("Scripted Texas–Florida State model game, snaps",snaps,"final",game.score)
+    }
+
     static func main() throws {
+        try gameplayChecks(); exhibition()
         liveChecks()
         checkBallSkills(); specialTeams(); try kickoffChecks()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)

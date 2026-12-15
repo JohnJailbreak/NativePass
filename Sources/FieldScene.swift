@@ -2,6 +2,10 @@ import Combine
 import SpriteKit
 import UIKit
 
+private extension FieldArt {
+    var ballIndex: Int { (Int(ballKey.dropFirst(4)) ?? 1)-1 }
+}
+
 private extension Point {
     var cg: CGPoint { CGPoint(x: x, y: y) }
     init(_ location: CGPoint) { self.init(Double(location.x), Double(location.y)) }
@@ -34,6 +38,9 @@ final class FieldScene: SKScene, ObservableObject {
     private var defending = false
     private var steerEnabled = true
     private var cpuTicks = 0
+    private var cpuNeed = 10, cpuDown = 1
+    private var taps = TouchSequence()
+    private var travel = 0.0
     private var yardLine = 2000.0
     private var stripes = [SKSpriteNode]()
     private var runnerStart = Point.zero
@@ -71,32 +78,41 @@ final class FieldScene: SKScene, ObservableObject {
         midfield.size = CGSize(width:106,height:106)
         for (i,sign) in signs.enumerated() {
             let t = i == 0 ? (visitor ?? team):team
-            sign.text = String((t.mascot.isEmpty ? t.name:t.mascot).uppercased().prefix(16))
+            let caption = i == 0 && visitor == nil ? t.name:t.mascot
+            sign.text = String((caption.isEmpty ? t.name:caption).uppercased().prefix(16))
             sign.fontColor = FieldArt.color(t.trim)
             sign.fontSize = min(28,CGFloat(260)/CGFloat(max(1,sign.text?.count ?? 1)))
         }
         snow.isHidden = condition != 2
         snow.texture = condition == 2 ? snowCover(team.id):nil
-        shade.alpha = condition == 3 ? 0.30 : (condition == 1 ? 0.16 : 0)
+        // At 47% opacity this leaves the wet turf close to #60684E, the
+        // mid-field sample from the rainy Texas–Florida State recording.
+        shade.color = FieldArt.color(condition == 1 ? 0x54395e:0x06122a)
+        shade.alpha = condition == 3 ? 0.23 : (condition == 1 ? 0.47 : 0)
         weather?.removeFromParent()
         weather = nil
         if condition == 1 || condition == 2 {
             let rain = condition == 1
             let e = SKEmitterNode()
-            e.particleBirthRate = rain ? 320:80
-            e.particleLifetime = rain ? 0.65:4
-            e.particleSpeed = rain ? 530:80
-            e.emissionAngle = -.pi/2 - 0.16
+            // Rain falls vertically at 1.8...4.5 room units per 60 Hz tick.
+            // Convert to the half-scale scene. Vary the depth of each shower.
+            e.particleBirthRate = rain ? 185:80
+            e.particleLifetime = rain ? 2.35:4
+            e.particleLifetimeRange = rain ? 1.6:0
+            e.particleSpeed = rain ? 94.5:80
+            e.particleSpeedRange = rain ? 81:0
+            e.emissionAngle = rain ? -.pi/2 : -.pi/2 - 0.16
             e.particleColor = .white
-            e.particleAlpha = rain ? 0.4:0.75
-            e.particleSize = CGSize(width:rain ? 0.7:1.5,height:rain ? 7:1.5)
+            e.particleAlpha = rain ? 0.32:0.75
+            e.particleSize = CGSize(width:rain ? 0.8:1.5,height:rain ? 4:1.5)
             e.position = CGPoint(x:size.width/2,y:275)
-            e.particlePositionRange = CGVector(dx:900,dy:18)
+            e.particlePositionRange = CGVector(dx:rain ? size.width:900,dy:18)
+            if rain { e.advanceSimulationTime(3.2) }
             e.zPosition = 31; addChild(e); weather = e
         }
     }
 
-    func play(_ play: PassingDrill, side: Int, defense: Bool, line: Int, labels: [String], steer: Bool, down: Int = 1, need: Int = 10) {
+    func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, down: Int = 1, need: Int = 10) {
         special = false
         model = play
         contest = true
@@ -108,6 +124,7 @@ final class FieldScene: SKScene, ObservableObject {
         concept = play.concept
         names = labels
         cpuRun = Double.random(in:0..<1) >= SkillMove.passChance(down,need)
+        cpuNeed = need; cpuDown = down
         cpuTicks = Int.random(in:75...140)
         if defense && !cpuRun && play.shownCall == 0 {
             let level = 3-play.level
@@ -119,7 +136,8 @@ final class FieldScene: SKScene, ObservableObject {
         begin()
     }
     private func begin() {
-        frames = []; kickHeard = false
+        frames = contest ? [model] : []; kickHeard = false
+        taps = TouchSequence()
         finalFrame = nil
         replaying = false
         mainTouch = nil; modeTouch = nil; steerOrigin = nil
@@ -130,6 +148,7 @@ final class FieldScene: SKScene, ObservableObject {
     }
     func switchPlayer() {
         guard defending, !replaying, screen == .playing else { return }
+        taps = TouchSequence()
         model.switchPlayer(now:CACurrentMediaTime())
     }
     func tackle() { model.tackle() }
@@ -160,6 +179,8 @@ final class FieldScene: SKScene, ObservableObject {
     private let bottomPanel = SKSpriteNode(color: FieldArt.color(0x0b2543), size: CGSize(width: 320, height: 17))
     private let gold = FieldArt.color(0xffd052)
     private var zoom = 2.0
+    var cameraZoom = false
+    private var gestureScale = 2.0
     private var cameraOrigin = Point.zero
 
     override init(size: CGSize) {
@@ -234,11 +255,11 @@ final class FieldScene: SKScene, ObservableObject {
             n.fontSize = 12; n.zPosition = 13; n.fontColor = .black
             turf.addChild(n)
         }
-        for (x, color) in [(1800, 0x1579eb), (2000, 0xffcb1b)] {
-            let stripe = SKSpriteNode(color: FieldArt.color(color), size: CGSize(width: 3, height: 336))
+        for (x, color) in [(1800, 0x0000ff), (2000, 0xffff00)] {
+            let stripe = SKSpriteNode(color: FieldArt.color(color), size: CGSize(width: 2, height: 339))
             stripe.position = CGPoint(x: CGFloat(x), y: 240)
             stripe.zPosition = 1
-            stripe.alpha = 0.8
+            stripe.alpha = 0.6
             turf.addChild(stripe); stripes.append(stripe)
         }
         routes.zPosition = 2
@@ -256,7 +277,7 @@ final class FieldScene: SKScene, ObservableObject {
             setPose(badge,art.pose("star_s"))
             setPose(outline,art.pose("stand_highlight"))
             for n in [badge,outline] {
-                n.colorBlendFactor = 1; n.color = FieldArt.color(0xe9e822)
+                n.colorBlendFactor = 1; n.color = FieldArt.color(0xffff00)
                 n.isHidden = true; turf.addChild(n)
             }
             badge.zPosition = 14
@@ -352,6 +373,7 @@ final class FieldScene: SKScene, ObservableObject {
 
     func pauseGame() {
         guard screen == .playing else { return }
+        taps = TouchSequence()
         if defending { model.control(.zero) }
         else if model.phase == .aiming || model.phase == .ready { model.cancelGesture() }
         mainTouch = nil
@@ -393,11 +415,11 @@ final class FieldScene: SKScene, ObservableObject {
             path.addLine(to: (end - normal).cg)
             for back in [true, false] {
                 let line = SKShapeNode(path: path)
-                line.strokeColor = back ? .black : (i == 4 ? FieldArt.color(0x83baff) : FieldArt.color(0x64e163))
-                line.alpha = back ? 0.6 : 0.98
+                line.strokeColor = back ? .black : (i == 4 ? FieldArt.color(0x74a4ff) : FieldArt.color(0x56d856))
+                line.alpha = back ? 0.5 : 1
                 line.lineJoin = .round
                 line.lineCap = .round
-                line.lineWidth = back ? 5 : 5
+                line.lineWidth = 5
                 line.isAntialiased = false
                 line.position.y = back ? -2 : 0
                 line.zPosition = back ? 0 : 0.1
@@ -416,19 +438,17 @@ final class FieldScene: SKScene, ObservableObject {
             followKick(max(260,k.ball.x-lead))
             return
         }
-        // The live field stays at the same scale from snap through contact.
-        // At 16:9 the viewport spans 48 yards. The drill keeps its own zoom.
         if contest {
-            zoom = 540 / Double(size.height)
+            let full = 540 / Double(size.height)
+            let scale = FieldCamera.zoom(zoom/full,enabled:cameraZoom,aiming:aiming,
+                                         furthest:farthest,seconds:delta,reset:reset)
+            zoom = full*scale
             let span = Double(size.width)*zoom
-            let center: Double
-            if model.phase == .ready { center = model.scrimmage }
-            else if aiming || model.phase == .exchange {
-                center = model.qb.pos.x+span*0.17
-            } else { center = ball.x+min(span*0.15,max(0,model.runnerMotion.x*42)) }
-            let target = max(0,min(2600-span,center-span/2))
-            let gain = reset ? 1.0:1-pow(0.94,delta*60)
-            cameraOrigin = Point(cameraOrigin.x+(target-cameraOrigin.x)*gain,0)
+            let origin = FieldCamera.origin(cameraOrigin.x,focus:ball.x,span:span,seconds:delta,reset:reset)
+            let center = aiming ? 240 : 240+(ball.y-240)*0.5
+            let gain = reset ? 1 : 1-pow(0.95,max(0,delta)*60)
+            let y = cameraOrigin.y+(center-270*scale-cameraOrigin.y)*gain
+            cameraOrigin = Point(origin,max(0,min(540*(1-scale),y)))
             positionCamera()
             return
         }
@@ -455,7 +475,8 @@ final class FieldScene: SKScene, ObservableObject {
     }
     private func input(_ touch: UITouch) -> Point {
         let v = touch.location(in:self)
-        return Point(leftward ? size.width-v.x:v.x,v.y)
+        let origin = leftward ? Point(size.width,0) : .zero
+        return origin+SkillMove.fieldInput(Point(v),leftward:leftward)
     }
 
     override func update(_ currentTime: TimeInterval) {
@@ -464,29 +485,31 @@ final class FieldScene: SKScene, ObservableObject {
         lastTime = currentTime
         if replaying {
             replayTime += dt * 0.78
-            guard let last = frames.last, replayTime*60 < Double(last.ticks)+9 else { stopReplay(); return }
+            guard let last = frames.last, replayTime*60 < Double(last.ticks)+40 else { stopReplay(); return }
             // Look up by simulation time, including frames recorded after a slow display refresh.
             while replayIndex+1 < frames.count && Double(frames[replayIndex+1].ticks) <= replayTime*60 {
                 replayIndex += 1
             }
             model = frames[replayIndex]
-            pan(reset:replayIndex == 0,delta:dt); render()
+            pan(reset:replayIndex == 0,delta:dt*0.78); render()
             return
         }
         if model.phase == .dead || model.phase == .ready {
             idle += dt
-            if contest && (model.phase == .ready || idle < 1.25 || model.result == .touchdown) { render() }
+            if contest && (model.phase == .ready || idle < 1.25 || model.result == .touchdown) {
+                pan(reset:false,delta:dt)
+                render()
+            }
             return
         }
         if contest && preSnap { preSnap = false }
-        if defending && model.phase == .aiming && model.ticks >= cpuTicks { model.throwCPU() }
         model.advance(dt * timeScale)
         if contest {
             if let k = model.kickoff, !kickHeard, model.ticks >= k.contact {
                 Audio.shared.cue("kick",0.8); kickHeard = true
             }
             if model.phase == .dead || (frames.last?.ticks ?? -2) + 2 <= model.ticks { frames.append(model) }
-            if elapsed != model.liveTicks/60 { elapsed = model.liveTicks/60 }
+            if elapsed != model.clockSeconds { elapsed = model.clockSeconds }
             if model.phase == .dead { finalFrame = model; endPlay = true }
         }
         if model.phase == .dead {
@@ -497,7 +520,7 @@ final class FieldScene: SKScene, ObservableObject {
             steerOrigin = nil
             idle = 0
         }
-        pan(reset: false, delta: dt)
+        pan(reset: false, delta: dt*timeScale)
         render()
     }
 
@@ -520,10 +543,14 @@ final class FieldScene: SKScene, ObservableObject {
         frames.append(model); render()
     }
 
+    private var recoveryTicks: Int {
+        if replaying { return max(0,Int(replayTime*60)-model.ticks) }
+        return Int(min(2,idle)*60)
+    }
     private func showFall(_ i: Int, _ p: Point, age: Int, ball: Bool, facing: Double, away: Bool = true) {
-        let base = age < 36 ? "falling":(age < 54 ? "getup":"stand")
+        let base = age < 40 ? "falling":(age < 70 ? "getup":"stand")
         let key = base + (ball ? "_ball":"")
-        let frame = age < 36 ? min(1,max(0,age)/9):min(1,max(0,age-36)/9)
+        let frame = age < 40 ? max(0,age)/20:(age < 70 ? (age-40)/15:0)
         showPlayer(i,p,key,frame:frame,facing:facing,away:away)
     }
     private func showCarrier(_ index: Int, _ runner: Runner, down: Bool, age: Int) {
@@ -533,20 +560,23 @@ final class FieldScene: SKScene, ObservableObject {
             showFall(index,pos,age:age,ball:model.spill == nil,facing:facing,away:false)
         } else if model.diving || (down && !model.outOfBounds) {
             if down && age >= 21 {
-                showPlayer(index,pos,age < 39 ? "getup_ball":"stand_ball",frame:max(0,age-21)/9,facing:facing)
+                showPlayer(index,pos,age < 51 ? "getup_ball":"stand_ball",frame:min(1,(age-21)/15),facing:facing)
             } else {
                 showPlayer(index,pos,"dive_ball",frame:down ? 2:model.diveFrame,facing:facing)
             }
+        } else if model.stutter > 0 {
+            let frame = (SkillMove.stutterTicks-model.stutter)*8/60
+            showPlayer(index,pos,"jockey",frame:min(3,frame),facing:facing)
         } else if model.result == .touchdown {
-            showPlayer(index,pos,"celebrate",frame:Int(idle*2),facing:facing)
+            showPlayer(index,pos,"celebrate",frame:age/30,facing:facing)
         } else if model.truck > 0 || t-model.truckAt < 15 {
             let a = model.truck > 0 ? 20-model.truck:20+t-model.truckAt
-            showPlayer(index,pos,"stiffarm",frame:min(5,a/6),facing:facing)
-        } else if model.catchHigh && afterCatch < 18 {
-            showPlayer(index,pos,"jump_catch_ball",frame:min(4,2+afterCatch/6),facing:facing)
+            showPlayer(index,pos,"stiffarm",frame:min(5,a*8/60),facing:facing)
+        } else if model.catchHigh && afterCatch < 23 {
+            showPlayer(index,pos,"jump_catch_ball",frame:min(4,2+afterCatch*8/60),facing:facing)
         } else {
-            let still = model.stutter > 0 || model.phase == .dead
-            showPlayer(index,pos,still ? "stand_ball":"run_ball",frame:t*8/60,facing:facing)
+            let still = model.phase == .dead
+            showPlayer(index,pos,still ? "stand_ball":"run_ball",frame:runner.runFrame,facing:facing)
         }
     }
 
@@ -555,22 +585,22 @@ final class FieldScene: SKScene, ObservableObject {
         let dead = model.phase == .dead, caught = k.received != nil
         for node in dots+dotShadows { node.isHidden = true }
         let runner = model.receivers[4]
-        if caught { showCarrier(0,runner,down:dead && model.result == .keeper && !model.outOfBounds,age:Int(idle*60)) }
-        else { showPlayer(0,runner.pos,runner.velocity.length < 0.12 ? "stand":"run",frame:model.ticks*8/60,facing:runner.facing) }
+        if caught { showCarrier(0,runner,down:dead && model.result == .keeper && !model.outOfBounds,age:recoveryTicks) }
+        else { showPlayer(0,runner.pos,runner.velocity.length < 0.12 ? "stand":"run",frame:runner.runFrame,facing:runner.facing) }
         for i in 0..<10 {
             let blocker = k.blockers[i], defender = model.coverage[i]
             let paired = k.engaged[i] > 0
             let job = t <= 0 ? "stand":(paired ? "wrestle":"run")
-            showPlayer(1+i,blocker.pos,k.engaged[i] < 0 ? "stand":job,frame:model.ticks/6,facing:blocker.facing)
-            showPlayer(11+i,defender.pos,job,frame:model.ticks/6,facing:defender.facing,away:true)
+            showPlayer(1+i,blocker.pos,k.engaged[i] < 0 ? "stand":job,frame:paired ? model.ticks/15:blocker.runFrame,facing:blocker.facing)
+            showPlayer(11+i,defender.pos,job,frame:paired ? model.ticks/15:defender.runFrame,facing:defender.facing,away:true)
         }
         let kicker = model.coverage[10]
         let kickPose = t < -18 ? "stand":(t < 0 ? "kick1":(t < 15 ? "kick2":"run"))
-        showPlayer(21,kicker.pos,kickPose,frame:max(0,t+18)/5,facing:kicker.facing,away:true)
+        showPlayer(21,kicker.pos,kickPose,frame:t < 15 ? max(0,t+18)/5:kicker.runFrame,facing:kicker.facing,away:true)
         if !dead && !replaying { ring(0,runner.pos,0xffffff,32,0.68) }
         if dead, let i = model.tackler, i < 10 {
             let r = model.coverage[i]
-            showFall(11+i,r.pos,age:Int(idle*60),ball:false,facing:r.facing)
+            showFall(11+i,r.pos,age:recoveryTicks,ball:false,facing:r.facing)
         }
         star.isHidden = dead || replaying
         star.position = (runner.pos+Point(0,40)).cg
@@ -610,7 +640,7 @@ final class FieldScene: SKScene, ObservableObject {
         let qb = model.qb.pos
         let mesh = model.phase == .exchange
         let exchangeAge = t-model.exchangeAt
-        let settle = dead ? Int(min(2,idle)*60):0
+        let settle = dead ? recoveryTicks:0
         let down = (dead && model.result != .touchdown && !model.outOfBounds && model.result != .touchback)
         let spilled = model.spill != nil
         let fallAge = spilled ? t-model.spillAt+settle:settle
@@ -619,10 +649,10 @@ final class FieldScene: SKScene, ObservableObject {
         if defending && visibleArt && !dead {
             for i in model.coverage.indices where model.motion[i].down == 0 {
                 let selected = !ready && model.defender == i
-                ring(i,model.coverage[i].pos,selected ? 0xff4444:0x82aaff,44,ready || selected ? 0.91:0.22)
+                ring(i,model.coverage[i].pos,selected ? 0xff4040:0x74a4ff,selected ? 48.8:44,ready ? 1:(selected ? 0.6:0.3))
             }
         }
-        if highlight && !defending { ring(7,model.receivers[4].pos,0x82aaff,44,0.91) }
+        if highlight && !defending { ring(7,model.receivers[4].pos,0x74a4ff,44,1) }
         if contest && !air && !dead && !spilled && visibleArt {
             ring(defending ? 7:6,model.ballSpot,0xffffff,32,0.68)
         }
@@ -633,12 +663,13 @@ final class FieldScene: SKScene, ObservableObject {
         } else if mesh || exchangeAge < 23 {
             showPlayer(0,qb,"handoff",frame:mesh ? 0:1)
         } else if aiming {
-            let long = (model.pull?.vector.length ?? 0) > 85
-            showPlayer(0,qb,long && t > 30 ? "qb_aim":"qb_walk",frame:t/10)
+            // The aim strip indexes the selected ball, not elapsed time.
+            let set = t > 30 && model.qb.velocity.length < 0.3
+            showPlayer(0,qb,set ? "qb_aim":"qb_walk",frame:set ? art.ballIndex : t/10)
         } else if model.result == .sack {
-            showFall(0,qb,age:settle,ball:true,facing:1)
+            showFall(0,qb,age:settle,ball:true,facing:1,away:false)
         } else if spilled {
-            showPlayer(0,qb,"run",frame:t*8/60,facing:model.qb.facing)
+            showPlayer(0,qb,"run",frame:model.qb.runFrame,facing:model.qb.facing)
         } else {
             showPlayer(0,qb,model.flight != nil && t-model.releasedAt < 14 ? "qb_throw":"stand")
         }
@@ -653,7 +684,7 @@ final class FieldScene: SKScene, ObservableObject {
                 showPlayer(n,r.pos,"jump_catch",frame:f.height > 34 ? 0:1,facing:r.facing)
             } else {
                 let pose = ready || r.velocity.length < 0.13 || dead ? "stand":"run"
-                showPlayer(n,r.pos,pose,frame:t*8/60,facing:r.facing)
+                showPlayer(n,r.pos,pose,frame:r.runFrame,facing:r.facing)
             }
         }
         for i in 5...8 {
@@ -668,8 +699,12 @@ final class FieldScene: SKScene, ObservableObject {
             } else if (dead || spilled) && i == model.tackler {
                 showFall(n,db.pos,age:fallAge,ball:false,facing:db.facing)
             } else if motion.down > 0 {
-                let age = motion.down > 40 ? 52-motion.down:40-motion.down+12
-                showFall(n,db.pos,age:age,ball:false,facing:db.facing)
+                let remaining = motion.down-settle
+                if motion.missedDive && remaining > 30 {
+                    showPlayer(n,db.pos,"dive",frame:2,facing:db.facing,away:true)
+                } else {
+                    showFall(n,db.pos,age:70-remaining,ball:false,facing:db.facing)
+                }
             } else if motion.dive > 0 {
                 showPlayer(n,db.pos,"dive",frame:min(2,(23-motion.dive)*8/60),facing:db.facing,away:true)
             } else if motion.jump > 0 {
@@ -677,7 +712,7 @@ final class FieldScene: SKScene, ObservableObject {
             } else {
                 let backpedal = aiming && i < 2 && i != model.defender
                 let look = ready || dead || db.velocity.length < 0.1 ? "stand":(backpedal ? "jockey":"run")
-                showPlayer(n,db.pos,look,frame:t*8/60,facing:ready || backpedal ? -1:db.facing,away:true)
+                showPlayer(n,db.pos,look,frame:db.runFrame,facing:ready || backpedal ? -1:db.facing,away:true)
             }
         }
         if contest {
@@ -687,19 +722,19 @@ final class FieldScene: SKScene, ObservableObject {
                     showFall(9+i,pair.blocker.pos,age:t-pair.release+settle,ball:false,facing:1,away:false)
                 } else {
                     let key = ready ? "lineman":(pair.free ? (dead ? "stand_bulky":"run_bulky"):"wrestle_bulky")
-                    showPlayer(9+i,pair.blocker.pos,key,frame:ready ? 1:(pair.free ? t*8/60:frame),facing:pair.blocker.facing)
+                    showPlayer(9+i,pair.blocker.pos,key,frame:ready ? 1:(pair.free ? pair.blocker.runFrame:frame),facing:pair.blocker.facing)
                 }
                 let r = pair.rusher
                 if model.tackler == i+7 && (dead || spilled) {
                     showFall(14+i,r.pos,age:fallAge,ball:false,facing:r.facing)
                 } else {
                     let key = ready ? "lineman":(pair.free ? (dead ? "stand_bulky":"run_bulky"):"wrestle_bulky")
-                    showPlayer(14+i,r.pos,key,frame:ready ? 1:(pair.free ? t*8/60:frame),facing:r.facing,away:true)
+                    showPlayer(14+i,r.pos,key,frame:ready ? 1:(pair.free ? r.runFrame:frame),facing:r.facing,away:true)
                 }
             }
             let blocking = model.pickup.contains(5)
             let centerPose = blocking ? "wrestle_bulky":(model.centerBlock.velocity.length > 0.1 && !dead ? "run_bulky":"stand_bulky")
-            showPlayer(13,model.centerBlock.pos,ready ? "lineman":centerPose,frame:ready ? 1:(blocking ? t/15:t*8/60))
+            showPlayer(13,model.centerBlock.pos,ready ? "lineman":centerPose,frame:ready ? 1:(blocking ? t/15:model.centerBlock.runFrame))
         } else {
             for i in 0..<5 {
                 let p = Point(model.scrimmage-12,240+14*Double(i-2))
@@ -712,12 +747,12 @@ final class FieldScene: SKScene, ObservableObject {
             }
         }
         if highlight || (contest && !dead && visibleArt) {
-            let pulse = CGFloat(0.62+0.36*sin(idle*6))
+            let pulse = CGFloat(0.68+0.32*cos(idle*6))
             for i in players.indices where !players[i].isHidden {
                 let p = players[i]
                 let n = outlines[i]
                 n.position = p.position; n.xScale = p.xScale; n.zPosition = p.zPosition-0.01
-                n.isHidden = !highlight || (9...17).contains(i)
+                n.isHidden = !highlight
                 n.alpha = pulse
                 stars[i].position = CGPoint(x:p.position.x,y:p.position.y+39)
                 stars[i].alpha = ready ? pulse:0.92
@@ -731,6 +766,7 @@ final class FieldScene: SKScene, ObservableObject {
             let age = spilled ? t-model.spillAt:min(sinceTruck,sinceCatch)
             if age < 34 {
                 callout.isHidden = false
+                callout.alpha = CGFloat(min(1,Double(34-age)/18))
                 callout.text = spilled ? "Fumble!" : (sinceTruck < sinceCatch ? "TRUCKED!":"Caught!")
                 callout.position = (model.ballSpot+Point(0,47+Double(age)*0.65)).cg
                 callout.xScale = leftward ? -1:1
@@ -758,7 +794,8 @@ final class FieldScene: SKScene, ObservableObject {
             football.zRotation = CGFloat(atan2(f.heading.y * f.speed + f.vertical, f.heading.x * f.speed))
         }
         if contest {
-            topPanel.isHidden = !aiming || defending || replaying
+            // Keep the default passing lane clear of the UIKit pause button.
+            topPanel.isHidden = !aiming || defending || replaying || (model.mode == .normal && model.pull?.keeper != true)
             topLabel.isHidden = topPanel.isHidden
             topLabel.text = model.pull?.keeper == true ? "QB RUN" : model.mode.rawValue
             return
@@ -794,16 +831,20 @@ final class FieldScene: SKScene, ObservableObject {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             if replaying || (contest && model.phase == .dead) || (model.returning && model.phase == .inFlight) { return }
             if defending {
+                gestureScale = zoom
+                let spot = input(touch)*gestureScale
+                let viewPoint = Point(touch.location(in:view))
+                if model.phase != .ready && taps.paired(touch.timestamp,at:viewPoint) { model.tackle() }
                 if mainTouch != nil { continue }
-                let spot = input(touch)
                 if model.phase == .ready {
                     let field = Point(touch.location(in:turf))
                     let positions = model.coverage
                     let i = positions.indices.min { (positions[$0].pos-field).length < (positions[$1].pos-field).length } ?? 0
                     guard (positions[i].pos-field).length < 38 else { continue }
                     model.select(i)
-                    model.snapCPU(run:cpuRun)
-                } else if touch.tapCount >= 2 { model.tackle() }
+                    model.snapCPU(run:cpuRun,release:cpuTicks,need:cpuNeed,down:cpuDown)
+                    _ = taps.paired(touch.timestamp,at:viewPoint)
+                }
                 runnerTime = touch.timestamp; floated = false
                 mainTouch = touch; steerOrigin = spot
                 continue
@@ -818,11 +859,12 @@ final class FieldScene: SKScene, ObservableObject {
                     model.giveBall()
                 }
                 if model.phase == .running {
-                    runnerStart = spot; runnerTime = touch.timestamp
+                    gestureScale = zoom
+                    runnerStart = spot*gestureScale; runnerTime = touch.timestamp
                     startingHeading = model.drive
-                    if steerEnabled && touch.tapCount >= 2 { model.moveRunner(Point(1,0)) }
+                    travel = 0; floated = false
                     mainTouch = touch
-                    steerOrigin = spot
+                    steerOrigin = runnerStart
                 } else if model.phase == .ready {
                     mainTouch = touch
                     model.touchDown(spot)
@@ -837,10 +879,12 @@ final class FieldScene: SKScene, ObservableObject {
         guard screen == .playing, let touch = mainTouch, touches.contains(touch) else { return }
         let point = input(touch)
         if let origin = steerOrigin {
-            let offset = point - origin
+            let room = point*gestureScale
+            let offset = room-origin
+            if !defending { travel = max(travel,(room-runnerStart).length) }
             if offset.length > SkillMove.stickRadius {
                 floated = true
-                steerOrigin = point-offset.unit*SkillMove.stickRadius
+                steerOrigin = room-offset.unit*SkillMove.stickRadius
             }
             if defending { model.control(offset,floated:floated) }
             else if steerEnabled || !contest { model.steer(offset) }
@@ -857,12 +901,23 @@ final class FieldScene: SKScene, ObservableObject {
             if let primary = mainTouch, !touches.contains(primary) { model.secondFinger() }
         }
         if let touch = mainTouch, touches.contains(touch) {
-            if defending { model.releaseControl(flick:touch.timestamp-runnerTime < 0.18) }
+            if defending {
+                if let origin = steerOrigin {
+                    let offset = input(touch)*gestureScale-origin
+                    model.control(offset,floated:floated || offset.length > SkillMove.stickRadius)
+                }
+                model.releaseControl(flick:touch.timestamp-runnerTime <= 0.18)
+            }
             else if steerOrigin == nil { model.lift(input(touch)) }
             else if contest {
-                let flick = input(touch)-runnerStart
-                if SkillMove.flick(flick.length,touch.timestamp-runnerTime) {
+                let flick = input(touch)*gestureScale-runnerStart
+                let seconds = touch.timestamp-runnerTime
+                if SkillMove.flick(flick.length,seconds,steering:steerEnabled) {
                     model.moveRunner(flick,restore:startingHeading)
+                } else if steerEnabled && seconds < 0.16 {
+                    if max(travel,flick.length) >= 12 {
+                        model.moveRunner(.zero,restore:startingHeading)
+                    } else if taps.paired(touch.timestamp) { model.moveRunner(Point(1,0)) }
                 }
             }
             mainTouch = nil
@@ -878,6 +933,7 @@ final class FieldScene: SKScene, ObservableObject {
         mainTouch = nil
         modeTouch = nil
         steerOrigin = nil
+        taps = TouchSequence()
         if defending { model.control(.zero) } else { model.cancelGesture() }
         render()
     }
@@ -958,8 +1014,8 @@ final class FieldScene: SKScene, ObservableObject {
         }
         crowdNode.removeAllActions()
         crowdNode.texture = frames[0]
-        crowdNode.color = rgba(0x243457)
-        crowdNode.colorBlendFactor = 0.22
+        crowdNode.color = rgba(weather == 1 ? 0x202e5c:0x252e94)
+        crowdNode.colorBlendFactor = weather == 1 ? 0.69:(weather == 0 ? 0.22:0.08)
         crowdNode.run(.repeatForever(.animate(with:frames,timePerFrame:0.34,resize:false,restore:false)))
     }
     // Repaint the playing surface but retain the supplied sideline and stands.
@@ -1013,35 +1069,60 @@ final class FieldScene: SKScene, ObservableObject {
             func fill(_ rect: CGRect,_ color: Int,_ alpha: CGFloat = 1) {
                 c.setFillColor(rgba(color).withAlphaComponent(alpha).cgColor); c.fill(rect)
             }
-            fill(box(0,0,1300,237),0x264364,0.3)
-            fill(box(45,27,1210,181),0xb9c6c2)
-            fill(box(50,33,1200,169),0x53774b)
-            fill(box(50,33,100,169),(visitor ?? team).color,0.91)
-            fill(box(1150,33,100,169),team.color,0.91)
-            var dice = Dice(value:UInt64(team.id))
-            let colors = [0x293d32,0x233724,0xcce1d2]
-            for _ in 0..<17300 {
-                let x = 50+dice.draw(1200), y = 33+dice.draw(169)
-                fill(box(CGFloat(x),CGFloat(y),1,1),colors[dice.draw(3)],0.10)
+            // Match the recorded daylight surface before applying rain, night or snow.
+            // Bake the staggered turf pixels once, in the same grid as the sideline art.
+            fill(box(0,0,1300,237),0x142441,0.14)
+            let chalk = 0xe8eed3
+            fill(box(45,27,1210,181),0xd7e1be)
+            fill(box(50,33,1200,169),0x6b923f)
+            fill(box(50,33,100,169),(visitor ?? team).color,0.86)
+            fill(box(1150,33,100,169),team.color,0.86)
+            for y in stride(from:34,to:202,by:2) {
+                let even = y%4 == 0
+                c.setFillColor(rgba(even ? 0x263a15:0xe1f798).withAlphaComponent(even ? 0.19:0.12).cgColor)
+                for x in stride(from:even ? 50:52,to:1250,by:4) {
+                    c.fill(box(CGFloat(x),CGFloat(y),1,1))
+                }
             }
-            let chalk = 0xbecac8
+            // The long bench at the near sideline is bounded by the two 20s.
+            fill(box(350,208,600,8),team.trim,0.85)
+            fill(box(350,216,600,8),team.color,0.88)
+            for x in stride(from:345,to:955,by:6) {
+                fill(box(CGFloat(x),228,3,1),chalk,0.78)
+            }
             for j in 0...100 {
                 let x = CGFloat(150+10*j)
-                if j%5 == 0 { fill(box(x,33,1,169),chalk,0.82) }
+                if j%5 == 0 { fill(box(x,33,1,169),chalk,0.78) }
+                if j == 20 || j == 80 {
+                    fill(box(x-1,33,2,169),team.color,0.82)
+                }
                 for y in [33,86,147,199] { fill(box(x,CGFloat(y),1,3),chalk) }
             }
+            // Stencil each digit on its own side of the stripe, leaving the
+            // yard line visible through the middle of the pair.
+            let digits = [
+                ["1111","1001","1001","1001","1001","1001","1111"],
+                ["0010","0110","0010","0010","0010","0010","0111"],
+                ["1111","0001","0001","1111","1000","1000","1111"],
+                ["1111","0001","0001","0111","0001","0001","1111"],
+                ["1001","1001","1001","1111","0001","0001","0001"],
+                ["1111","1000","1000","1111","0001","0001","1111"]
+            ]
             for i in 1...9 {
                 for side in 0...1 {
                     c.saveGState()
                     c.translateBy(x:CGFloat(150+100*i),y:side==0 ? 61:174)
                     if side == 0 { c.rotate(by:.pi) }
-                    let label = String(10*min(i,10-i)) as NSString
-                    let attrs: [NSAttributedString.Key:Any] = [.font:UIFont(name:"PixelPurl",size:24) ?? pixel(12),.foregroundColor:rgba(chalk)]
-                    let sz = label.size(withAttributes:attrs)
-                    label.draw(at:CGPoint(x:-sz.width/2,y:-sz.height/2),withAttributes:attrs)
+                    for (j,digit) in [min(i,10-i),0].enumerated() {
+                        for (y,row) in digits[digit].enumerated() {
+                            for (x,bit) in row.enumerated() where bit == "1" {
+                                fill(box(CGFloat((j == 0 ? -6:2)+x),CGFloat(y*2-7),1,2),chalk)
+                            }
+                        }
+                    }
                     if i != 5 {
                         let dx: CGFloat = ((i < 5) != (side == 0)) ? -1:1
-                        for n in 0...2 { fill(box(dx*CGFloat(13+n),CGFloat(n-2),1,CGFloat(5-n*2)),chalk) }
+                        for n in 0...2 { fill(box(dx*CGFloat(8+n),CGFloat(n-2),1,CGFloat(5-n*2)),chalk) }
                     }
                     c.restoreGState()
                 }
@@ -1122,7 +1203,7 @@ final class FieldScene: SKScene, ObservableObject {
                 let p = k.coverage[i]
                 showPlayer(6+i,p,flight ? "run":"stand",frame:frame)
                 if !k.cpu && (k.phase == .coverage || k.selected == i) {
-                    ring(i,p,k.selected == i ? 0xf64e45:0x82aaff,44,1)
+                    ring(i,p,k.selected == i ? 0xf64e45:0x74a4ff,44,1)
                 }
                 if i < 2 {
                     showPlayer(9+i,Point(k.line-min(140,k.depth-30),214+52*Double(i)),"stand")
@@ -1132,7 +1213,7 @@ final class FieldScene: SKScene, ObservableObject {
             }
             let caught = k.phase == .returning
             showPlayer(20,k.returner,caught ? "run_ball":(flight ? "run":"stand"),frame:frame,facing:-1,away:true)
-            if k.cpu && flight { ring(0,k.returner,0x82aaff,36,1) }
+            if k.cpu && flight { ring(0,k.returner,0x74a4ff,36,1) }
         }
         if !flight && k.phase != .snap {
             for i in players.indices where !players[i].isHidden && (k.punt || i != 6) {
