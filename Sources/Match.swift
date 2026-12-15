@@ -4,6 +4,7 @@ struct LineStats: Codable {
     var attempts = 0, completions = 0, yards = 0, touchdowns = 0, picks = 0
     var rush = 0, rushingTD = 0, sacks = 0, carries = 0, firstDowns = 0
     var qbRush = 0, qbTD = 0
+    var qbCarries: Int?, sackYards: Int?
     var receiving = [Int](repeating: 0, count: 5)
     var catches = [Int](repeating: 0, count: 5)
     var scores = [Int](repeating: 0, count: 5)
@@ -19,10 +20,46 @@ struct LineStats: Codable {
         touchdowns += b.touchdowns; picks += b.picks; sacks += b.sacks
         rush += b.rush; rushingTD += b.rushingTD; carries += b.carries
         qbRush += b.qbRush; qbTD += b.qbTD; firstDowns += b.firstDowns
+        qbCarries = (qbCarries ?? 0)+(b.qbCarries ?? 0)
+        sackYards = (sackYards ?? 0)+(b.sackYards ?? 0)
         for i in 0..<5 {
             receiving[i] += b.receiving[i]; catches[i] += b.catches[i]; scores[i] += b.scores[i]
         }
     }
+}
+
+// Roll once at kickoff, including the independent conference draws for
+// nonconference games. Keep the selection through replays and saved games.
+enum Broadcast: String, Codable {
+    case abc, espn, cw, fox, cbs, nbc
+
+    static func choose(_ away: School, _ home: School, awayRoll: Int = Int.random(in:0..<100),
+                       homeRoll: Int = Int.random(in:0..<100), useHome: Bool = Bool.random()) -> Broadcast {
+        if home.high || away.high { return .cbs }
+        if home.level == "D2" || away.level == "D2" { return .espn }
+        if home.id == 99 { return .nbc }
+        let same = away.conference == home.conference && home.conference != "IND"
+        let team = same || useHome ? home:away
+        let roll = same || useHome ? homeRoll:awayRoll
+        switch team.id == 99 ? "B1G":team.conference {
+        case "SEC": return .abc
+        case "ACC": return roll < 90 ? .espn:.cw
+        case "B1G": return roll < 64 ? .fox:(roll < 82 ? .cbs:.nbc)
+        case "B12": return roll < 60 ? .espn:.fox
+        case "MWC": return roll < 37 ? .cbs:(roll < 69 ? .cw:.fox)
+        case "AAC","MAC": return .espn
+        case "CUSA": return roll < 35 ? .cbs:.espn
+        case "P12": return roll < 50 ? .cw:.cbs
+        case "CAA": return roll < 95 ? .espn:.cw
+        default:
+            if team.level == "FCS" { return .espn }
+            return roll < 45 ? .espn:(roll < 65 ? .cbs:(roll < 75 ? .fox:.cw))
+        }
+    }
+}
+
+struct DefenderStats: Codable {
+    var tackles = 0, sacks = 0, picks = 0
 }
 
 struct Match: Codable {
@@ -37,6 +74,24 @@ struct Match: Codable {
     var first = 0
     // Optional for the existing save format. The direction is in stadium coordinates.
     var wind: Wind?
+    var broadcast: Broadcast?
+    // Stable defensive assignment within each team. Older saves have none.
+    private var defenders: [Int:DefenderStats]?
+    func defenderStats(_ slot: Int, team: Int) -> DefenderStats {
+        defenders?[team*11+slot] ?? DefenderStats()
+    }
+    private mutating func credit(_ play: PassingDrill) {
+        guard let slot = play.interceptor ?? play.tackler else { return }
+        let team = 1-side
+        var row = defenderStats(slot,team:team)
+        if play.interceptor != nil { row.picks += 1 }
+        else {
+            row.tackles += 1
+            if play.result == .sack { row.sacks += 1 }
+        }
+        if defenders == nil { defenders = [:] }
+        defenders?[team*11+slot] = row
+    }
     var firstLeft: Bool?
     var hashOffset: Double?
     // Preserve the old whole-yard fields for existing saves and play selection.
@@ -214,15 +269,20 @@ struct Match: Codable {
             if isTD { score[side] += 2 }
             change(25,kickoff:true); finishClock(); return
         }
+        credit(play)
         let runoff = canStopClock(after:play)
         let elapsed = max(1,(play.ticks+30)/60)
         runClock(elapsed)
-        if result == .sack { stats[index].sacks += 1; stats[index].rush += y }
+        if result == .sack {
+            stats[index].sacks += 1; stats[index].rush += y
+            stats[index].sackYards = (stats[index].sackYards ?? 0)+y
+        }
         else if play.handoff || play.carrier == -1 {
             stats[index].carries += 1; stats[index].rush += y
             if isTD { stats[index].rushingTD += 1 }
             if play.carrier == -1 {
                 stats[index].qbRush += y
+                stats[index].qbCarries = (stats[index].qbCarries ?? 0)+1
                 if isTD { stats[index].qbTD += 1 }
             }
         } else {
