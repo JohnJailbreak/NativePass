@@ -1,4 +1,4 @@
-# NativePass 0.7
+# NativePass 0.8
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -9,10 +9,16 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 1. Open **Play → Exhibition** and pick teams, uniforms and a stadium. For short games, open the wrench and choose one-minute quarters. Use **Play → Practice** for a repeatable passing drill.
 2. Tap **Kick Off** to simulate the opposing return or **Receive** to field a kick. With kick returns enabled, the returner tracks the ball automatically. Steer after the catch. Tap **Touchback** while still in your end zone to take the ball at the 25. The other team receives after halftime.
 3. Pull back against the direction of play and release to throw. When attacking left, drag down and right to lead an upper receiver. When attacking right, drag down and left. Tap with a second finger while aiming to change pass type. Slide back to the starting point and release to run with the quarterback. Tap the circled running back for a handoff.
-4. Runners advance automatically. Flick up or down to juke, back to stutter or toward the goal to dive. A forward flick into a single defender can start a truck. Direction follows the drive, so a left swipe dives when attacking left and slows you down when attacking right. With **Drag to run** on, keep a flick under 160 ms. Hold and drag to steer. On defense, choose **Call** and an optional disguise, tap a blue ring to snap, then drag to run. A released swipe keeps steering for about 0.62 seconds. Aim toward a ball carrier less than 9.25 yards away to track him for about 0.78 seconds. Tap **Switch** with another finger to cycle defenders. Double-tap to jump at a pass or dive at the ball carrier. Missed dives leave the defender on the ground. On defense or while running with the ball, tap **Stop Clock** to request a timeout if the play ends in bounds with the clock running. Tap again to cancel before the play resolves. Tap a replay to skip it.
+4. Runners advance automatically. Flick up or down to juke, back to stutter or toward the goal to dive. A forward flick into a single defender can start a truck. Direction follows the drive, so a left swipe dives when attacking left and slows you down when attacking right. With **Drag to run** on, keep a flick under 160 ms. Hold and drag to steer. On defense, choose **Call** and an optional disguise, tap a blue ring to snap, then drag to run. A released swipe keeps steering for about 0.62 seconds. Aim toward a ball carrier less than 9.25 yards away to track him for about 0.78 seconds. Tap **Switch** with another finger to cycle defenders. Double-tap to jump at a pass or dive at the ball carrier. Missed dives leave the defender on the ground. Tap a replay to skip it.
 5. On fourth down, stay on offense or take the offered kick. For a **field goal or PAT**, tap to lock power in the green, then tap to aim between the uprights. Red power skips manual aim. For a **punt**, select one of the three circled players, tap for direction, then tap for power. Drag to pursue the returner.
 6. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
 7. Tap the pause bars above the field. Use **Cam Zoom** to change the camera and **Replays** to cycle through Off, Dynamic and Every Play. The three controller rows are inactive on touch. Tap the white triangle to resume or **Game Paused** to open the box score and other match options.
+
+### After a pass
+
+**Interceptions are live.** When your defense catches the ball, your player runs toward the opposite end zone. Swipe toward that goal to dive, back to hesitate, or across the field to cut. If you throw a pick, drag to pursue with the selected player, tap **Switch** to change tacklers and double-tap to dive. The red **INTERCEPTION!** message clears while the play continues. Either team can score on the return.
+
+After a tackle, tap the field to move on or let the players get up. **Stop Clock** requests a timeout when the clock would run after the play. Tap again to cancel before the next snap or replay. A timeout restores the time that ran off after the whistle. One- and two-minute quarters give each team two timeouts per half. Three-minute quarters give each team three.
 
 ## Roster and depth chart
 
