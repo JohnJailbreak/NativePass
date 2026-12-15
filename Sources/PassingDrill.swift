@@ -715,6 +715,8 @@ struct PassingDrill {
     var defender: Int?
     private var manual = Point.zero
     private var readAt: Int?
+    private var lastRead: Int?
+    private var lateDown = false
     private var yardsNeeded = 10
     private var dive = 0, evade = 0
     private var coast = 0, lastJump = -39, lastDive = -39
@@ -748,6 +750,11 @@ struct PassingDrill {
     private var returnEdge = 0
     var returning: Bool { kickoff != nil }
     var liveTicks: Int { max(0,ticks-(kickoff?.contact ?? 0)) }
+    var clockSeconds: Int {
+        let interval = returning ? 60:42
+        if phase == .dead { return max(1,(liveTicks+interval/2)/interval) }
+        return liveTicks/interval
+    }
     var returnYards: Int {
         guard let caught = kickoff?.received else { return 0 }
         return Int(((min(Self.goal,ballSpot.x)-caught.x)/20).rounded())
@@ -1076,37 +1083,106 @@ struct PassingDrill {
         return true
     }
 
-    mutating func snapCPU(run: Bool, release: Int? = nil, need: Int = 10) {
+    mutating func snapCPU(run: Bool, release: Int? = nil, need: Int = 10, down: Int = 1) {
         yardsNeeded = max(1,need)
+        lateDown = down >= 3
         readAt = run ? nil : release
+        lastRead = readAt.map { $0+38 }
         if run { giveBall(); return }
         touchDown(Point(300,140))
         drag(Point(245,140))
     }
-    // Invert the same arc used for touch throws. Re-read the route at
-    // the actual catch tick, including a receiver rounding his break.
-    private func solution(_ delta: Point) -> (pull: Point, ticks: Int) {
-        var low = 20.01, high = 100.0
-        let distance = delta.length
-        for _ in 0..<10 {
-            let mid = (low+high)/2
-            let f = arm.launch(from:.zero,pull:Point(mid,0),mode:.normal)
-            if f.projectedCatch.x < distance { low = mid } else { high = mid }
+    // Frame of arrival matters only to the decision. Physical contact is
+    // resolved separately. A retreating defender cannot hurry a throw.
+    private var pocketDistance: Double {
+        var nearest = 9999.0
+        func measure(_ d: Runner) {
+            let u = d.pos-qb.pos, v = d.velocity-qb.velocity
+            let dist = max(0.001,u.length)
+            nearest = min(nearest,dist)
+            let closing = -(u.x*v.x+u.y*v.y)/dist
+            if closing > 0.15 {
+                let eta = (dist-16)/closing
+                if eta < 9 { nearest = min(nearest,17) }
+                else if eta < 18 { nearest = min(nearest,44) }
+            }
         }
-        let f = arm.launch(from:.zero,pull:Point(high,0),mode:.normal)
-        return (delta.unit*high,f.atCatch.tick)
+        for i in coverage.indices where motion[i].down == 0 { measure(coverage[i]) }
+        for pair in front where pair.free { measure(pair.rusher) }
+        return nearest
     }
 
+    // RBDefense.flight, speedForDistance and cpuArcClear. CPU passes
+    // target an 18-unit catch height. Human aim still starts at the hand.
+    static func cpuFlight(from origin: Point, to target: Point, arc: Double) -> (ball: Flight, ticks: Int) {
+        let delta = target-origin, distance = delta.length
+        var lo = 1.05, hi = 18.5
+        func solve(_ speed: Double) -> (Flight, Int, Double) {
+            let launch = Flight(ground:origin,heading:delta.unit,speed:speed,vertical:max(1.85,speed*arc),height:1)
+            var f = launch
+            repeat { f.step() } while f.tick < 150 && (f.vertical >= 0 || f.height > 18)
+            return (launch,f.tick,(f.ground-origin).length)
+        }
+        for _ in 0..<24 {
+            let mid = (lo+hi)/2
+            if solve(mid).2 < distance { lo = mid } else { hi = mid }
+        }
+        let result = solve((lo+hi)/2)
+        return (result.0,result.1)
+    }
+    static func clears(_ f: Flight, distance: Double, defender: Point) -> Bool {
+        let p = defender-f.ground
+        let along = p.x*f.heading.x+p.y*f.heading.y
+        if along < 8 || along > min(160,distance*0.65) { return true }
+        let cross = abs(p.x*f.heading.y-p.y*f.heading.x)
+        if cross >= 18 && (cross >= 25 || along >= 48) { return true }
+        let remaining = 1-along*0.014/(f.speed*0.986)
+        if remaining <= 0 { return true }
+        let t = log(remaining)/log(0.986)
+        return f.height+t*f.vertical-0.04*t*(t+1) >= 38
+    }
+    private func safeArc(to target: Point, preferred: Double) -> Flight? {
+        let distance = (target-qb.pos).length
+        guard distance >= 24 else { return nil }
+        let arcs = distance > 630 ? [max(0.40,preferred),0.46,0.50]:[max(distance > 260 ? 0.44:0.35,preferred),0.47,0.53,0.59]
+        for ratio in arcs {
+            let f = Self.cpuFlight(from:qb.pos,to:target,arc:ratio).ball
+            func blocks(_ pos: Point) -> Bool { !Self.clears(f,distance:distance,defender:pos) }
+            if coverage.indices.contains(where:{ motion[$0].down == 0 && blocks(coverage[$0].pos) }) { continue }
+            if front.contains(where:{ $0.free && blocks($0.rusher.pos) }) { continue }
+            return f
+        }
+        return nil
+    }
+    private mutating func releaseCPU(_ f: Flight) {
+        dots = []; aim = nil; pull = nil; readAt = nil
+        flight = f; landing = f.projectedCatch; releasedAt = ticks; phase = .inFlight
+    }
+    private mutating func abandonPass(scramble: Bool) {
+        // A throwaway still flies through the game. Try the other sideline
+        // before tucking the ball if a free rusher can reach the near arc.
+        if !scramble {
+            let targets = qb.pos.y >= 240 ? [438.0,42.0]:[42.0,438.0]
+            for y in targets {
+                if let f = safeArc(to:Point(qb.pos.x+75,y),preferred:0.43) {
+                    releaseCPU(f); return
+                }
+            }
+        }
+        readAt = nil
+        drag(Point(300,140)); lift(Point(300,140))
+    }
     // RBDefense.receiverRead and passReadScore. A tight trail is still
     // coverage. Only the late part of an arc counts as a passing lane.
-    private func readScore(_ i: Int, target: Point, frames: Int) -> (Double,Bool) {
+    private func readScore(_ i: Int, target: Point, frames: Int) -> (Double,Bool,Bool) {
         let r = receivers[i].pos, aim = target-qb.pos
         let dist = max(1,aim.length)
         var now = 250.0, future = 250.0, lane = 250.0
-        var frontThreat = 0.0, catchThreat = 0.0
+        var frontThreat = 0.0, catchThreat = 0.0, fronted = false
         for j in coverage.indices where motion[j].down == 0 {
             let db = coverage[j], offset = db.pos-r
-            let gap = (target - (db.pos + db.velocity*(Double(frames)*0.85))).length
+            let gap = (target - (db.pos + db.velocity*(Double(min(95,frames))*0.85))).length
+            if offset.x >= -8 && offset.x < 90 && abs(offset.y) < 31 && gap < 43 { fronted = true }
             now = min(now,offset.length)
             future = min(future,gap)
             if offset.x >= -10 && offset.x < 95 && abs(offset.y) < 44 && gap < 68 {
@@ -1131,32 +1207,46 @@ struct PassingDrill {
         score += (depth >= need ? 7:0)-1.45*min(10,max(0,need-depth))
         score -= max(0,dist-280)*0.028+max(0,dist-arm.maxRange)+(i == 4 ? 8:0)
         if shownCall == 0 && ticks < 64 { score += max(0,150-dist*0.6) }
-        return (score,open && dist <= arm.maxRange)
+        return (score,open && dist <= arm.maxRange,future >= 27 && !fronted && dist <= arm.maxRange)
     }
 
     mutating func throwCPU(errorOverride: Double? = nil) {
         guard phase == .aiming else { return }
-        readAt = nil
+        let scheduled = readAt != nil, pressure = pocketDistance
         var best = -Double.infinity, open = false
-        var pull = Point(45,0)
+        var choice: Flight?
         for i in receivers.indices {
-            var aim = solution(receivers[i].pos-qb.pos)
+            if scheduled && i == 4 && ticks < 93 && !(lateDown && yardsNeeded <= 4) &&
+                !(pressure < 25 && ticks >= 39) { continue }
             var target = receivers[i].pos
+            let ratio = (target-qb.pos).length > 310 ? 0.44:0.35
+            var flight = Self.cpuFlight(from:qb.pos,to:target,arc:ratio)
             for _ in 0..<2 {
                 var runner = receivers[i]
-                for _ in 0..<aim.ticks { runner.follow(routes[i],acceleration:Self.routeSpeeds[i]*pace) }
+                for _ in 0..<flight.ticks { runner.follow(routes[i],acceleration:Self.routeSpeeds[i]*pace) }
                 target = Point(min(2390,runner.pos.x),min(395,max(85,runner.pos.y)))
-                aim = solution(target-qb.pos)
+                flight = Self.cpuFlight(from:qb.pos,to:target,arc:ratio)
             }
             guard target.x > qb.pos.x+20 else { continue }
-            let (score,clear) = readScore(i,target:target,frames:aim.ticks)
-            if (clear && !open) || (clear == open && score > best) {
-                best = score; open = clear; pull = aim.pull
-            }
+            let (score,clear,safe) = readScore(i,target:target,frames:flight.ticks)
+            guard (!scheduled || safe) && ((clear && !open) || (clear == open && score > best)) else { continue }
+            if scheduled {
+                guard let f = safeArc(to:target,preferred:ratio) else { continue }
+                choice = f
+            } else { choice = flight.ball }
+            best = score; open = clear
         }
-        let touch = Point(300,140)-pull
-        drag(touch)
-        lift(touch,errorOverride:errorOverride)
+        if var f = choice {
+            let miss = live && Double.random(in:0..<1) < 0.08
+            let error = errorOverride ?? (miss ? (Bool.random() ? 1.0 : -1.0)*Double.random(in:1.2...2.8):0)
+            f.heading = f.heading.rotated(degrees:error)
+            releaseCPU(f)
+        } else if let limit = lastRead, ticks < limit && pressure >= 22 {
+            // Give the routes one more break before giving up on the play.
+            readAt = min(limit,ticks+6)
+        } else {
+            abandonPass(scramble:pressure < 22 && Double.random(in:0..<1) < 0.40)
+        }
     }
 
     mutating func touchDown(_ point: Point) {
@@ -1300,9 +1390,7 @@ struct PassingDrill {
             // Make the decision on the simulation clock, after contact and
             // before the first airborne tick. A real closing rush can hurry it.
             if phase == .aiming, let scheduled = readAt {
-                let danger = ticks >= 26 && (coverage.indices.contains {
-                    motion[$0].down == 0 && (coverage[$0].pos-qb.pos).length < 38
-                } || front.contains { $0.free && ($0.rusher.pos-qb.pos).length < 38 })
+                let danger = ticks >= 26 && pocketDistance < 38
                 if ticks >= scheduled || danger { throwCPU() }
             }
         }
