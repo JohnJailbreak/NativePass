@@ -292,6 +292,19 @@ enum OfflineChecks {
         precondition(draws.filter { $0 == .cw }.count == 10)
         precondition(Broadcast.choose(texas,Campus.team(99)) == .nbc)
         precondition(Broadcast.choose(fsu,fsu,awayRoll:0,homeRoll:90,useHome:false) == .cw)
+        // A pass clears a distant rusher at its crossing height. A defender
+        // close to the quarterback still obstructs the same throw.
+        for distance in [120.0,220,400,600] {
+            let launch = PassingDrill.cpuFlight(from:.zero,to:Point(distance,0),arc:0.43)
+            var ball = launch.ball
+            for _ in 0..<launch.ticks { ball.step() }
+            precondition(ball.vertical < 0 && ball.height <= 18 && abs(ball.ground.x-distance) < 9)
+            precondition(!PassingDrill.clears(launch.ball,distance:distance,defender:Point(16,2)))
+            precondition(PassingDrill.clears(launch.ball,distance:distance,defender:Point(16,28)))
+            if distance > 300 {
+                precondition(PassingDrill.clears(launch.ball,distance:distance,defender:Point(145,1)))
+            }
+        }
         var taps = TouchSequence()
         precondition(!taps.paired(0) && taps.paired(0.319,at:Point(59,0)))
         precondition(!taps.paired(1) && !taps.paired(1.1,at:Point(60,0)))
@@ -319,7 +332,7 @@ enum OfflineChecks {
                 play.advance(1/Double(hz))
             }
             precondition(abs(x-(564-100*pow(0.95,60))) < 1e-7)
-            precondition(play.phase == .aiming)
+            precondition(play.phase == .aiming && play.clockSeconds == 1)
             for _ in 0..<(hz*3/5) { play.advance(1/Double(hz)) }
             precondition(play.releasedAt == 87)
         }
@@ -351,6 +364,24 @@ enum OfflineChecks {
         running.resolve(keeper); saved.resolve(keeper,stopClock:1)
         precondition(saved.clock == running.clock+5 && saved.timeouts == [3,2])
         precondition(saved.exactBall == running.exactBall)
+        var late = Match(); late.series(25); late.quarter = 4
+        late.clock = 120+keeper.clockSeconds
+        precondition(late.wantsTimeout(after:keeper))
+        late.clock += 1
+        precondition(!late.wantsTimeout(after:keeper))
+        late.clock = 15; late.score = [0,9]
+        precondition(!late.wantsTimeout(after:keeper))
+        late.score = [0,8]
+        var human = late
+        late.resolve(keeper,cpuOffense:true)
+        human.resolve(keeper,stopClock:0)
+        precondition(late.timeouts == [2,3] && late.clock == 15-keeper.clockSeconds)
+        precondition(human.timeouts == late.timeouts && human.clock == late.clock)
+        var half = Match(); half.quarter = 2; half.clock = 45; half.series(20)
+        precondition(!half.wantsTimeout(after:keeper))
+        half.series(21); precondition(half.wantsTimeout(after:keeper))
+        half.timeouts[0] = 0
+        precondition(!half.wantsTimeout(after:keeper))
         print("Camera, taps, run cycle, blocking continuity, release timing and fractional spots passed")
     }
 
@@ -378,7 +409,7 @@ enum OfflineChecks {
                                  formation:turn%10,flipped:turn%2==1,hash:game.hashOffset ?? 0,
                                  fraction:game.spotFraction ?? 0)
             if side == 1 {
-                p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance)
+                p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance,down:game.downs)
                 p.control(Point(-32,6)); p.advance(0.65); p.tackle()
                 p.switchPlayer(now:Double(turn)); p.releaseControl(flick:false)
             } else if snaps[side]%4 == 2 {
