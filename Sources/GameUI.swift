@@ -58,7 +58,7 @@ extension Desk {
         }
     }
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
-        drill = false
+        drill = false; resumeMessage = nil
         match = resume ?? Match(minutes:prefs.minutes,receive:Int.random(in:0...1))
         if resume == nil { match.firstLeft = Bool.random() }
         if match.broadcast == nil {
@@ -120,6 +120,12 @@ extension Desk {
             self.stagePage(x)
             self.banner(caption,color)
             self.continueArea(action)
+            self.pauseControl {
+                // The kickoff has already been resolved. Resume the next
+                // message or play once, without simulating a second return.
+                self.resumeMessage = action
+                self.pausePage()
+            }
             self.timer = Timer.scheduledTimer(withTimeInterval:1.4,repeats:false) { _ in action() }
         }
         Audio.shared.cue("kick",0.75)
@@ -479,17 +485,24 @@ extension Desk {
         banner.layer.cornerRadius = 3; banner.isUserInteractionEnabled = false
         text(caption,banner.bounds.insetBy(dx:4,dy:0),8,white,banner)
     }
-    func pauseControl() {
-        let b = UIButton(frame:box(275,0,30,24))
-        b.accessibilityLabel = "Pause"
-        b.addAction(UIAction { [weak self] _ in self?.pausePage() },for:.touchUpInside)
-        photo(FieldArt.graphic("pause"),box(9,2,12,12),b)
+    @discardableResult
+    func pauseControl(resume: Bool = false, action: (() -> Void)? = nil) -> UIButton {
+        // 12 px art, 22 px radius around the center at GUI x = mid + 50.
+        let b = UIButton(frame:box(268,0,44,30))
+        b.accessibilityLabel = resume ? "Resume":"Pause"
+        b.addAction(UIAction { [weak self] _ in
+            if let action = action { action() }
+            else { self?.pausePage() }
+        },for:.touchUpInside)
+        photo(FieldArt.graphic("pause",resume ? 1:0),box(16,2,12,12),b)
         board.addSubview(b)
+        return b
     }
     func liveHUD() {
         screen(navy,field:true); playing = true
         pitch.isUserInteractionEnabled = true
         pitch.preferredFramesPerSecond = 60
+        scene.cameraZoom = prefs.cameraZoom == true
         scene.timeScale = prefs.slow ? 0.73:1
         pauseControl()
         if drill { return }
@@ -636,7 +649,7 @@ extension Desk {
         showScore()
         timer = Timer.scheduledTimer(withTimeInterval:1.12,repeats:false) { [weak self] _ in
             guard let self = self, !resolved else { return }
-            guard self.prefs.replay else { finish(); return }
+            guard self.prefs.shouldReplay(p) else { finish(); return }
             self.scene.replay()
             guard self.scene.replaying else { finish(); return }
             self.screen(navy,field:true)
@@ -653,19 +666,85 @@ extension Desk {
             }
         }
     }
+    private func resumePausedGame() {
+        if let next = resumeMessage {
+            resumeMessage = nil
+            next()
+        } else {
+            scene.resumeGame()
+            liveHUD()
+        }
+    }
+
     func pausePage() {
-        Audio.shared.cue("timeout",0.35)
-        scene.pauseGame(); screen(); text("TIMEOUT",box(20,23,440,30),16,gold)
-        key("RESUME",box(146,68,188,30),sand) { self.scene.resumeGame(); self.liveHUD() }
+        if playing { Audio.shared.cue("timeout",0.35) }
+        scene.pauseGame()
+        screen(navy,field:true)
+        pitch.isPaused = true
+        pitch.isUserInteractionEnabled = false
+        Audio.shared.stadium(false)
+        board.passThrough = false
+
+        // pause.js lays out the five rows relative to y=30, compressing
+        // only the part below the heading to clear the home indicator.
+        let scale = max(0.01,board.transform.a)
+        let bottom = max(0,view.safeAreaInsets.bottom/scale-(scene.size.height-270)/2)
+        let fit = min(1,(270-8-bottom-30)/236)
+        let frame = Tile(frame:box(150,30,180,236*fit))
+        frame.fill = navy; frame.isOpaque = false
+        frame.isUserInteractionEnabled = false
+        board.addSubview(frame)
+        let heading = UIButton(frame:box(152,32,176,25))
+        heading.accessibilityLabel = "Game paused. Match options"
+        heading.addAction(UIAction { [weak self] _ in self?.matchOptions() },for:.touchUpInside)
+        board.addSubview(heading)
+        text("GAME PAUSED",box(0,5,176,16),8,white,heading)
+        let x = max(240-scene.size.width/2+12,240-scene.size.width/2+view.safeAreaInsets.left/scale+2)
+        key(drill ? "PRACTICE":(linked ? "SAVE AND EXIT":"QUIT GAME"),box(x,30,88,32),navy) {
+            if self.drill { self.practice(); return }
+            self.matchOptions()
+        }
+        let labels = [["CAM ZOOM"],["REPLAYS"],["CONTROLLER","THROWING"],
+                      ["CONTROLLER","AUTO RUN"],["CONTROLLER","GUIDES"]]
+        let values = [prefs.cameraZoom == true ? "ON":"OFF",prefs.replayTitle,"NORMAL","ON","ON"]
+        for row in labels.indices {
+            let y = 30+CGFloat(30+40*row)*fit
+            for (line,label) in labels[row].enumerated() {
+                let dy: CGFloat = labels[row].count == 1 ? -1:(line == 0 ? -8:6)
+                text(label,box(153,y+8+dy,84,16),8,white,nil,.right)
+            }
+            let b = key(values[row],box(246,y,72,32),row < 2 ? navy:0x221f23) {
+                if row == 0 { self.prefs.cameraZoom = !(self.prefs.cameraZoom ?? false) }
+                else if row == 1 { self.prefs.cycleReplay() }
+                else { return }
+                self.savePrefs()
+                self.pausePage()
+            }
+            b.accessibilityLabel = labels[row].joined(separator:" ")
+            b.accessibilityValue = values[row].replacingOccurrences(of:"\n",with:" ")
+            if row >= 2 {
+                b.isEnabled = false; b.rim = 0x3b393e; b.layer.shadowOpacity = 0
+            }
+        }
+        pauseControl(resume:true) { [weak self] in self?.resumePausedGame() }
+    }
+
+    private func matchOptions() {
+        screen()
+        header("GAME PAUSED") { self.pausePage() }
+        key("RESUME",box(146,61,188,30),sand) { self.resumePausedGame() }
         if drill { key("PRACTICE",box(146,115,188,30)) { self.practice() }; return }
         key("BOX SCORE",box(35,111,194,29)) { self.boxScore(false) }
-        key("SIM TO END",box(251,111,194,29)) { self.simulateAll() }
+        key("SIM TO END",box(251,111,194,29)) {
+            self.resumeMessage = nil; self.simulateAll()
+        }
         key("CONTROLS",box(35,155,194,29)) { self.guide(0) { self.pausePage() } }
         key(linked ? "SAVE AND EXIT":"EXIT GAME",box(251,155,194,29)) {
+            self.resumeMessage = nil
             if self.linked { self.save(self.match); self.home() } else { self.exhibition() }
         }
         let i = defensive ? 1-match.side:match.side
-        if scene.preSnap && match.timeouts[i]>0 {
+        if resumeMessage == nil && scene.preSnap && match.timeouts[i]>0 {
             key("CALL TIMEOUT   \(match.timeouts[i])",box(115,205,250,29),blue) {
                 self.match.timeouts[i] -= 1; self.calls = 3; self.snap()
             }
@@ -800,7 +879,7 @@ extension Desk {
             guard UIFont(name:"PixelOperator8-Bold",size:8) != nil else { fatalError("Pixel font missing") }
             let root = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
             func grab(_ name: String) {
-                if self.inGame {
+                if self.inGame && !self.pitch.isPaused {
                     precondition(self.scoreLabel?.window != nil, "Missing score strip on "+name)
                     precondition(self.pitch.bounds.size == self.view.bounds.size, "Clipped pitch")
                 } else {
@@ -816,6 +895,11 @@ extension Desk {
                 let bytes = img.pngData()!
                 precondition(bytes.count > 2400)
                 try! bytes.write(to:root.appendingPathComponent(name+".png"))
+            }
+            func tap(_ label: String) {
+                let b = self.board.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == label }
+                precondition(b?.isEnabled == true,"Missing "+label)
+                b?.sendActions(for:.touchUpInside)
             }
             grab("01-title"); self.home(); grab("02-home")
             self.exhibition(true); self.ballKind = 2; self.exhibition(); grab("03-matchup")
@@ -868,21 +952,57 @@ extension Desk {
                 d.throwCPU(); d.tackle(); d.advance(0.15)
                 precondition(d.jumping)
                 let jump = d
-                frame(carry,"30-carry",false) {
-                    guard let clock = self.clockButton else { preconditionFailure("Missing offensive timeout") }
-                    clock.sendActions(for:.touchUpInside)
-                    precondition(self.stopAtWhistle)
-                    clock.sendActions(for:.touchUpInside)
-                    precondition(!self.stopAtWhistle)
-                    frame(exchange,"24-handoff",false) {
-                        frame(loose,"25-fumble",false) {
-                            frame(lunge,"26-dive",true) {
-                                frame(prone,"27-miss",true) {
-                                    frame(jump,"28-jump",true) { scrimmageScreens() }
+                func carryScreens() {
+                    frame(carry,"30-carry",false) {
+                        guard let clock = self.clockButton else { preconditionFailure("Missing offensive timeout") }
+                        clock.sendActions(for:.touchUpInside)
+                        precondition(self.stopAtWhistle)
+                        clock.sendActions(for:.touchUpInside)
+                        precondition(!self.stopAtWhistle)
+                        let stamp = self.scene.result.ticks
+                        tap("Pause")
+                        precondition(self.pitch.isPaused && self.scoreLabel == nil)
+                        tap("REPLAYS")
+                        precondition(!self.prefs.replay)
+                        grab("31-pause")
+                        tap("CAM ZOOM"); precondition(self.prefs.cameraZoom == true)
+                        tap("CAM ZOOM"); tap("REPLAYS")
+                        precondition(self.prefs.dynamicReplay == true)
+                        tap("REPLAYS"); tap("Resume")
+                        precondition(self.playing && !self.pitch.isPaused && self.scene.result.ticks == stamp)
+                        precondition(self.prefs.replay && self.prefs.dynamicReplay == false && self.prefs.cameraZoom == false)
+                        frame(exchange,"24-handoff",false) {
+                            frame(loose,"25-fumble",false) {
+                                frame(lunge,"26-dive",true) {
+                                    frame(prone,"27-miss",true) {
+                                        frame(jump,"28-jump",true) { scrimmageScreens() }
+                                    }
                                 }
                             }
                         }
                     }
+                }
+                // The phone shows pause over a rainy kickoff announcement,
+                // before the formation appears. Check that resuming the
+                // announcement runs the continuation exactly once.
+                self.prefs.replay = false
+                self.stagePage(2500)
+                self.scene.leftward = false
+                self.scene.stage(2500,side:0)
+                self.banner("That's a good return")
+                var resumes = 0
+                self.pauseControl {
+                    self.resumeMessage = { resumes += 1 }
+                    self.pausePage()
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+                    tap("Pause"); grab("32-announcement"); tap("Resume")
+                    precondition(resumes == 1 && self.resumeMessage == nil)
+                    self.prefs.replay = true
+                    var stop = carry
+                    stop.moveRunner(Point(-60,0)); stop.advance(0.15)
+                    precondition(stop.stutter > 0)
+                    frame(stop,"33-stutter",false) { carryScreens() }
                 }
             }
             func scrimmageScreens() {
@@ -946,11 +1066,17 @@ extension Desk {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { poll() }
             }
             self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
+            self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false
             self.newGame(Match(receive:1))
             DispatchQueue.main.asyncAfter(deadline:.now()+0.75) {
                 grab("20-kickoff")
                 self.startKickoff()
                 precondition(self.match.stage == .scrimmage && self.match.side == 1 && self.match.clock < 120)
+                let afterKick = self.match.clock
+                tap("Pause")
+                precondition(self.timer == nil && self.resumeMessage != nil)
+                tap("Resume")
+                precondition(self.match.clock == afterKick && self.resumeMessage == nil)
                 self.match = Match(receive:0); self.advance()
                 self.startKickoff()
                 precondition(self.scene.result.returning && self.scene.result.coverage.count == 11)
