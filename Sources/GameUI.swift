@@ -264,7 +264,11 @@ extension Desk {
         board.insertSubview(area,at:0)
     }
     func snap(returning: Bool = false,change: Bool = true) {
-        if change { concept = Playbook.choose(down:match.downs,need:match.distance,yard:match.ball,avoiding:concept) }
+        let context = match.playContext
+        if change {
+            concept = Playbook.choose(down:match.downs,need:match.distance,yard:match.ball,avoiding:concept,
+                                      calls:defensive ? context.calls:CoverageHistory(),level:prefs.difficulty)
+        }
         let formation = change ? Int.random(in:0..<10):scene.result.formation
         let side = match.side
         let offense = DepthChart(rosters[side]), defense = DepthChart(rosters[1-side])
@@ -276,9 +280,9 @@ extension Desk {
         let edge = offense.rating(offense:true)-defense.rating(offense:false)+staff
         let difficulty = defensive ? 3-prefs.difficulty:prefs.difficulty
         if defensive && change {
-            coverage = match.distance >= 16 && match.downs >= 3 ? 4 : [1,2,2,3,3,0].randomElement()!
+            coverage = context.coverage()
         }
-        let pattern = defensive ? coverage : Int.random(in:0...3)
+        let pattern = defensive ? coverage:context.coverage()
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
                                  accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0,
@@ -292,7 +296,7 @@ extension Desk {
         }
         passed = false; stopAtWhistle = false
         scene.leftward = leftward
-        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,down:match.downs,need:match.distance)
+        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context)
         liveHUD()
     }
     // Compact 640 x 56 layout seen in the phone recording. Keep the
