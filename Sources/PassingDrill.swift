@@ -594,9 +594,19 @@ struct SkillMove {
     }
     static let stutterTicks = 30 // spr_jockey, four frames at 8 fps
     static let diveTicks = 23    // spr_dive_ball, three frames at 8 fps
-    static let coastTicks = 38   // first step at t=0, last at 616.7 ms
+    // RBDefense.applySwipe starts with the sample at t=0. The last
+    // sample precedes the timeout, including on 30 and 120 Hz displays.
+    static let coastTicks = 38     // 620 ms
+    static let pursuitTicks = 47   // 780 ms
+    static func pursues(_ input: Point, gap: Point) -> Bool {
+        let range = gap.length
+        guard range > 0, range < 185, input.length > 0 else { return false }
+        return (input.x*gap.x + input.y*gap.y)/(input.length*range) > 0.63
+    }
     static func stickForce(_ dir: Point, floated: Bool) -> Point {
-        guard dir.length >= deadZone else { return .zero }
+        // The floating anchor scales any nonzero reversal to full
+        // strength before the original six-unit dead zone is applied.
+        guard dir.length >= deadZone || (floated && dir.length > 0) else { return .zero }
         let force = floated ? 1.12 : min(1.12,0.85+dir.length/520)
         return dir.unit*(force*(1+0.20*abs(dir.unit.y)))
     }
@@ -769,7 +779,9 @@ struct PassingDrill {
     private var lateDown = false
     private var yardsNeeded = 10
     private var dive = 0, evade = 0
-    private var coast = 0, lastJump = -39, lastDive = -39
+    private(set) var coast = 0
+    private var trackingHolder = false
+    private var lastJump = -39, lastDive = -39
     private var cycle = [Int](), lastSwitch = -2.0
     private(set) var motion = [DefenderMotion](repeating:DefenderMotion(),count:11)
     private(set) var front = [LineBattle]()
@@ -1022,7 +1034,7 @@ struct PassingDrill {
     mutating func select(_ i: Int) {
         guard coverage.indices.contains(i), motion[i].down == 0 else { return }
         defender = i
-        manual = .zero; coast = 0; cycle = []
+        control(.zero); cycle = []
     }
     mutating func switchPlayer(now: Double? = nil) {
         guard let old = defender, phase != .ready, phase != .dead else { return }
@@ -1042,15 +1054,41 @@ struct PassingDrill {
         let next = cycle[i]
         cycle = Array(cycle.dropFirst(i+1)) + Array(cycle.prefix(i+1))
         defender = next; lastSwitch = stamp
-        if coast > 0 { manual = .zero; coast = 0 }
+        if coast > 0 { control(.zero) }
+    }
+    private var holderGap: Point? {
+        guard let i = defender, phase == .running || phase == .aiming else { return nil }
+        return ballSpot - coverage[i].pos
     }
     mutating func control(_ dir: Point, floated: Bool = false) {
         coast = 0
+        trackingHolder = false
         manual = SkillMove.stickForce(dir,floated:floated)
     }
-    mutating func releaseControl(flick: Bool) {
-        if flick && manual.length > 0 { coast = SkillMove.coastTicks }
-        else { manual = .zero; coast = 0 }
+    mutating func releaseControl(_ dir: Point, floated: Bool = false) {
+        let input = SkillMove.stickForce(dir,floated:floated)
+        guard input != .zero else {
+            // Ignore a tap during a previous swipe, but never strand
+            // a held direction if the last sample returned to center.
+            if coast == 0 { control(.zero) }
+            return
+        }
+        manual = input
+        trackingHolder = holderGap.map { SkillMove.pursues(dir,gap:$0) } ?? false
+        // The reference stopOnRelease and noPursuit debug toggles default off.
+        coast = trackingHolder ? SkillMove.pursuitTicks : SkillMove.coastTicks
+    }
+    private mutating func defenderInput() -> Point {
+        guard let gap = holderGap, gap.length > 0 else { return manual }
+        if coast == 0 {
+            // A held stick is sampled again each frame. Keep the input
+            // vector so that steering away immediately leaves pursuit.
+            return SkillMove.pursues(manual,gap:gap) ? gap.unit*manual.length : manual
+        }
+        // Only the release sample can latch pursuit. When the ball is
+        // airborne, keep the last direction instead of following the pass.
+        if trackingHolder { manual = gap.unit*manual.length }
+        return manual
     }
     mutating func tackle() {
         guard let i = defender, !motion[i].busy, !blocked(i) else { return }
@@ -1409,13 +1447,13 @@ struct PassingDrill {
 
     private mutating func tick() {
         ticks += 1
-        if phase == .loose { chaseSpill(); return }
         defer {
             if coast > 0 {
                 coast -= 1
-                if coast == 0 { manual = .zero }
+                if coast == 0 { control(.zero) }
             }
         }
+        if phase == .loose { chaseSpill(); return }
         if phase == .exchange {
             let gap = receivers[4].pos-qb.pos
             qb.chase(takeoff+Point(-34,0),acceleration:athletes?.acceleration[0] ?? 0.104)
@@ -1632,7 +1670,7 @@ struct PassingDrill {
                 continue
             }
             if defender == i && manual.length > 0.01 {
-                target = pos + manual * 70
+                target = pos + defenderInput() * 70
             } else if phase == .running {
                 let delta = ballSpot-pos
                 let run = handoff || carrier == -1
