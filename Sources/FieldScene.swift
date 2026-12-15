@@ -38,7 +38,7 @@ final class FieldScene: SKScene, ObservableObject {
     private var defending = false
     private var steerEnabled = true
     private var cpuTicks = 0
-    private var cpuNeed = 10
+    private var cpuNeed = 10, cpuDown = 1
     private var taps = TouchSequence()
     private var travel = 0.0
     private var yardLine = 2000.0
@@ -122,7 +122,7 @@ final class FieldScene: SKScene, ObservableObject {
         concept = play.concept
         names = labels
         cpuRun = Double.random(in:0..<1) >= SkillMove.passChance(down,need)
-        cpuNeed = need
+        cpuNeed = need; cpuDown = down
         cpuTicks = Int.random(in:75...140)
         if defense && !cpuRun && play.shownCall == 0 {
             let level = 3-play.level
@@ -500,7 +500,7 @@ final class FieldScene: SKScene, ObservableObject {
                 Audio.shared.cue("kick",0.8); kickHeard = true
             }
             if model.phase == .dead || (frames.last?.ticks ?? -2) + 2 <= model.ticks { frames.append(model) }
-            if elapsed != model.liveTicks/60 { elapsed = model.liveTicks/60 }
+            if elapsed != model.clockSeconds { elapsed = model.clockSeconds }
             if model.phase == .dead { finalFrame = model; endPlay = true }
         }
         if model.phase == .dead {
@@ -829,7 +829,7 @@ final class FieldScene: SKScene, ObservableObject {
                     let i = positions.indices.min { (positions[$0].pos-field).length < (positions[$1].pos-field).length } ?? 0
                     guard (positions[i].pos-field).length < 38 else { continue }
                     model.select(i)
-                    model.snapCPU(run:cpuRun,release:cpuTicks,need:cpuNeed)
+                    model.snapCPU(run:cpuRun,release:cpuTicks,need:cpuNeed,down:cpuDown)
                     _ = taps.paired(touch.timestamp,at:viewPoint)
                 }
                 runnerTime = touch.timestamp; floated = false
