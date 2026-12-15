@@ -181,7 +181,7 @@ struct Match: Codable {
         timeouts = halfTimeouts
     }
 
-    private var halfTimeouts: [Int] { duration == 60 ? [2,2]:[3,3] }
+    private var halfTimeouts: [Int] { duration <= 120 ? [2,2]:[3,3] }
     mutating func record(_ note: String) {
         log.insert("\(period)  \(time)   P\(side+1)   " + note, at: 0)
         if log.count > 120 { log.removeLast() }
