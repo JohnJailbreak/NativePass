@@ -396,8 +396,9 @@ extension Desk {
     }
 
     private func clockControl() {
-        let side = 1-match.side
-        guard defensive, !match.ot, !match.tryPlay, !scene.result.returning, match.timeouts[side] > 0 else { return }
+        let side = defensive ? 1-match.side:match.side
+        guard clockButton == nil, humans[side], !match.ot, !match.tryPlay, !scene.result.returning,
+              match.timeouts[side] > 0, match.clock > scene.elapsed else { return }
         let b = pitchButton("",box(leftward ? 375:9,48,96,32)) { [weak self] in
             guard let self, self.clockButton != nil else { return }
             self.stopAtWhistle.toggle()
@@ -574,6 +575,11 @@ extension Desk {
         if !scene.result.returning && !scene.preSnap && (playerLabel == nil || scene.result.carrier != lastCarrier) {
             playerRibbon(); lastCarrier = scene.result.carrier
         }
+        // Also restore the live control after resuming from pause. A
+        // handoff or completion has a holder, an airborne pass does not.
+        if !defensive && scene.result.carrier != nil && !scene.endPlay && !scene.result.returning {
+            clockControl()
+        }
         if !passed && scene.result.flight != nil {
             passed = true
             Audio.shared.cue("throw")
@@ -614,14 +620,15 @@ extension Desk {
             self.timer?.invalidate(); self.timer = nil
             if self.scene.replaying { self.scene.stopReplay() }
             let side = self.match.side, quarter = self.match.quarter
-            self.match.resolve(p,stopClock:self.defensive && self.stopAtWhistle ? 1-side:nil)
+            let caller = self.defensive ? 1-side:side
+            self.match.resolve(p,stopClock:self.stopAtWhistle ? caller:nil,cpuOffense:!self.humans[side])
             self.possession(side,quarter)
         }
         let showScore: () -> Void = { [weak self] in
             guard let self = self else { return }
             self.scoreBug()
             if !self.match.ot && !self.match.tryPlay {
-                let seconds = max(0,self.match.clock-max(1,(p.liveTicks+30)/60))
+                let seconds = max(0,self.match.clock-p.clockSeconds)
                 self.scoreLabel?.text = String(format:"%d:%02d",seconds/60,seconds%60)
             }
         }
@@ -824,7 +831,8 @@ extension Desk {
             self.program = Program(school:10001,name:"Test")
             self.hub(); self.offers(); grab("09-career")
             func movementScreens() {
-                self.prefs.weather = 1
+                self.teams = [64,35]; self.rosters = self.teams.map(Campus.roster)
+                self.kits = [1,0]; self.prefs.weather = 1
                 var rain = Match(receive:0)
                 rain.broadcast = .espn
                 self.newGame(rain)
@@ -846,6 +854,7 @@ extension Desk {
                 let exchange = run
                 run.advance(0.29)
                 precondition(run.phase == .running && run.carrier == 4)
+                let carry = run
                 run.spillBall(sign:1); run.advance(0.2)
                 precondition(run.phase == .loose)
                 let loose = run
@@ -859,11 +868,18 @@ extension Desk {
                 d.throwCPU(); d.tackle(); d.advance(0.15)
                 precondition(d.jumping)
                 let jump = d
-                frame(exchange,"24-handoff",false) {
-                    frame(loose,"25-fumble",false) {
-                        frame(lunge,"26-dive",true) {
-                            frame(prone,"27-miss",true) {
-                                frame(jump,"28-jump",true) { scrimmageScreens() }
+                frame(carry,"30-carry",false) {
+                    guard let clock = self.clockButton else { preconditionFailure("Missing offensive timeout") }
+                    clock.sendActions(for:.touchUpInside)
+                    precondition(self.stopAtWhistle)
+                    clock.sendActions(for:.touchUpInside)
+                    precondition(!self.stopAtWhistle)
+                    frame(exchange,"24-handoff",false) {
+                        frame(loose,"25-fumble",false) {
+                            frame(lunge,"26-dive",true) {
+                                frame(prone,"27-miss",true) {
+                                    frame(jump,"28-jump",true) { scrimmageScreens() }
+                                }
                             }
                         }
                     }
@@ -874,7 +890,8 @@ extension Desk {
                 // A direct snap here inherits the last jump drill's defensive HUD.
                 // Enter each possession through the same dispatch as a live game.
                 var start = Match(receive:0)
-                start.series(25); start.broadcast = .cw
+                start.series(45); start.broadcast = .cw
+                self.prefs.scheme = 1
                 self.prefs.defense = true
                 self.newGame(start)
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.7) {
@@ -882,7 +899,9 @@ extension Desk {
                     self.scene.validateSprites()
                     precondition(self.pitch.frame.size == self.view.bounds.size)
                     precondition(!self.defensive && self.phaseButton?.accessibilityLabel == "Change Play")
+                    precondition(self.scene.leftward)
                     grab("10-field")
+                    self.prefs.scheme = 0
                     self.match.side = 1; self.advance()
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
                         precondition(self.defensive && self.scene.preSnap && self.phaseButton?.window != nil)
