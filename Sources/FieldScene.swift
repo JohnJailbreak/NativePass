@@ -179,6 +179,8 @@ final class FieldScene: SKScene, ObservableObject {
     private let bottomPanel = SKSpriteNode(color: FieldArt.color(0x0b2543), size: CGSize(width: 320, height: 17))
     private let gold = FieldArt.color(0xffd052)
     private var zoom = 2.0
+    var cameraZoom = false
+    private var gestureScale = 2.0
     private var cameraOrigin = Point.zero
 
     override init(size: CGSize) {
@@ -436,13 +438,17 @@ final class FieldScene: SKScene, ObservableObject {
             followKick(max(260,k.ball.x-lead))
             return
         }
-        // The live field stays at the same scale from snap through contact.
-        // At 16:9 the viewport spans 48 yards. The drill keeps its own zoom.
         if contest {
-            zoom = 540 / Double(size.height)
+            let full = 540 / Double(size.height)
+            let scale = FieldCamera.zoom(zoom/full,enabled:cameraZoom,aiming:aiming,
+                                         furthest:farthest,seconds:delta,reset:reset)
+            zoom = full*scale
             let span = Double(size.width)*zoom
             let origin = FieldCamera.origin(cameraOrigin.x,focus:ball.x,span:span,seconds:delta,reset:reset)
-            cameraOrigin = Point(origin,0)
+            let center = aiming ? 240 : 240+(ball.y-240)*0.5
+            let gain = reset ? 1 : 1-pow(0.95,max(0,delta)*60)
+            let y = cameraOrigin.y+(center-270*scale-cameraOrigin.y)*gain
+            cameraOrigin = Point(origin,max(0,min(540*(1-scale),y)))
             positionCamera()
             return
         }
@@ -469,7 +475,8 @@ final class FieldScene: SKScene, ObservableObject {
     }
     private func input(_ touch: UITouch) -> Point {
         let v = touch.location(in:self)
-        return Point(leftward ? size.width-v.x:v.x,v.y)
+        let origin = leftward ? Point(size.width,0) : .zero
+        return origin+SkillMove.fieldInput(Point(v),leftward:leftward)
     }
 
     override func update(_ currentTime: TimeInterval) {
@@ -557,6 +564,9 @@ final class FieldScene: SKScene, ObservableObject {
             } else {
                 showPlayer(index,pos,"dive_ball",frame:down ? 2:model.diveFrame,facing:facing)
             }
+        } else if model.stutter > 0 {
+            let frame = (SkillMove.stutterTicks-model.stutter)*8/60
+            showPlayer(index,pos,"jockey",frame:min(3,frame),facing:facing)
         } else if model.result == .touchdown {
             showPlayer(index,pos,"celebrate",frame:age/30,facing:facing)
         } else if model.truck > 0 || t-model.truckAt < 15 {
@@ -565,7 +575,7 @@ final class FieldScene: SKScene, ObservableObject {
         } else if model.catchHigh && afterCatch < 23 {
             showPlayer(index,pos,"jump_catch_ball",frame:min(4,2+afterCatch*8/60),facing:facing)
         } else {
-            let still = model.stutter > 0 || model.phase == .dead
+            let still = model.phase == .dead
             showPlayer(index,pos,still ? "stand_ball":"run_ball",frame:runner.runFrame,facing:facing)
         }
     }
@@ -821,7 +831,8 @@ final class FieldScene: SKScene, ObservableObject {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             if replaying || (contest && model.phase == .dead) || (model.returning && model.phase == .inFlight) { return }
             if defending {
-                let spot = input(touch)*zoom
+                gestureScale = zoom
+                let spot = input(touch)*gestureScale
                 let viewPoint = Point(touch.location(in:view))
                 if model.phase != .ready && taps.paired(touch.timestamp,at:viewPoint) { model.tackle() }
                 if mainTouch != nil { continue }
@@ -848,7 +859,8 @@ final class FieldScene: SKScene, ObservableObject {
                     model.giveBall()
                 }
                 if model.phase == .running {
-                    runnerStart = spot*zoom; runnerTime = touch.timestamp
+                    gestureScale = zoom
+                    runnerStart = spot*gestureScale; runnerTime = touch.timestamp
                     startingHeading = model.drive
                     travel = 0; floated = false
                     mainTouch = touch
@@ -867,7 +879,7 @@ final class FieldScene: SKScene, ObservableObject {
         guard screen == .playing, let touch = mainTouch, touches.contains(touch) else { return }
         let point = input(touch)
         if let origin = steerOrigin {
-            let room = point*zoom
+            let room = point*gestureScale
             let offset = room-origin
             if !defending { travel = max(travel,(room-runnerStart).length) }
             if offset.length > SkillMove.stickRadius {
@@ -891,19 +903,21 @@ final class FieldScene: SKScene, ObservableObject {
         if let touch = mainTouch, touches.contains(touch) {
             if defending {
                 if let origin = steerOrigin {
-                    let offset = input(touch)*zoom-origin
-                    if offset.length >= SkillMove.deadZone { model.control(offset,floated:floated) }
+                    let offset = input(touch)*gestureScale-origin
+                    model.control(offset,floated:floated || offset.length > SkillMove.stickRadius)
                 }
-                model.releaseControl(flick:touch.timestamp-runnerTime < 0.18)
+                model.releaseControl(flick:touch.timestamp-runnerTime <= 0.18)
             }
             else if steerOrigin == nil { model.lift(input(touch)) }
             else if contest {
-                let flick = input(touch)*zoom-runnerStart
+                let flick = input(touch)*gestureScale-runnerStart
                 let seconds = touch.timestamp-runnerTime
-                if SkillMove.flick(max(travel,flick.length),seconds) {
+                if SkillMove.flick(flick.length,seconds,steering:steerEnabled) {
                     model.moveRunner(flick,restore:startingHeading)
-                } else if steerEnabled && seconds < 0.16 && taps.paired(touch.timestamp) {
-                    model.moveRunner(Point(1,0))
+                } else if steerEnabled && seconds < 0.16 {
+                    if max(travel,flick.length) >= 12 {
+                        model.moveRunner(.zero,restore:startingHeading)
+                    } else if taps.paired(touch.timestamp) { model.moveRunner(Point(1,0)) }
                 }
             }
             mainTouch = nil
