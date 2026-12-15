@@ -441,8 +441,99 @@ enum OfflineChecks {
     }
 
     // Full-length model exercise. Check invariants, never a random final score.
+    static func rotationChecks() throws {
+        let florida = Campus.roster(141)
+        let old = try JSONEncoder().encode(florida)
+        precondition(!String(decoding:old,as:UTF8.self).contains("benched"))
+        var pool = try JSONDecoder().decode([Athlete].self,from:old)
+        precondition(pool[0].benched == nil && pool[0].upgrades == nil)
+        let chart = DepthChart(pool)
+        precondition(chart.cards.prefix(4).map { pool[$0].position } == ["QB","RB","TE","WR"])
+        precondition(chart.cards.suffix(4).map { pool[$0].position } == ["S","S","K","P"])
+        precondition(chart.starters.map(\.position) == Campus.positions)
+        precondition(chart.coverage.map(\.position) == ["DB","DB","MLB","S","OLB","OLB","S"])
+        precondition(chart.receivers.map(\.position) == ["WR","WR","TE","WR","RB"])
+        precondition(pool[0].surname == "Philo" && pool[0].rating == 6 && pool[0].potential == 9)
+        precondition(pool.contains { $0.name.hasSuffix("Jr.") && $0.surname == "Shanahan" })
+        var backup = pool[2]
+        backup.id = UUID(); backup.name = "Test Reserve"; backup.upgrades = 2
+        pool.append(backup)
+        pool[2].benched = true; pool[3].injury = 1; pool[18].gpa = 18
+        let updated = try JSONEncoder().encode(pool)
+        let decoded = try JSONDecoder().decode([Athlete].self,from:updated)
+        let changed = DepthChart(decoded)
+        precondition(decoded[2].benched == true && decoded[24].upgrades == 2)
+        precondition(changed.receivers[0].id == pool[4].id && changed.receivers[1].id == backup.id)
+        precondition(changed.receivers[3].name == "Backup WR")
+        precondition(changed.coverage[0].id == pool[19].id && changed.coverage[1].name == "Backup DB")
+        let active = changed.starterIndices.compactMap { $0 }
+        precondition(active.count == Set(active).count && !active.contains(18))
+        var season = Program(school:141,name:"Test")
+        season.roster = decoded
+        for _ in 0..<10 where season.next == nil { season.finish(nil) }
+        precondition(season.next != nil)
+        season.finish(Match())
+        precondition(season.roster[2].xp == 0 && season.roster[24].xp > 0)
+        for (mood,value) in [(0,0),(15,0),(16,1),(30,1),(31,2),(90,5),(91,6),(100,6)] {
+            var sample = pool[0]; sample.morale = mood; precondition(sample.mood == value)
+        }
+        precondition(FieldRatings.curve(6) == 6 && abs(FieldRatings.curve(10)-8.0833333) < 0.00001)
+        precondition(FieldRatings.band("WR",9) > FieldRatings.band("TE",9))
+        precondition(abs(FieldRatings.cpuFactor(2,secondary:true)-1.15) < 0.00001)
+        var field = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4)
+        field.dress(offense:chart,defense:changed,cpuOffense:true,cpuDefense:false,difficulty:1)
+        precondition(field.athletes != nil)
+        let wr = chart.receivers[0]
+        precondition(abs(field.routeAcceleration(0)-0.90*FieldRatings.band("WR",wr.traits[2])) < 0.000001)
+        let rb = chart.receivers[4]
+        precondition(abs(field.routeAcceleration(4)-FieldRatings.band("RB",rb.traits[2])) < 0.000001)
+        precondition(field.coverAcceleration(1) == FieldRatings.band("DB",4))
+        field.select(2)
+        let first = field.playerSpeedCap
+        field.select(1); precondition(field.playerSpeedCap != first)
+        field.select(2); precondition(field.playerSpeedCap == first)
+        for dir in [-1.0,1.0] {
+            var trajectories = [Double]()
+            for hz in [30,60,120] {
+                var run = field
+                let start = run.coverage[2].pos
+                run.snapCPU(run:false,release:180); run.control(Point(160*dir,0),floated:true)
+                for _ in 0..<hz { run.advance(1/Double(hz)) }
+                trajectories.append((run.coverage[2].pos.x-start.x)*dir/20)
+            }
+            precondition(trajectories[0] > 2 && trajectories[0] < 7 && Set(trajectories).count == 1)
+            print("Rated MLB 1s, 30/60/120 Hz, direction",dir,trajectories)
+        }
+        print("Role depth, old JSON, new save round trip, eligibility, reserve XP and individual snap ratings passed")
+    }
+    static func coverageUnitChecks() {
+        for hash in [-60.0,0,60] {
+            var kick = SpecialTeams(punt:true,yard:28,skill:9,strength:9,difficulty:1,hash:hash,fraction:0.25)
+            kick.assignKickers(DepthChart(Campus.roster(141)),DepthChart(Campus.roster(35)))
+            precondition(kick.center == 240+hash && kick.line == 865 && kick.ball.y == kick.center)
+            precondition(kick.rushers.count == 6 && kick.safeties.count == 2 && kick.jammers.count == 2)
+            precondition(kick.protection.count == 7 && kick.pursuit.count+kick.coverage.count == 11)
+            let start = kick
+            kick.tap(kick.coverage[1]); kick.tap(); kick.power = 40; kick.tap()
+            for _ in 0..<18 { kick.tick() }
+            precondition(kick.coverage[0].x > start.coverage[0].x && kick.rushers[5].x < start.rushers[5].x)
+            for _ in 0..<100 { kick.tick() }
+            precondition(kick.phase == .flight && kick.flightAge == 79)
+            precondition(kick.pursuit[0].x > kick.kicker.x && kick.returner.y == kick.center)
+            precondition(kick.safeties[0].x > start.safeties[0].x && kick.jammers[0].x > start.jammers[0].x)
+            for _ in 0..<1000 { kick.tick() }
+            precondition(kick.outcome != nil && kick.flightAge > 200)
+            var fg = SpecialTeams(punt:false,yard:87,skill:3,strength:9,difficulty:1,cpu:true,hash:hash)
+            var miss = fg
+            for _ in 0..<260 { fg.tick(); miss.tick(scatter:1) }
+            precondition(fg.outcome == .good && miss.outcome == .wide)
+        }
+        print("22 punt roles, mirrored hash coverage, fractional line, CPU kick accuracy and flight age passed")
+    }
+
     static func exhibition() {
         let teams = [Campus.team(64),Campus.team(35)]
+        let charts = teams.map { DepthChart(Campus.roster($0.id)) }
         precondition(teams.map { $0.name } == ["Texas","Florida State"])
         var game = Match(minutes:1,receive:1)
         var snaps = [0,0], periods = Set<Int>()
@@ -463,6 +554,7 @@ enum OfflineChecks {
                                  yard:game.ball,contest:true,scheme:turn%5,speed:a,edge:a-d,
                                  formation:turn%10,flipped:turn%2==1,hash:game.hashOffset ?? 0,
                                  fraction:game.spotFraction ?? 0)
+            p.dress(offense:charts[side],defense:charts[1-side],cpuOffense:side == 1,cpuDefense:side == 0,difficulty:1)
             if side == 1 {
                 p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance,down:game.downs)
                 p.control(Point(-32,6)); p.advance(0.65); p.tackle()
@@ -492,6 +584,7 @@ enum OfflineChecks {
     }
 
     static func main() throws {
+        try rotationChecks(); coverageUnitChecks()
         try gameplayChecks(); exhibition()
         liveChecks()
         checkBallSkills(); specialTeams(); try kickoffChecks()
