@@ -206,8 +206,43 @@ enum OfflineChecks {
         func distance(_ initial: Double, _ ticks: Int) -> Double {
             initial*0.94*(1-pow(0.94,Double(ticks)))/0.06
         }
+        precondition(SkillMove.stickForce(Point(-1,0),floated:true) == Point(-1.12,0))
+        precondition(!SkillMove.pursues(Point(24,0),gap:Point(185,0)))
+        precondition(!SkillMove.pursues(Point(24,0),gap:Point(0,0)))
+        precondition(!SkillMove.pursues(Point(24,0),gap:Point(62,78)))
+        precondition(SkillMove.pursues(Point(24,0),gap:Point(64,76)))
         for hz in [30,60,120] {
             let frame = 1.0/Double(hz)
+            var held = PassingDrill(live:true,yard:32,contest:true,difficulty:3,scheme:4)
+            held.select(3); held.snapCPU(run:false,release:160)
+            held.control(Point(80,0),floated:true)
+            for _ in 0..<hz/5 { held.advance(frame) } // over 180 ms
+            held.releaseControl(Point(36,0),floated:true)
+            precondition(held.coast == 38)
+            held.releaseControl(.zero)
+            precondition(held.coast == 38)
+            for _ in 0..<(hz*38/60) { held.advance(frame) }
+            precondition(held.coast == 0)
+            var close = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4)
+            close.select(2); close.snapCPU(run:false,release:160)
+            let gap = close.ballSpot-close.coverage[2].pos
+            close.releaseControl(gap.unit * -24)
+            precondition(close.coast == 38)
+            close.releaseControl(gap.unit * 24)
+            precondition(close.coast == 47)
+            var switched = close
+            switched.switchPlayer()
+            precondition(switched.defender != 2 && switched.coast == 0)
+            var pass = close
+            pass.throwCPU(errorOverride:0)
+            precondition(pass.phase == .inFlight)
+            precondition(pass.coast == 47)
+            pass.releaseControl(gap.unit * 24)
+            precondition(pass.coast == 38)
+            for _ in 0..<(hz*46/60) { close.advance(frame) }
+            precondition(close.coast == 1)
+            close.advance(1.0/60)
+            precondition(close.coast == 0)
             var zoom = 1.0
             for _ in 0..<hz {
                 zoom = FieldCamera.zoom(zoom,enabled:true,aiming:false,furthest:0,seconds:frame,reset:false)
@@ -237,13 +272,14 @@ enum OfflineChecks {
                 var db = PassingDrill(live:true,yard:32,contest:true,difficulty:3,scheme:4)
                 db.select(3); db.snapCPU(run:false,release:130)
                 let before = db.coverage[3].pos.x
-                db.control(Point(sign*24,0)); db.releaseControl(flick:true)
+                db.control(Point(sign*24,0)); db.releaseControl(Point(sign*24,0))
                 for _ in 0..<(hz*38/60) { db.advance(frame) }
                 let speed = 0.127*(0.85+24.0/520)*0.94/0.06
                 let expected = speed*(38-distance(1,38))
                 precondition(abs(db.coverage[3].pos.x-before-sign*expected) < 1e-6)
             }
         }
+        print("Defensive drag release, 38/47 ticks, pursuit cone, pass and switch checks passed")
         var back = PassingDrill(live:true,yard:32,contest:true,formation:2)
         back.giveBall(); back.advance(0.64)
         back.moveRunner(Point(0,50)); back.advance(0.1)
@@ -512,6 +548,18 @@ enum OfflineChecks {
         for dir in [-1.0,1.0] {
             var trajectories = [Double]()
             for hz in [30,60,120] {
+                var swipe = field
+                swipe.snapCPU(run:false,release:180)
+                let origin = swipe.coverage[2].pos.x
+                swipe.releaseControl(Point(dir*24,0))
+                let duration = dir < 0 ? 47 : 38
+                precondition(swipe.coast == duration)
+                // Stop on the exact final tick even on a two-tick frame.
+                let frames = duration*hz/60
+                for _ in 0..<frames { swipe.advance(1/Double(hz)) }
+                swipe.advance(Double(duration)/60-Double(frames)/Double(hz))
+                let travel = (swipe.coverage[2].pos.x-origin)*dir/20
+                precondition(swipe.coast == 0 && abs(travel - (dir < 0 ? 3.015385214 : 2.231962648)) < 1e-6)
                 var run = field
                 let start = run.coverage[2].pos
                 run.snapCPU(run:false,release:180); run.control(Point(160*dir,0),floated:true)
@@ -575,7 +623,7 @@ enum OfflineChecks {
             if side == 1 {
                 p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance,down:game.downs)
                 p.control(Point(-32,6)); p.advance(0.65); p.tackle()
-                p.switchPlayer(now:Double(turn)); p.releaseControl(flick:false)
+                p.switchPlayer(now:Double(turn)); p.releaseControl(Point(-32,6))
             } else if snaps[side]%4 == 2 {
                 p.giveBall(); p.advance(1); p.moveRunner(Point(0,32))
             } else {
