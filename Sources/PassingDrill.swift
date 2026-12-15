@@ -721,6 +721,7 @@ struct PassingDrill {
     private var cycle = [Int](), lastSwitch = -2.0
     private(set) var motion = [DefenderMotion](repeating:DefenderMotion(),count:11)
     private(set) var front = [LineBattle]()
+    private(set) var interceptor: Int?
     private(set) var tackler: Int?
     private(set) var centerBlock = Runner(.zero)
     private(set) var pickup = [Int](repeating:-1,count:7)
@@ -1350,16 +1351,16 @@ struct PassingDrill {
                 if contest || (target == nil && contact) {
                     challenged = true
                     if let outcome = ballSkills.result(contested:contest,jumping:jumping,roll:Double.random(in:0..<1)) {
-                        if outcome == .pick { end(.pick,at:ball) } else { end(.breakup) }
+                        if outcome == .pick { interceptor = i; end(.pick,at:ball) } else { end(.breakup) }
                         return
                     }
                 }
             }
-            if !challenged && f.height <= 30 && coverage.indices.contains(where: {
+            if !challenged && f.height <= 30, let i = coverage.indices.first(where: {
                 $0 != defender && motion[$0].down == 0 && (coverage[$0].pos-ball).length <= 17
             }) {
                 // The remaining CPU defenders use a simplified collision.
-                if Double.random(in:0..<1) < 0.6 { end(.pick,at:ball) } else { end(.breakup) }
+                if Double.random(in:0..<1) < 0.6 { interceptor = i; end(.pick,at:ball) } else { end(.breakup) }
                 return
             }
         }
