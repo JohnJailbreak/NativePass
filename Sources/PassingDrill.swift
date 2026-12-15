@@ -840,6 +840,15 @@ struct PassingDrill {
     private(set) var kickoff: Kickoff?
     private var returnEdge = 0
     var returning: Bool { kickoff != nil }
+    // Match messages use a 100-tick alarm. In-bounds contact leaves
+    // time for the get-up sequence and a late timeout before the next snap.
+    var whistleDuration: Double {
+        if outOfBounds || pickSix || pickTouchback || returnSafety { return 100.0/60 }
+        switch result {
+        case .keeper, .complete, .pick, .sack, .recovered: return 2.5
+        default: return 100.0/60
+        }
+    }
     var liveTicks: Int { max(0,ticks-(kickoff?.contact ?? 0)) }
     var clockSeconds: Int {
         let interval = returning ? 60:42
