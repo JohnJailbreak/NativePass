@@ -78,28 +78,34 @@ final class FieldScene: SKScene, ObservableObject {
         midfield.size = CGSize(width:106,height:106)
         for (i,sign) in signs.enumerated() {
             let t = i == 0 ? (visitor ?? team):team
-            sign.text = String((t.mascot.isEmpty ? t.name:t.mascot).uppercased().prefix(16))
+            let caption = i == 0 && visitor == nil ? t.name:t.mascot
+            sign.text = String((caption.isEmpty ? t.name:caption).uppercased().prefix(16))
             sign.fontColor = FieldArt.color(t.trim)
             sign.fontSize = min(28,CGFloat(260)/CGFloat(max(1,sign.text?.count ?? 1)))
         }
         snow.isHidden = condition != 2
         snow.texture = condition == 2 ? snowCover(team.id):nil
-        shade.color = FieldArt.color(condition == 1 ? 0x32465a:0x06122a)
-        shade.alpha = condition == 3 ? 0.23 : (condition == 1 ? 0.16 : 0)
+        shade.color = FieldArt.color(condition == 1 ? 0x37394a:0x06122a)
+        shade.alpha = condition == 3 ? 0.23 : (condition == 1 ? 0.47 : 0)
         weather?.removeFromParent()
         weather = nil
         if condition == 1 || condition == 2 {
             let rain = condition == 1
             let e = SKEmitterNode()
-            e.particleBirthRate = rain ? 320:80
-            e.particleLifetime = rain ? 0.65:4
-            e.particleSpeed = rain ? 530:80
-            e.emissionAngle = -.pi/2 - 0.16
+            // Rain falls vertically at 1.8...4.5 room units per 60 Hz tick.
+            // Convert to the half-scale scene. Vary the depth of each shower.
+            e.particleBirthRate = rain ? 185:80
+            e.particleLifetime = rain ? 2.35:4
+            e.particleLifetimeRange = rain ? 1.6:0
+            e.particleSpeed = rain ? 94.5:80
+            e.particleSpeedRange = rain ? 81:0
+            e.emissionAngle = rain ? -.pi/2 : -.pi/2 - 0.16
             e.particleColor = .white
-            e.particleAlpha = rain ? 0.4:0.75
-            e.particleSize = CGSize(width:rain ? 0.7:1.5,height:rain ? 7:1.5)
+            e.particleAlpha = rain ? 0.32:0.75
+            e.particleSize = CGSize(width:rain ? 0.8:1.5,height:rain ? 4:1.5)
             e.position = CGPoint(x:size.width/2,y:275)
-            e.particlePositionRange = CGVector(dx:900,dy:18)
+            e.particlePositionRange = CGVector(dx:rain ? size.width:900,dy:18)
+            if rain { e.advanceSimulationTime(3.2) }
             e.zPosition = 31; addChild(e); weather = e
         }
     }
@@ -748,6 +754,7 @@ final class FieldScene: SKScene, ObservableObject {
             let age = spilled ? t-model.spillAt:min(sinceTruck,sinceCatch)
             if age < 34 {
                 callout.isHidden = false
+                callout.alpha = CGFloat(min(1,Double(34-age)/18))
                 callout.text = spilled ? "Fumble!" : (sinceTruck < sinceCatch ? "TRUCKED!":"Caught!")
                 callout.position = (model.ballSpot+Point(0,47+Double(age)*0.65)).cg
                 callout.xScale = leftward ? -1:1
