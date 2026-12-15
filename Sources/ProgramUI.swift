@@ -432,7 +432,7 @@ extension Desk {
 // A compact lossless atlas from the supplied *_co portrait frames,
 // co_year, attitude, condition, star_rating_cb and star_rating_cbn.
 // The data table has no face IDs. Select a stable variant per name.
-private enum RosterArt {
+enum RosterArt {
     static let atlas = UIImage(data:Data(base64Encoded:"""
         iVBORw0KGgoAAAANSUhEUgAAAYAAAAFcCAYAAADBO2nrAABsZElEQVR42u29fXQUx5ku/rTAsYVjgfjGGJAlbIyE5AVEFizkWD7HQr
         AxuRuDwDcXUMxFLFnnGmyZI2yH3Xj9oSUKIned5SJtEoGu1xZmk42dawv4ZeU1EmiNJGKwhAFLfJsvCVkiQcGxqd8fmmpV9/TnTFX3
