@@ -594,9 +594,19 @@ struct SkillMove {
     }
     static let stutterTicks = 30 // spr_jockey, four frames at 8 fps
     static let diveTicks = 23    // spr_dive_ball, three frames at 8 fps
-    static let coastTicks = 38   // first step at t=0, last at 616.7 ms
+    // RBDefense.applySwipe starts with the sample at t=0. The last
+    // sample precedes the timeout, including on 30 and 120 Hz displays.
+    static let coastTicks = 38     // 620 ms
+    static let pursuitTicks = 47   // 780 ms
+    static func pursues(_ input: Point, gap: Point) -> Bool {
+        let range = gap.length
+        guard range > 0, range < 185, input.length > 0 else { return false }
+        return (input.x*gap.x + input.y*gap.y)/(input.length*range) > 0.63
+    }
     static func stickForce(_ dir: Point, floated: Bool) -> Point {
-        guard dir.length >= deadZone else { return .zero }
+        // The floating anchor scales any nonzero reversal to full
+        // strength before the original six-unit dead zone is applied.
+        guard dir.length >= deadZone || (floated && dir.length > 0) else { return .zero }
         let force = floated ? 1.12 : min(1.12,0.85+dir.length/520)
         return dir.unit*(force*(1+0.20*abs(dir.unit.y)))
     }
@@ -672,7 +682,7 @@ struct LineBattle {
     var blocker: Runner
     var rusher: Runner
     let lane: Double
-    let release: Int
+    var release: Int
     var free = false
     var beaten = false
     private var drive = 0.0
@@ -684,7 +694,7 @@ struct LineBattle {
         let first = concept%2 == 0 ? 0 : 3
         release = max(58,pressure - (i == first ? 78:12) + (i*7)%13)
     }
-    mutating func move(tick: Int, line: Double, center: Double, ball: Point, run: Bool, pass: Bool) {
+    mutating func move(tick: Int, line: Double, center: Double, ball: Point, run: Bool, pass: Bool, rush: Double = 0.116) {
         if !free {
             if run { runTicks += 1 }
             let runLimit = (abs(lane)>20 ? 112:134) + (release%34)
@@ -705,9 +715,39 @@ struct LineBattle {
             }
         }
         if free {
-            rusher.chase(ball,acceleration:0.116)
+            rusher.chase(ball,acceleration:rush)
             if !beaten { blocker.chase(ball-Point(20,0),acceleration:0.085) }
         }
+    }
+}
+
+// gameplay-ratings.js. Store only the seven coverage players and the
+// six backs/receivers in scrimmage order. Replays share these immutable
+// arrays, without retaining the season or writing adjusted ratings to a save.
+struct FieldRatings {
+    let acceleration: [Double], stamina: [Double], defending: [Double]
+    let tackle: [Int], rush: [Double], matchup: [Int]
+    let cpuCatching: Bool
+    static func curve(_ raw: Int) -> Double {
+        let v = Double(min(10,max(1,raw)))
+        let extra = max(0,v-6)
+        return min(v,6)+extra/(1+0.23*extra)
+    }
+    static func band(_ position: String,_ raw: Int) -> Double {
+        let speed = curve(raw)
+        switch position {
+        case "QB": return 0.055+0.006*speed
+        case "RB": return 0.072+0.009*speed
+        case "TE": return 0.065+0.008*speed
+        case "MLB","OLB": return 0.060+0.009*speed
+        case "DL": return (0.045+0.006*speed)*0.60
+        default: return 0.075+0.009*speed
+        }
+    }
+    static func cpuFactor(_ level: Int, secondary: Bool = false) -> Double {
+        let n = min(3,max(0,level))
+        let factor = [0.75,1,1.25,1.28][n]
+        return secondary ? factor * [1.12,1,0.92,0.953][n]:factor
     }
 }
 
@@ -739,7 +779,9 @@ struct PassingDrill {
     private var lateDown = false
     private var yardsNeeded = 10
     private var dive = 0, evade = 0
-    private var coast = 0, lastJump = -39, lastDive = -39
+    private(set) var coast = 0
+    private var trackingHolder = false
+    private var lastJump = -39, lastDive = -39
     private var cycle = [Int](), lastSwitch = -2.0
     private(set) var motion = [DefenderMotion](repeating:DefenderMotion(),count:11)
     private(set) var front = [LineBattle]()
@@ -757,6 +799,34 @@ struct PassingDrill {
     private(set) var catchHigh = false
     var strengths = [Int](repeating:5,count:6)
     var defenseStrength = 5
+    private(set) var athletes: FieldRatings?
+    mutating func configure(_ values: FieldRatings) {
+        guard phase == .ready, contested, !returning, receivers.count == 5, front.count == 4 else { return }
+        athletes = values
+        for i in front.indices {
+            front[i].release = max(58,front[i].release+values.matchup[i])
+        }
+    }
+    func routeAcceleration(_ i: Int) -> Double {
+        athletes?.acceleration[i+1] ?? Self.routeSpeeds[i]*pace
+    }
+    func coverAcceleration(_ i: Int) -> Double {
+        if let rates = athletes?.defending, rates.indices.contains(i) { return rates[i] }
+        return i == 2 ? 0.103:0.127
+    }
+    private func tacklePower(_ i: Int) -> Int {
+        if let skills = athletes?.tackle, skills.indices.contains(i) { return skills[i] }
+        return defenseStrength
+    }
+    private func cap(for i: Int?) -> Double {
+        let base: Double
+        if athletes != nil, let i = i {
+            base = coverAcceleration(i)*0.94/0.06
+        } else {
+            base = 1.58 + Double(max(1,min(10,defenseStrength))-1)*(0.40/9)
+        }
+        return base*(level == 0 ? 1:1.15)*(1+0.15*assistance)*burst
+    }
     var carryStrength: Int { strengths[(carrier ?? -1)+1] }
     let level: Int
     let shownCall: Int
@@ -964,7 +1034,7 @@ struct PassingDrill {
     mutating func select(_ i: Int) {
         guard coverage.indices.contains(i), motion[i].down == 0 else { return }
         defender = i
-        manual = .zero; coast = 0; cycle = []
+        control(.zero); cycle = []
     }
     mutating func switchPlayer(now: Double? = nil) {
         guard let old = defender, phase != .ready, phase != .dead else { return }
@@ -984,15 +1054,41 @@ struct PassingDrill {
         let next = cycle[i]
         cycle = Array(cycle.dropFirst(i+1)) + Array(cycle.prefix(i+1))
         defender = next; lastSwitch = stamp
-        if coast > 0 { manual = .zero; coast = 0 }
+        if coast > 0 { control(.zero) }
+    }
+    private var holderGap: Point? {
+        guard let i = defender, phase == .running || phase == .aiming else { return nil }
+        return ballSpot - coverage[i].pos
     }
     mutating func control(_ dir: Point, floated: Bool = false) {
         coast = 0
+        trackingHolder = false
         manual = SkillMove.stickForce(dir,floated:floated)
     }
-    mutating func releaseControl(flick: Bool) {
-        if flick && manual.length > 0 { coast = SkillMove.coastTicks }
-        else { manual = .zero; coast = 0 }
+    mutating func releaseControl(_ dir: Point, floated: Bool = false) {
+        let input = SkillMove.stickForce(dir,floated:floated)
+        guard input != .zero else {
+            // Ignore a tap during a previous swipe, but never strand
+            // a held direction if the last sample returned to center.
+            if coast == 0 { control(.zero) }
+            return
+        }
+        manual = input
+        trackingHolder = holderGap.map { SkillMove.pursues(dir,gap:$0) } ?? false
+        // The reference stopOnRelease and noPursuit debug toggles default off.
+        coast = trackingHolder ? SkillMove.pursuitTicks : SkillMove.coastTicks
+    }
+    private mutating func defenderInput() -> Point {
+        guard let gap = holderGap, gap.length > 0 else { return manual }
+        if coast == 0 {
+            // A held stick is sampled again each frame. Keep the input
+            // vector so that steering away immediately leaves pursuit.
+            return SkillMove.pursues(manual,gap:gap) ? gap.unit*manual.length : manual
+        }
+        // Only the release sample can latch pursuit. When the ball is
+        // airborne, keep the last direction instead of following the pass.
+        if trackingHolder { manual = gap.unit*manual.length }
+        return manual
     }
     mutating func tackle() {
         guard let i = defender, !motion[i].busy, !blocked(i) else { return }
@@ -1009,14 +1105,11 @@ struct PassingDrill {
     // player's help from scratch, so switches never accumulate bonuses.
     private var assistance: Double { Double(3-level)/3 }
     private var burst: Double { phase == .inFlight && !returning ? 1+0.25*assistance : 1 }
-    var playerSpeedCap: Double {
-        let cap = 1.58 + Double(max(1,min(10,defenseStrength))-1)*(0.40/9)
-        return cap*(level == 0 ? 1:1.15)*(1+0.15*assistance)*burst
-    }
+    var playerSpeedCap: Double { cap(for:defender) }
     private func diveVector(_ i: Int) -> Point? {
         let runner = carrier.flatMap { $0 >= 0 ? receivers[$0] : nil } ?? qb
         let lead = runner.pos + runner.velocity*4 - coverage[i].pos
-        return SkillMove.lunge(coverage[i].velocity,toward:lead,cap:playerSpeedCap)
+        return SkillMove.lunge(coverage[i].velocity,toward:lead,cap:cap(for:i))
     }
     private mutating func runnerVelocity(_ v: Point) {
         guard let i = carrier else { return }
@@ -1093,7 +1186,7 @@ struct PassingDrill {
         if truck > 0 {
             truck = 0
             let relative = coverage[i].pos-pos
-            let chance = SkillMove.truckChance(level,carryStrength,defenseStrength)
+            let chance = SkillMove.truckChance(level,carryStrength,tacklePower(i))
             if relative.x >= 0 && abs(relative.y) <= 14 && near == 1 && Double.random(in:0..<1) < chance {
                 motion[i] = DefenderMotion(down:52)
                 coverage[i].velocity = Point(1.2,relative.y < 0 ? -1.3:1.3)
@@ -1245,7 +1338,7 @@ struct PassingDrill {
             var flight = Self.cpuFlight(from:qb.pos,to:target,arc:ratio)
             for _ in 0..<2 {
                 var runner = receivers[i]
-                for _ in 0..<flight.ticks { runner.follow(routes[i],acceleration:Self.routeSpeeds[i]*pace) }
+                for _ in 0..<flight.ticks { runner.follow(routes[i],acceleration:routeAcceleration(i)) }
                 target = Point(min(2390,runner.pos.x),min(395,max(85,runner.pos.y)))
                 flight = Self.cpuFlight(from:qb.pos,to:target,arc:ratio)
             }
@@ -1354,24 +1447,24 @@ struct PassingDrill {
 
     private mutating func tick() {
         ticks += 1
-        if phase == .loose { chaseSpill(); return }
         defer {
             if coast > 0 {
                 coast -= 1
-                if coast == 0 { manual = .zero }
+                if coast == 0 { control(.zero) }
             }
         }
+        if phase == .loose { chaseSpill(); return }
         if phase == .exchange {
             let gap = receivers[4].pos-qb.pos
-            qb.chase(takeoff+Point(-34,0),acceleration:0.104)
+            qb.chase(takeoff+Point(-34,0),acceleration:athletes?.acceleration[0] ?? 0.104)
             qb.facing = 1
-            receivers[4].chase(qb.pos,acceleration:0.154)
+            receivers[4].chase(qb.pos,acceleration:athletes?.acceleration[5] ?? 0.154)
             if gap.length < 40 || ticks >= 78 {
                 carrier = 4; exchangeAt = ticks; phase = .running
                 runHeading = Point(1,0)
             }
         } else if phase == .aiming {
-            qb.chase(Point(takeoff.x - 64, takeoff.y), acceleration: 0.104)
+            qb.chase(Point(takeoff.x - 64, takeoff.y), acceleration: athletes?.acceleration[0] ?? 0.104)
             qb.facing = 1
             if live && !contested && ticks >= pressure { end(.sack, at: qb.pos); return }
         }
@@ -1386,13 +1479,15 @@ struct PassingDrill {
             if let i = carrier {
                 let braking = stutter > 0 || dive > 0 || cutTick == ticks-1
                 let destination = braking ? ballSpot : ballSpot + runHeading * 100
-                if i == -1 { qb.chase(destination, acceleration: 0.107) }
+                if i == -1 { qb.chase(destination, acceleration: athletes?.acceleration[0] ?? 0.107) }
                 else {
                     // Long sprints gradually lose pace. Recovery on a new
                     // possession resets the cost, including returns.
-                    let cost = contested && !returning ? max(0,runAge-125) : 0
+                    let fresh = athletes.map { 65+Int(10*$0.stamina[i+1]) } ?? 125
+                    let cost = contested && !returning ? max(0,runAge-fresh) : 0
                     let stamina = 1-min(0.25,Double(cost)*0.00095)
-                    receivers[i].chase(destination, acceleration: 0.138 * pace * stamina)
+                    let accel = athletes?.acceleration[i+1] ?? (0.138*pace)
+                    receivers[i].chase(destination, acceleration: accel*stamina)
                 }
             }
         }
@@ -1442,7 +1537,7 @@ struct PassingDrill {
         var target: Int?
         var separation = Double.infinity
         if f.vertical < 0 && f.height <= 30 {
-            let reach = defender == nil ? (contested ? 20.0:19.0) : 25.0
+            let reach = athletes?.cpuCatching == true ? 28.0 : (defender == nil ? (contested ? 20.0:19.0) : 25.0)
             for i in receivers.indices {
                 let pos = receivers[i].pos
                 let distance = (pos - ball).length
@@ -1546,7 +1641,7 @@ struct PassingDrill {
         if contested {
             for i in front.indices {
                 front[i].move(tick:ticks,line:scrimmage,center:takeoff.y,ball:ballSpot,
-                              run:phase == .running || phase == .exchange,pass:air)
+                              run:phase == .running || phase == .exchange,pass:air,rush:athletes?.rush[i] ?? 0.116)
                 if front[i].free && phase == .aiming && (front[i].rusher.pos-qb.pos).length < 17 {
                     tackler = i+7; end(.sack,at:qb.pos); return
                 }
@@ -1559,9 +1654,9 @@ struct PassingDrill {
             if phase == .exchange && i == 4 { continue }
             let d = (landing - receivers[i].pos).length
             if air && d < 100 {
-                receivers[i].chase(landing, acceleration: Self.routeSpeeds[i]*pace, adjustingToBall: true)
+                receivers[i].chase(landing, acceleration: routeAcceleration(i), adjustingToBall: true)
             } else {
-                receivers[i].follow(routes[i], acceleration: Self.routeSpeeds[i]*pace)
+                receivers[i].follow(routes[i], acceleration: routeAcceleration(i))
             }
         }
         for i in coverage.indices {
@@ -1575,7 +1670,7 @@ struct PassingDrill {
                 continue
             }
             if defender == i && manual.length > 0.01 {
-                target = pos + manual * 70
+                target = pos + defenderInput() * 70
             } else if phase == .running {
                 let delta = ballSpot-pos
                 let run = handoff || carrier == -1
@@ -1584,7 +1679,7 @@ struct PassingDrill {
                     let lb = i == 2 || i == 4 || i == 5
                     let base = handoff ? (lb || rushing ? 14:22):(rushing ? 0:lb ? 22:32)
                     let jitter = (concept*11+i*7+formation)%8
-                    let delay = base == 0 ? 0:base+(10-min(10,defenseStrength))*2+jitter
+                    let delay = base == 0 ? 0:base+(10-min(10,tacklePower(i)))*2+jitter
                     let factor = defender == nil ? [0.10,0.15,0.75,1.0][level]:1
                     if runAge < Int((Double(delay)*factor).rounded()) {
                         coverage[i].velocity = coverage[i].velocity*0.96
@@ -1593,7 +1688,7 @@ struct PassingDrill {
                     }
                 }
                 let mix = run && defender == nil ? [0.7,0.5,0.35,0][level]:0.5
-                let speed = (i == 2 ? 0.103:0.127)*0.94/0.06
+                let speed = coverAcceleration(i)*0.94/0.06
                 target = contested ? SkillMove.pursuit(from:pos,carrier:ballSpot,velocity:runnerMotion,
                                                        speed:speed,share:mix):ballSpot
                 // A second-level defender must go around an occupied
@@ -1642,10 +1737,12 @@ struct PassingDrill {
             } else {
                 target = Point(scrimmage + 310 + min(180, Double(ticks) * 0.65), 252 + 59 * cos(Double(ticks) / 60))
             }
-            let base = i == 2 ? 0.103 : 0.127
+            let base = coverAcceleration(i)
             let stick = manual.length > 0.01 ? manual.length : 1
-            let boost = defender == i ? (1+0.3*assistance)*burst*stick : (contested ? min(1.2, 0.80 + 60/Double(pressure)) : 1)
-            let scale = handoff && defender == nil ? [0.75+0.25*min(1,Double(runAge)/60),1,1.25,1.28][level] : 1.0
+            // The CPU multiplier is already included in rated acceleration.
+            let cpuBoost = athletes == nil && contested ? min(1.2,0.80+60/Double(pressure)):1
+            let boost = defender == i ? (1+0.3*assistance)*burst*stick : cpuBoost
+            let scale = athletes == nil && handoff && defender == nil ? [0.75+0.25*min(1,Double(runAge)/60),1,1.25,1.28][level] : 1.0
             coverage[i].chase(target, acceleration: base*boost*scale)
             if defender == i && coverage[i].velocity.length > playerSpeedCap {
                 let v = coverage[i].velocity.unit*playerSpeedCap

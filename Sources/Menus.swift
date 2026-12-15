@@ -255,12 +255,7 @@ extension Desk {
             text(t.name.uppercased(),box(i==0 ? 9:256,164,218,23),16)
             for row in 0...1 {
                 let attack = row != i
-                let members = rosters[i].filter {
-                    guard $0.eligible && $0.energy > 0 && !["K","P"].contains($0.position) else { return false }
-                    return ["QB","WR","RB","TE","OL"].contains($0.position) == attack
-                }
-                let average = Double(members.reduce(0){ $0 + $1.rating }) / Double(max(1,members.count))
-                let rating = members.isEmpty ? (attack ? t.offense:t.defense) : bound(Int(average.rounded()),1,10)
+                let rating = DepthChart(rosters[i]).rating(offense:attack)
                 let y = CGFloat(191+14*row)
                 text(attack ? "OFFENSE":"DEFENSE",box(i==0 ? 37:365,y-6,78,13),8,white,nil,i==0 ? .right:.left)
                 let stars = FieldArt.graphic("star_rating_b",rating)

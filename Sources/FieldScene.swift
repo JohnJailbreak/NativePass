@@ -629,7 +629,7 @@ final class FieldScene: SKScene, ObservableObject {
         }
         for n in rings { n.isHidden = true }
         for i in targets.indices {
-            targets[i].isHidden = !ready || !contest || !names.indices.contains(i) || names[i].isEmpty
+            targets[i].isHidden = defending || !ready || !contest || !names.indices.contains(i) || names[i].isEmpty
             targets[i].xScale = leftward ? -1:1
             targets[i].horizontalAlignmentMode = leftward ? .left:.right
             targets[i].text = names.indices.contains(i) ? names[i] : ""
@@ -645,11 +645,11 @@ final class FieldScene: SKScene, ObservableObject {
         let spilled = model.spill != nil
         let fallAge = spilled ? t-model.spillAt+settle:settle
         let visibleArt = !replaying
-        let highlight = ready && contest && visibleArt
+        let highlight = ready && contest && visibleArt && !defending
         if defending && visibleArt && !dead {
             for i in model.coverage.indices where model.motion[i].down == 0 {
-                let selected = !ready && model.defender == i
-                ring(i,model.coverage[i].pos,selected ? 0xff4040:0x74a4ff,selected ? 48.8:44,ready ? 1:(selected ? 0.6:0.3))
+                let selected = ready ? i == 2:model.defender == i
+                ring(i,model.coverage[i].pos,selected ? 0xff4040:0x74a4ff,selected ? 48.8:44,selected ? 0.65:0.32)
             }
         }
         if highlight && !defending { ring(7,model.receivers[4].pos,0x74a4ff,44,1) }
@@ -754,6 +754,8 @@ final class FieldScene: SKScene, ObservableObject {
                 n.position = p.position; n.xScale = p.xScale; n.zPosition = p.zPosition-0.01
                 n.isHidden = !highlight
                 n.alpha = pulse
+                let offense = i < 5 || (9...13).contains(i) || i == 19
+                stars[i].color = FieldArt.color(offense == defending ? 0xff4040:0xffff00)
                 stars[i].position = CGPoint(x:p.position.x,y:p.position.y+39)
                 stars[i].alpha = ready ? pulse:0.92
                 stars[i].isHidden = (9...17).contains(i) || (!ready && i == 0 && model.carrier != -1)
@@ -845,7 +847,7 @@ final class FieldScene: SKScene, ObservableObject {
                     model.snapCPU(run:cpuRun,release:cpuTicks,need:cpuNeed,down:cpuDown)
                     _ = taps.paired(touch.timestamp,at:viewPoint)
                 }
-                runnerTime = touch.timestamp; floated = false
+                floated = false
                 mainTouch = touch; steerOrigin = spot
                 continue
             }
@@ -904,9 +906,8 @@ final class FieldScene: SKScene, ObservableObject {
             if defending {
                 if let origin = steerOrigin {
                     let offset = input(touch)*gestureScale-origin
-                    model.control(offset,floated:floated || offset.length > SkillMove.stickRadius)
+                    model.releaseControl(offset,floated:floated || offset.length > SkillMove.stickRadius)
                 }
-                model.releaseControl(flick:touch.timestamp-runnerTime <= 0.18)
             }
             else if steerOrigin == nil { model.lift(input(touch)) }
             else if contest {
@@ -1172,52 +1173,81 @@ final class FieldScene: SKScene, ObservableObject {
     }
     func specialFrame(_ k: SpecialTeams) {
         let flight = k.phase == .flight || k.phase == .returning || k.phase == .done
-        let frame = k.ticks/5
+        let frame = k.liveTicks*8/60
+        let snapped = k.phase == .snap
+        let active = snapped || flight
         let center = k.punt ? k.line-50 : max(k.line,2520-Double(size.width))
         let tracking = k.punt ? k.ball.x+80:max(center,k.ball.x)
-        let fraction = min(1,Double(k.age)/56)
+        let fraction = min(1,Double(k.flightAge)/56)
         followKick(flight ? (k.phase == .flight ? center+(tracking-center)*fraction:tracking):center)
-        for n in rings+stars { n.isHidden = true }
-        for i in 0..<5 {
-            let y = 240+Double(i-2)*26
-            let p = Point(k.line-10,y), d = Point(k.line+22,y)
-            showPlayer(i+1,p,flight ? "wrestle":"stand",frame:frame)
-            showPlayer(i+11,d,flight ? "wrestle":"stand",frame:frame,facing:-1,away:true)
-        }
-        let frameKick = k.phase == .snap ? max(0,(k.age-(k.punt ? 27:14))/4):0
-        let pose = flight ? "kick2":(k.phase == .snap ? "kick1":"stand")
-        let spot = k.kicker-Point(flight ? 0:(k.phase == .snap ? max(0,30-Double(k.age)):30),0)
-        showPlayer(0,spot,pose,frame:flight ? min(4,k.age/4):frameKick)
+        for n in rings+stars+outlines { n.isHidden = true }
+        let frameKick = snapped ? max(0,(k.age-(k.punt ? 27:14))/4):0
+        let pose = flight ? "kick2":(snapped ? "kick1":"stand")
+        let runUp = snapped ? max(0,30-Double(k.age)):30
+        let spot = k.kicker-Point(flight ? 0:runUp,0)
+        showPlayer(0,spot,pose,frame:flight ? min(4,k.flightAge/4):frameKick)
         if !k.punt {
+            let press = active ? min(1,Double(k.liveTicks)/12):0
+            let contest = active ? "wrestle":"stand"
+            for i in 0..<5 {
+                let y = k.center+Double(i-2)*26
+                let p = Point(k.line-10+6*press,y), d = Point(k.line+22-7*press,y)
+                showPlayer(i+1,p,contest,frame:(k.liveTicks/15+i)%2)
+                showPlayer(i+11,d,contest,frame:(k.liveTicks/15+i)%2,facing:-1,away:true)
+            }
             for i in 0..<4 {
-                let lane = 240+Double([-37,-12,12,37][i])
+                let lane = k.center+Double([-37,-12,12,37][i])
                 showPlayer(7+i,Point(k.line-30,lane),"stand")
                 showPlayer(16+i,Point(k.line+52,lane),"stand",facing:-1,away:true)
             }
-            showPlayer(20,Point(k.line+79,225),"stand",facing:-1,away:true)
-            showPlayer(21,Point(k.line+79,255),"stand",facing:-1,away:true)
+            showPlayer(20,Point(k.line+79,k.center-15),"stand",facing:-1,away:true)
+            showPlayer(21,Point(k.line+79,k.center+15),"stand",facing:-1,away:true)
             showPlayer(6,k.kicker+Point(0,9),"stand",facing:-1)
             if !flight { ring(0,spot,0xffffff,32,0.47) }
         } else {
+            // One punter, five linemen, two gunners, three shields.
+            // The receiving side has six rushers, two jammers, two
+            // safeties and a return man. Never leave a stale slot on screen.
+            let done = k.phase == .done
+            let carrying = k.phase == .returning
+            if k.flightAge >= 30 {
+                showPlayer(0,k.pursuit[0],done ? "stand":"run",frame:frame)
+            }
+            for i in k.protection.indices {
+                let slot = i < 5 ? i+1:i+4
+                let art = done ? "stand":flight ? "run":(snapped && i < 5 ? "wrestle":"stand")
+                showPlayer(slot,k.pursuit[i+1],art,frame:frame+i)
+            }
+            for i in k.rushers.indices {
+                let art = done ? "stand":flight ? "run":snapped ? "wrestle":"stand"
+                showPlayer(i+11,k.rushers[i],art,frame:frame+i,facing:flight ? 1:-1,away:true)
+            }
             for i in k.coverage.indices {
                 let p = k.coverage[i]
-                showPlayer(6+i,p,flight ? "run":"stand",frame:frame)
-                if !k.cpu && (k.phase == .coverage || k.selected == i) {
+                let action = !active || done ? "stand":k.engaged.contains(i) ? "wrestle":"run"
+                let dir = p.x > k.returner.x ? -1.0:1.0
+                showPlayer(6+i,p,action,frame:frame+i,facing:dir)
+                if !k.cpu && !done && (k.phase == .coverage || k.selected == i) {
                     ring(i,p,k.selected == i ? 0xf64e45:0x74a4ff,44,1)
                 }
-                if i < 2 {
-                    showPlayer(9+i,Point(k.line-min(140,k.depth-30),214+52*Double(i)),"stand")
-                    showPlayer(16+i,Point(k.line+20,125+230*Double(i)),"stand",facing:-1,away:true)
-                    showPlayer(18+i,Point(k.line+150,190+100*Double(i)),"stand",facing:-1,away:true)
-                }
             }
-            let caught = k.phase == .returning
-            showPlayer(20,k.returner,caught ? "run_ball":(flight ? "run":"stand"),frame:frame,facing:-1,away:true)
-            if k.cpu && flight { ring(0,k.returner,0x74a4ff,36,1) }
+            for i in 0..<2 {
+                let block = active && !done
+                let jam = k.engaged.contains(i) || (snapped && k.age <= 18)
+                showPlayer(17+i,k.jammers[i],!block ? "stand":jam ? "wrestle":"run",
+                           frame:frame+i,facing:jam || !block ? -1:1,away:true)
+                showPlayer(19+i,k.safeties[i],block ? "run":"stand",frame:frame+i,
+                           facing:!block || carrying ? -1:1,away:true)
+            }
+            let returnPose = carrying ? "run_ball":flight && !done ? "run":"stand"
+            showPlayer(21,k.returner,returnPose,frame:frame,facing:-1,away:true)
+            if k.cpu && flight && !done { ring(0,k.returner,0x74a4ff,36,1) }
         }
         if !flight && k.phase != .snap {
             for i in players.indices where !players[i].isHidden && (k.punt || i != 6) {
                 let p = players[i]
+                stars[i].alpha = 1
+                stars[i].color = FieldArt.color((i < 11) == k.cpu ? 0xff4040:0xffff00)
                 stars[i].position = CGPoint(x:p.position.x,y:p.position.y+37)
                 stars[i].isHidden = false
                 if !k.punt {
@@ -1229,7 +1259,7 @@ final class FieldScene: SKScene, ObservableObject {
         } else { for n in outlines { n.isHidden = true } }
         setPose(football,art.pose(art.ballKey,frame:k.ticks/4))
         football.position = (k.ball+Point(0,max(1,k.height))).cg
-        football.zRotation = flight ? CGFloat(k.ticks)*0.24:0
+        football.zRotation = flight ? CGFloat(k.flightAge)*0.24:0
         ballShadow.position = k.ball.cg
         football.isHidden = k.phase == .returning; ballShadow.isHidden = football.isHidden
     }

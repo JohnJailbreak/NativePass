@@ -1,10 +1,47 @@
 import Foundation
 
+extension PassingDrill {
+    // Bind each on-field slot once at the snap. CPU throw prediction calls
+    // the same routeAcceleration as the actual receiver on each tick.
+    mutating func dress(offense: DepthChart, defense: DepthChart,
+                        cpuOffense: Bool, cpuDefense: Bool, difficulty: Int) {
+        let backs = [offense.starters[0]]+offense.receivers
+        let shell = defense.coverage
+        let cpu = FieldRatings.cpuFactor(difficulty)
+        let running = backs.map { p -> Double in
+            let base = FieldRatings.band(p.position,p.traits[2])
+            if !cpuOffense { return base }
+            return base*cpu*(p.position == "WR" || p.position == "TE" ? 0.90:1)
+        }
+        let pursuit = shell.map { p -> Double in
+            let secondary = p.position == "DB" || p.position == "S"
+            let scale = cpuDefense ? FieldRatings.cpuFactor(difficulty,secondary:secondary):1
+            return FieldRatings.band(p.position,p.traits[2])*scale
+        }
+        let line = Array(defense.starters[11...14])
+        let rush = line.map { FieldRatings.band("DL",$0.traits[2])*(cpuDefense ? cpu:1) }
+        // Keep the existing pocket clock. Better individual matchups
+        // extend it a few frames, weak tackles can give up earlier pressure.
+        let matchups = [6,7,9,10].enumerated().map { j,slot -> Int in
+            let a = offense.starters[slot].traits, b = line[j].traits
+            return 2*(a[0]+a[1]-b[0]-b[1])
+        }
+        let rates = FieldRatings(acceleration:running,stamina:backs.map { FieldRatings.curve($0.traits[3]) },
+                                 defending:pursuit,tackle:shell.map { $0.traits[1] },
+                                 rush:rush,matchup:matchups,cpuCatching:cpuOffense)
+        strengths = backs.map { $0.traits[1] }
+        defenseStrength = defense.rating(offense:false)
+        blockRating = offense.starters[6...10].reduce(0) { $0+$1.traits[1] }/5
+        configure(rates)
+    }
+}
+
 struct LineStats: Codable {
     var attempts = 0, completions = 0, yards = 0, touchdowns = 0, picks = 0
     var rush = 0, rushingTD = 0, sacks = 0, carries = 0, firstDowns = 0
     var qbRush = 0, qbTD = 0
     var qbCarries: Int?, sackYards: Int?
+    var fieldGoals: Int?, extraPoints: Int?, punts: Int?
     var receiving = [Int](repeating: 0, count: 5)
     var catches = [Int](repeating: 0, count: 5)
     var scores = [Int](repeating: 0, count: 5)
@@ -20,6 +57,9 @@ struct LineStats: Codable {
         touchdowns += b.touchdowns; picks += b.picks; sacks += b.sacks
         rush += b.rush; rushingTD += b.rushingTD; carries += b.carries
         qbRush += b.qbRush; qbTD += b.qbTD; firstDowns += b.firstDowns
+        fieldGoals = (fieldGoals ?? 0)+(b.fieldGoals ?? 0)
+        extraPoints = (extraPoints ?? 0)+(b.extraPoints ?? 0)
+        punts = (punts ?? 0)+(b.punts ?? 0)
         qbCarries = (qbCarries ?? 0)+(b.qbCarries ?? 0)
         sackYards = (sackYards ?? 0)+(b.sackYards ?? 0)
         for i in 0..<5 {
@@ -209,11 +249,16 @@ struct Match: Codable {
         let value = pat ? 1 : 3
         record((pat ? "PAT" : "\(117-ball) YD FG") + (good ? " GOOD" : " MISSED"))
         runClock(4)
-        if good { score[side] += value }
+        if good {
+            score[side] += value
+            if pat { stats[side].extraPoints = (stats[side].extraPoints ?? 0)+1 }
+            else { stats[side].fieldGoals = (stats[side].fieldGoals ?? 0)+1 }
+        }
         change(good || pat ? 25 : max(20,100-ball),kickoff:good || pat)
         finishClock()
     }
     mutating func punt(_ yards: Int) {
+        stats[side].punts = (stats[side].punts ?? 0)+1
         record("PUNT  \(yards) YD")
         runClock(6)
         let next = 100 - ball - yards
@@ -378,7 +423,7 @@ struct SpecialTeams {
         case touchback = "TOUCHBACK", out = "OUT OF BOUNDS", tackled = "TACKLED", touchdown = "TOUCHDOWN!"
     }
     let punt: Bool, cpu: Bool, skill: Double, strength: Double, level: Double
-    let line: Double, depth: Double
+    let line: Double, depth: Double, center: Double
     var phase: Phase
     var wind = Wind(speed:0,direction:0)
     var leftward = false
@@ -389,7 +434,32 @@ struct SpecialTeams {
     var coverage = [Point](), ball = Point.zero, landing = Point.zero, manual = Point.zero
     var height = 1.0, vertical = 0.0, velocity = Point.zero
     var returner = Point.zero
-    var kicker: Point { Point(line-depth,240) }
+    var kicker: Point { Point(line-depth,center) }
+    // The direction guide is anchored to the punter. A field goal always
+    // aims at the posts, including from the outside hashes.
+    var targetOffset: Double { punt ? aim:aim+center-240 }
+    var rushers = [Point](), jammers = [Point](), safeties = [Point]()
+    var protection = [Point]()
+    private(set) var pursuit = [Point]()
+    private(set) var engaged = Set<Int>()
+    // A result resets phase age to zero. The camera and leg animation
+    // must keep their last position through the whistle.
+    var flightAge: Int { max(0,liveTicks-(punt ? 39:26)) }
+    var aimError = 0.0
+    var guideLength: Double { punt ? 480:224 }
+    var specialistSpeed = [2.97,2.97,2.56]
+    var returnSpeed = 2.5
+    mutating func assignKickers(_ team: DepthChart,_ receiving: DepthChart) {
+        guard punt else { return }
+        let runners = team.starters.filter { ["DB","S","WR"].contains($0.position) }
+            .sorted { $0.traits[2] > $1.traits[2] }
+        for i in 0..<3 {
+            specialistSpeed[i] *= 0.78+0.044*Double(runners[i].traits[2])
+        }
+        let best = receiving.starters.filter { ["WR","RB","DB"].contains($0.position) }
+            .map { $0.traits[2] }.max() ?? 5
+        returnSpeed *= 0.78+0.044*Double(best)
+    }
     var axis: Double { punt ? 800 : 2510-kicker.x }
     var limit: Double { punt ? 235+(10-skill)*8:100 }
     var yards: Int { Int(((ball.x-line)/20).rounded()) }
@@ -403,17 +473,27 @@ struct SpecialTeams {
         default: return ""
         }
     }
-    init(punt: Bool, yard: Int, skill: Int, strength: Int, difficulty: Int, cpu: Bool = false) {
+    init(punt: Bool, yard: Int, skill: Int, strength: Int, difficulty: Int, cpu: Bool = false, hash: Double = 0, fraction: Double = 0) {
         self.punt = punt; self.cpu = cpu
         self.skill = Double(bound(skill,1,10)); self.strength = Double(bound(strength,1,10))
         level = Double(bound(difficulty,0,3)+1)
-        let x = Double(300+yard*20)
+        let x = Double(300+yard*20)+fraction*20
+        let y = 240+max(-60,min(60,hash))
+        center = y
         line = x
         depth = punt ? max(40,min(280,x-125)):140
         let shield = max(10,min(140,depth-30))
         let back = max(shield+10,min(shield+50,depth-20))
-        coverage = [Point(x-12,355),Point(x-12,125),Point(x-back,266)]
-        ball = Point(x,240); returner = Point(min(2320,x+840),240)
+        coverage = [Point(x-12,355),Point(x-12,125),Point(x-back,y+(y > 240 ? -26:26))]
+        ball = Point(x,y); returner = Point(min(2320,x+840),y)
+        if punt {
+            protection = [-52.0,-26,0,26,52].map { Point(x-10,y+$0) }
+            protection += [Point(x-shield,y+26),Point(x-shield,y-26)]
+            rushers = [-64.0,-38,-12,12,38,64].map { Point(x+22,y+$0) }
+            jammers = [Point(x+20,355),Point(x+20,125)]
+            safeties = [Point(x+150,y-50),Point(x+150,y+50)]
+            pursuit = [Point(x-depth-30,y)]+protection
+        }
         phase = cpu ? .snap:(punt ? .coverage:.power)
         if cpu { power = 55 }
     }
@@ -435,7 +515,7 @@ struct SpecialTeams {
             let distance = 35+(strength-1)*20/9*power/55
             let x = min(2475,line+distance*20)
             let offset = aim/800*(x-kicker.x) + scatter*(10-skill)*11
-            landing = Point(x,240-max(-195,min(195,offset)))
+            landing = Point(x,max(45,min(435,center-offset)))
             var z = 3.3, h = 1.0, unit = 0.0, drag = 1.0
             repeat {
                 z -= 0.03; h += z; drag *= 0.9995; unit += drag
@@ -443,7 +523,9 @@ struct SpecialTeams {
             velocity = (landing-kicker)*(1/unit); vertical = 3.3
         } else {
             let speed = (50+power)*(0.065+0.001235*strength)
-            let heading = power < 15 ? Point(1,0).rotated(degrees:scatter*5) : Point(axis,-aim).unit
+            // Resolve CPU aim once per launch. Distinct from wind drift.
+            if cpu { aimError = scatter*(10-skill)*7 }
+            let heading = power < 15 ? Point(1,0).rotated(degrees:scatter*5) : Point(axis,-targetOffset-aimError).unit
             velocity = heading*speed; vertical = 0.4*speed
         }
     }
@@ -477,6 +559,7 @@ struct SpecialTeams {
                 if power <= 0 { power = 0; flip = 1 }
             }
         case .snap:
+            if punt { puntSnap() }
             let progress = min(1,Double(age)/Double(punt ? 24:14))
             ball.x = line-depth*progress; height = sin(progress * .pi)*14+1
             if age >= (punt ? 39:26) { launch(scatter) }
@@ -508,20 +591,77 @@ struct SpecialTeams {
             }
         case .returning:
             let direction = cpu && manual.length > 0.1 ? manual.unit:Point(-1,0.22*sin(Double(age)/32)).unit
-            returner = returner+direction*2.5; ball = returner
+            returner = returner+direction*returnSpeed; ball = returner
             chase()
             if ball.x <= 300 { finish(.touchdown) }
             else if abs(ball.y-240) >= 168 { finish(.out) }
-            else if age >= 720 || coverage.contains(where:{ ($0-ball).length <= 15 }) { finish(.tackled) }
+            else if age >= 720 || coverage.indices.contains(where:{ !engaged.contains($0) && (coverage[$0]-ball).length <= 15 })
+                || pursuit.contains(where:{ ($0-ball).length <= 15 }) { finish(.tackled) }
         }
     }
+    private static func drive(_ p: Point,_ target: Point,_ pace: Double) -> Point {
+        let delta = target-p
+        return p+delta.unit*min(delta.length,pace)
+    }
+    // punt.js movement roles. Six rush the protection, two jam the
+    // gunners for 300 ms, then peel back. Safeties form the return wall.
+    private mutating func puntSnap() {
+        for i in 0..<2 {
+            let gun = coverage[i]
+            let escape = returner+Point(110,gun.y-returner.y)
+            let target = age <= 18 ? gun:escape
+            jammers[i] = Self.drive(jammers[i],target,age <= 18 ? 1.7:2.25)
+            let speed = age <= 18 && (jammers[i]-gun).length < 24 ? 0.55:2.35
+            coverage[i] = Self.drive(gun,returner,speed)
+        }
+        if age > 24 { coverage[2] = Self.drive(coverage[2],Point(coverage[2].x,center),1.6) }
+        for i in rushers.indices {
+            let spot = Point(line+10,center+Double(i)*23-57.5)
+            rushers[i] = Self.drive(rushers[i],spot,1.8)
+        }
+        for i in safeties.indices {
+            safeties[i] = Self.drive(safeties[i],returner+Point(-85,i == 0 ? -40:40),2.05)
+        }
+        pursuit[0] = kicker
+    }
     private mutating func chase() {
+        let target = phase == .flight ? landing:returner
+        engaged.removeAll(keepingCapacity:true)
         for i in coverage.indices {
-            let delta = (phase == .flight ? landing:returner)-coverage[i]
             let steer = selected == i && manual.length > 0.1
-            let speed = steer ? 3.55:(i == 2 ? 2.56:2.97)
-            coverage[i] = coverage[i]+(steer ? manual.unit:delta.unit)*speed
+            let aim = steer ? coverage[i]+manual.unit*50:target
+            var step = steer ? 3.55:specialistSpeed[i]
+            if i < 2 {
+                let close = (coverage[i]-jammers[i]).length < 22
+                let blocking = close || (coverage[i]-jammers[i]).length < 130
+                let lane = returner+Point(-70,i == 0 ? 30:-30)
+                jammers[i] = Self.drive(jammers[i],blocking ? coverage[i]:lane,2.16)
+                if close && flightAge%64 < 20 {
+                    step *= 0.5; engaged.insert(i)
+                }
+            }
+            coverage[i] = Self.drive(coverage[i],aim,step)
             coverage[i].y = min(408,max(72,coverage[i].y))
+        }
+        for i in safeties.indices {
+            var spot = returner+Point(-85,i == 0 ? -40:40)
+            if phase == .returning, let j = coverage.indices.min(by:{
+                (coverage[$0]-safeties[i]).length < (coverage[$1]-safeties[i]).length
+            }) {
+                spot = coverage[j]
+                if (safeties[i]-spot).length < 21 && age < 24 { engaged.insert(j) }
+            }
+            safeties[i] = Self.drive(safeties[i],spot,2.12)
+        }
+        for i in pursuit.indices {
+            if i == 0 && flightAge < 30 { continue }
+            let lane = Double(i%4)*22-33
+            let mark = target+Point(0,phase == .flight ? lane:0)
+            pursuit[i] = Self.drive(pursuit[i],mark,i == 0 ? 1.95:2.15)
+        }
+        for i in rushers.indices {
+            let wall = returner+Point(-70,Double(i)*26-65)
+            rushers[i] = Self.drive(rushers[i],wall,2.18)
         }
     }
 }
@@ -530,6 +670,7 @@ extension Match {
     mutating func resolveKick(_ k: SpecialTeams) {
         guard let result = k.outcome, stage == .scrimmage || stage == .conversion else { return }
         if !k.punt { kick(good:result == .good); return }
+        stats[side].punts = (stats[side].punts ?? 0)+1
         record("PUNT  \(k.yards) NET YD  " + k.resultText)
         runClock(max(4,k.liveTicks/60))
         let yard = Int(((2300-k.ball.x)/20).rounded())
