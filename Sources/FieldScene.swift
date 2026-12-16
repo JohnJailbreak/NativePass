@@ -521,7 +521,7 @@ final class FieldScene: SKScene, ObservableObject {
             }
         }
         if model.phase == .dead || model.phase == .ready {
-            idle += dt
+            if timeScale > 0 { idle += dt }
             if contest && (model.phase == .ready || idle < 2.5 || model.result == .touchdown || model.pickSix) {
                 pan(reset:false,delta:dt)
                 render()
