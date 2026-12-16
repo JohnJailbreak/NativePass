@@ -313,11 +313,21 @@ struct Match: Codable {
         series(spot); runClock(seconds); finishClock()
     }
 
+    // A live timeout belongs to the current snap. Debit it on touch so
+    // pausing or replaying a play cannot give it back or debit it twice.
+    mutating func callTimeout(_ team: Int) -> Bool {
+        guard stage == .scrimmage, !ot, clock > 0,
+              timeouts.indices.contains(team), timeouts[team] > 0 else { return false }
+        timeouts[team] -= 1
+        record("TIMEOUT P" + String(team+1))
+        return true
+    }
+
     func canStopClock(after play: PassingDrill) -> Bool {
-        guard stage == .scrimmage && !ot && !play.returning && !play.outOfBounds && downs < 4,
+        guard stage == .scrimmage && !ot && !play.returning && !play.outOfBounds,
               let outcome = play.result, [.complete,.keeper,.sack,.recovered].contains(outcome) else { return false }
         let spot = exactBall+play.exactGain
-        return spot > 0 && spot < exactLine && clock > play.clockSeconds
+        return spot > 0 && spot < 100 && (downs < 4 || spot >= exactLine) && clock > play.clockSeconds
     }
     // cpu-brain.js uses the original line of scrimmage and the time at
     // the whistle. The CPU has its own timeout count, even in solo games.
@@ -365,7 +375,7 @@ struct Match: Codable {
         finishClock()
     }
     mutating func resolve(_ play: PassingDrill, stopClock: Int? = nil, cpuOffense: Bool = false,
-                          runoffSeconds: Int = 5) {
+                          runoffSeconds: Int = 5, timeoutCalled: Bool = false) {
         guard let result = play.result else { return }
         if stage == .receive {
             guard play.returning else { return }
@@ -432,10 +442,9 @@ struct Match: Codable {
         if result == .fumble { turnOver(at:spot) }
         else if isTD { touchdown() }
         else {
-            if runoff {
-                if let team = timeout, timeouts.indices.contains(team), timeouts[team] > 0 {
-                    timeouts[team] -= 1; record("TIMEOUT P" + String(team+1))
-                } else { runClock(max(0,min(5,runoffSeconds))) }
+            if runoff && !timeoutCalled {
+                let stopped = timeout.map { callTimeout($0) } ?? false
+                if !stopped { runClock(max(0,min(5,runoffSeconds))) }
             }
             spotBall(spot)
         }
