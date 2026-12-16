@@ -1033,6 +1033,26 @@ enum OfflineChecks {
                 }
             }
         }
+        var roster = Campus.roster(141)
+        let depth = DepthChart(roster)
+        let slots = depth.kickoffSlots
+        precondition(!slots.isEmpty && Set(slots).count == slots.count)
+        for slot in slots { precondition(depth.starters[slots[0]].traits[2] >= depth.starters[slot].traits[2]) }
+        roster[depth.starterIndices[slots[0]]!].benched = true
+        let replacement = DepthChart(roster)
+        let active = replacement.kickoffSlots
+        precondition(!active.contains { replacement.starters[$0].id == depth.starters[slots[0]].id })
+        var kick = PassingDrill(live:true,yard:25,contest:true)
+        kick.dressKickoff(depth,replacement)
+        kick.receiveKick(strength:7,skill:7,power:39,aim:0)
+        for _ in 0..<500 where kick.phase == .inFlight { kick.advance(1.0/60) }
+        precondition(kick.canKneel && kick.returnStars == min(11,slots.count))
+        var kneel = kick
+        kneel.moveRunner(Point(-30,0))
+        precondition(kneel.result == .touchback && kneel.phase == .dead)
+        kick.advance(1.0/60)
+        let acceleration = 0.062+0.0058*Double(depth.starters[slots[0]].traits[2])
+        precondition(abs(kick.runnerMotion.x-acceleration*0.94) < 0.00001 && kick.result == nil)
         let legacy = try JSONEncoder().encode(Match(receive:1))
         var m = try JSONDecoder().decode(Match.self,from:legacy)
         m.simulateKickoff(kicker:[5,5],seconds:3)
