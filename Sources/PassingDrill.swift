@@ -1262,6 +1262,8 @@ struct PassingDrill {
     private(set) var kickoff: Kickoff?
     private var returnEdge = 0
     var returning: Bool { kickoff != nil }
+    var returnStars = 0, coverageStars = 0
+    var returnAcceleration: Double?
     // Match messages use a 100-tick alarm. In-bounds contact leaves
     // time for the get-up sequence and a late timeout before the next snap.
     var whistleDuration: Double {
@@ -2267,7 +2269,8 @@ struct PassingDrill {
                     let fresh = athletes.map { 65+Int(10*$0.stamina[i+1]) } ?? 125
                     let cost = contested && !returning ? max(0,runAge-fresh) : 0
                     let stamina = 1-min(0.25,Double(cost)*0.00095)
-                    let accel = athletes?.acceleration[i+1] ?? (0.138*pace)
+                    let skill = athletes?.acceleration[i+1] ?? (0.138*pace)
+                    let accel = returning ? (returnAcceleration ?? skill):skill
                     receivers[i].chase(destination, acceleration: accel*stamina)
                 }
             }

@@ -1015,7 +1015,76 @@ enum OfflineChecks {
         do { _ = try memory.export(to:blocked); preconditionFailure("invalid destination accepted") } catch {}
         print("Diagnostics export, rotation, relaunch, clear, privacy and storage failure passed")
     }
+    static func checkReturns() throws {
+        for side in 0...1 {
+            for q in 1...4 {
+                for (spot,phrase) in [(9.0,"deep in their own half"),(9.49,"deep in their own half"),
+                    (9.5,"in their own half"),(10,"in their own half"),(15,"in their own half"),
+                    (20,"in their own half"),(21,"in their own half"),(39,"in their own half"),
+                    (39.5,"has it in midfield"),(40,"has it in midfield"),(50,"has it in midfield"),
+                    (70,"has it in midfield"),(70.5,"has it in midfield"),(71,"on the 29"),
+                    (90,"on the 10"),(90.5,"on the 10"),(90.51,"in the red zone"),(91,"in the red zone")] {
+                    var m = Match(receive:side); m.quarter = q
+                    m.series(Int(spot)); m.spotFraction = spot-Double(m.ball)
+                    let before = m
+                    precondition(m.possessionText("A") == "A "+phrase)
+                    precondition(m.exactBall == spot && m.side == before.side && m.clock == before.clock)
+                    precondition(m.score == before.score && m.timeouts == before.timeouts && m.stage == before.stage)
+                }
+            }
+        }
+        var roster = Campus.roster(141)
+        let depth = DepthChart(roster)
+        let slots = depth.kickoffSlots
+        precondition(!slots.isEmpty && Set(slots).count == slots.count)
+        for slot in slots { precondition(depth.starters[slots[0]].traits[2] >= depth.starters[slot].traits[2]) }
+        roster[depth.starterIndices[slots[0]]!].benched = true
+        let replacement = DepthChart(roster)
+        let active = replacement.kickoffSlots
+        precondition(!active.contains { replacement.starters[$0].id == depth.starters[slots[0]].id })
+        var kick = PassingDrill(live:true,yard:25,contest:true)
+        kick.dressKickoff(depth,replacement)
+        kick.receiveKick(strength:7,skill:7,power:39,aim:0)
+        for _ in 0..<500 where kick.phase == .inFlight { kick.advance(1.0/60) }
+        precondition(kick.canKneel && kick.returnStars == min(11,slots.count))
+        var kneel = kick
+        kneel.moveRunner(Point(-30,0))
+        precondition(kneel.result == .touchback && kneel.phase == .dead)
+        kick.advance(1.0/60)
+        let acceleration = 0.062+0.0058*Double(depth.starters[slots[0]].traits[2])
+        precondition(abs(kick.runnerMotion.x-acceleration*0.94) < 0.00001 && kick.result == nil)
+        let legacy = try JSONEncoder().encode(Match(receive:1))
+        var m = try JSONDecoder().decode(Match.self,from:legacy)
+        m.simulateKickoff(kicker:[5,5],seconds:3)
+        precondition(m.ball == 15 && m.possessionText("B") == "B in their own half")
+        m.series(7); precondition(m.possessionText("B") == "B deep in their own half")
+        m = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(m))
+        m.series(80); precondition(m.possessionText("B") == "B has possession")
+        m.series(25); precondition(m.possessionText("B") == "B on their own 25")
+        var punt = SpecialTeams(punt:true,yard:20,skill:10,strength:10,difficulty:1,cpu:true)
+        for _ in 0..<300 where punt.phase != .returning { punt.tick() }
+        precondition(punt.phase == .returning)
+        let spot = punt.ball
+        punt.manual = Point(0,80)
+        punt.tick()
+        precondition(abs(punt.ball.x-spot.x+0.091*0.94) < 0.000001 && punt.ball.y == spot.y)
+        for _ in 0..<14 { punt.tick() }
+        let forward = punt.heading
+        var drag = punt
+        drag.steerReturn(Point(0,30)); drag.tick()
+        precondition(drag.carrier.velocity.x < 0 && abs(drag.carrier.velocity.y-0.091*0.75*0.94) < 0.00001)
+        drag.flickReturn(Point(0,-35),restore:forward); drag.tick()
+        precondition(drag.heading.x == -1 && abs(drag.carrier.velocity.y+2.1*0.94) < 0.00001)
+        var slow = punt
+        slow.flickReturn(Point(40,0),restore:forward); slow.tick()
+        precondition(slow.stutter == 29 && abs(slow.carrier.velocity.x) < 0.1)
+        punt.flickReturn(Point(-40,0),restore:forward)
+        for _ in 0..<SkillMove.diveTicks { punt.tick() }
+        precondition(punt.outcome == .tackled && punt.dive == 0)
+        print("Checked possession boundaries, saved rotation and punt return motion")
+    }
     static func main() throws {
+        try checkReturns()
         try diagnosticsChecks()
         try checkPulseAndDive()
         try decisionChecks(); collisionChecks()
