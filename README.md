@@ -1,4 +1,4 @@
-# NativePass 0.10
+# NativePass 0.11
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -16,11 +16,19 @@ The app includes 427 home fields across FBS, FCS and Division II, plus neutral v
 6. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
 7. Tap the pause bars above the field. Use **Cam Zoom** to change the camera and **Replays** to cycle through Off, Dynamic and Every Play. The three controller rows are inactive on touch. Tap the white triangle to resume or **Game Paused** to open the box score and other match options.
 
+### Stadium Pulse
+
+The home crowd gets louder on visiting third and fourth downs, after a sack and during a visiting field goal. **CROWD** appears above 60. **LOUD** marks a pressure situation before the snap. The meter can stay visible as the roar subsides because the game remembers how loud it was at the snap. An experienced quarterback can soften the effects on accuracy and catching. Crowd pressure can also speed up the kick meter.
+
+**Options → Stadium Pulse** turns the feature on or off for the next game. The Exhibition wrench still contains the five game setup controls. iOS Reduce Motion suppresses camera shake and route movement. Audio and vibration follow their respective settings.
+
 ### Reading the defense
 
 On defense, mix up your calls. After three snaps in the same situation, the opposing quarterback’s team favors routes that beat the coverage you’ve been using. Showing blitz can draw a quick throw into coverage. A quarterback who sees pressure still needs a passing lane. A faster quarterback can keep the ball or take off when a lane opens.
 
 In the last minute of either half, an opponent with the lead favors runs. A tied or trailing opponent favors passes. A team down by nine or more can hurry up with 2:30 remaining.
+
+When a defender dives into a runner from behind, the defender finishes the dive while the runner falls. Both slide in the direction of the hit. The referee spots the ball at contact. The same visual sequence can occur when an offensive player brings down an interception returner.
 
 ### After a pass
 
