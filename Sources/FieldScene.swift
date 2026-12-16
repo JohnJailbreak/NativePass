@@ -575,7 +575,7 @@ final class FieldScene: SKScene, ObservableObject {
         } else if model.truck > 0 || t-model.truckAt < 15 {
             let a = model.truck > 0 ? 20-model.truck:20+t-model.truckAt
             showPlayer(index,pos,"stiffarm",frame:min(5,a*8/60),facing:facing,away:away)
-        } else if model.catchHigh && afterCatch < 23 {
+        } else if model.carryPose == .catchHigh {
             showPlayer(index,pos,"jump_catch_ball",frame:min(4,2+afterCatch*8/60),facing:facing,away:away)
         } else {
             let still = model.phase == .dead
@@ -690,7 +690,7 @@ final class FieldScene: SKScene, ObservableObject {
             showPlayer(0,qb,"handoff",frame:mesh ? 0:1)
         } else if aiming {
             // The aim strip indexes the selected ball, not elapsed time.
-            let set = t > 30 && model.qb.velocity.length < 0.3
+            let set = model.passerSet
             showPlayer(0,qb,set ? "qb_aim":"qb_walk",frame:set ? art.ballIndex : t/10)
         } else if model.result == .sack {
             showFall(0,qb,age:settle,ball:true,facing:1,away:false)
