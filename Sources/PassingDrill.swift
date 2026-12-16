@@ -2715,3 +2715,23 @@ struct PassingDrill {
         dots = []
     }
 }
+
+#if DEBUG
+extension PassingDrill {
+    // Deterministic simulator fixture. Use the same bounds, impact, whistle
+    // and replay data as a live play with a diving defender at the runner's heels.
+    static func trailingHit() -> PassingDrill {
+        var play = PassingDrill(live:true,yard:32,contest:true,formation:2)
+        play.ticks = 100; play.runAge = 45; play.carrier = 4
+        play.phase = .running
+        let carrier = Point(play.scrimmage+190,240)
+        play.receivers[4] = Runner(carrier)
+        play.coverage[2] = Runner(carrier-Point(19,1))
+        play.coverage[2].launchDive(Point(3.8,0.09))
+        play.motion[2].dive = 16
+        precondition(play.contact(at:carrier) && play.impact != nil)
+        play.end(.complete,at:carrier)
+        return play
+    }
+}
+#endif
