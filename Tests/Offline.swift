@@ -931,6 +931,14 @@ enum OfflineChecks {
         precondition(ordinary.caption == "LOUD")
         for _ in 0..<20 { ordinary.tick(0.1,away:false,down:3,ready:true) }
         precondition(ordinary.alpha == 0 && ordinary.shown < 35 && ordinary.rumble == 0)
+        let tallahassee = StadiumPulse.stadium(home:Campus.team(35),away:Campus.team(141),season:nil)
+        precondition(tallahassee.track == 54)
+        let road = StadiumPulse.stadium(home:Campus.team(35),away:Campus.team(83),season:nil)
+        precondition(road.capacity == 25)
+        var swapped = StadiumPulse(level:8), league = Match(receive:0)
+        let previous = league; league.score[0] = 6
+        swapped.change(from:previous,to:league,homeSide:0)
+        precondition(swapped.mood == 80)
         var home = Match(receive:1)
         home.pulse = p
         var after = home; after.score[1] = 6
