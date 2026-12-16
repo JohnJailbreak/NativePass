@@ -1,6 +1,6 @@
 # NativePass porting notes
 
-**Current release** — [0.10.0, build 42.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-42.1). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [0.11.0, build 45.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-45.1). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -122,7 +122,7 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 
 ## Session log
 
-### December 16, 2026 · NativePass 0.11.0
+### December 16, 2026 · NativePass 0.11.0 · build 45.1
 
 - [PR 9](https://github.com/JohnJailbreak/NativePass/pull/9) builds on 0.10.0. Replaced the five Exhibition controls and their lettering, restored the shadowed CPU conversion announcement, separated diving tackles from upright contact and added default-on Stadium Pulse. The optional preference and per-game state preserve decoding of existing saves.
 - The stadium and tackle reference archives passed their supplied checksums. The same game-specific pack hashes appear in all three supplied HARs for the crowd module and mixer. The four existing normal dive and fall strips matched the supplied indexed pixels. Added the alternate ball strips, bulky dive and hit sounds.
@@ -130,6 +130,7 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 - Swift 6.1.2 on Linux passed 510 reference trajectories, mirrored slides, save round trips, Florida State capacity, the full gameplay suite and five optimized full game and season runs with the existing Apple framework substitutions. [Run 44](https://github.com/JohnJailbreak/NativePass/actions/runs/49788464718) passed Swift gameplay and season tests, the Release device build, Debug simulator smoke and unsigned packaging on [dbea6e7](https://github.com/JohnJailbreak/NativePass/commit/dbea6e77ce856d5e3e46abbd987a8cff8e03a03e). [Run 43](https://github.com/JohnJailbreak/NativePass/actions/runs/49787633255) also passed on the earlier attendance model. The 50-unit red fill near 174 s in the phone clip required more capacity than the old fallback allowed. The current version uses the supplied school prestige seeds and a deterministic initial poll. It omits preseason rank jitter and reputation changes.
 - Remaining differences include the seeded preseason poll approximation, missing multi-season attendance history and exact QB age and attitude, the optional Realism and recruiting hooks, full crowd mixing, haptic timing, camera alignment, individual tackle decisions, rare body variants and recovery delays. No physical-device verification of this revision. For the next comparison use Florida at Florida State with two-minute quarters, a home score and an away third down. Compare early and late dives with the two clocks and check pause, replay, quiet home offense and audible release on an iPhone.
 - Reviewed 68 PNGs by inventory and inspected Options 47/62, dive 63–65, commentary 66 and meter 67/68. The last two are controlled meter samples over the same field, without a timed crowd drive. The slide fixture is mirrored relative to the recorded run. Simulator samples include background #05316E, red #C82E2E and amber #E08F2A. The compressed phone frame samples near #05316F. Button and label edges need a same-scale phone comparison. The test IPA passed arm64, unsigned, CRC and all 484 field-image comparisons.
+- [PR 9](https://github.com/JohnJailbreak/NativePass/pull/9) merged as [1627373](https://github.com/JohnJailbreak/NativePass/commit/16273737d6cb2cf38d886d9c7cc73aa2c64cea2c). Only README and PORTING changed after the tested code. [Main run 45](https://github.com/JohnJailbreak/NativePass/actions/runs/49789926747) passed both Swift test steps, Release build, packaging and publication. Downloaded [build 45.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-45.1) and verified all 32 uncompressed IPA entries against the branch package. The archive is 16,515,000 bytes with SHA-256 `7cb5a5f330e88a518a1a09eea4cd8791b1233e93810b229a11711a4aa35678e1`. Bundle 11, minimum iOS 16.0, unsigned arm64. All 484 field images still match the source RGBA pixels.
 
 ### December 15–16, 2026 · NativePass 0.10.0 · build 42.1
 
