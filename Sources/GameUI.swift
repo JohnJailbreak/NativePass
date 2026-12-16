@@ -46,6 +46,137 @@ private enum MessageArt {
     }
 }
 
+// spr_commentary_bg, entry 600. The trim is opaque and the central
+// pixels have alpha 220/255. Tint with the selected end-zone palette.
+private enum Commentary {
+    static let backing = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR42u2TsREAIAgDE1Zh/5GcBRvxkEqxJVWKfLonVszM8BCSBACpwJFhgsclr16kAB9bwWf6oA/ygT5we8uqTG6kRDUrOk/bqBcao6QpkQAAAABJRU5ErkJggg==")!)!
+    private static let endZones: [Int:Int] = [
+        32:0xbc9b6a, 33:0xf56600, 34:0x003087, 35:0xceb888,
+        36:0xb3a369, 37:0xad0000, 38:0x005030, 39:0xcc0000,
+        40:0x7bafd4, 41:0x003594, 42:0xf76900, 43:0x232d48,
+        44:0x630031, 45:0x9e7e38, 46:0xe00122, 47:0x592a8a,
+        48:0xc8102e, 49:0x003087, 50:0x00225b, 51:0x0033a0,
+        52:0x006747, 53:0x9d2235, 54:0x418fde, 55:0x002d72,
+        56:0xba9b37, 57:0x154734, 58:0xc8102e, 59:0x0051ba,
+        60:0x512888, 61:0x841617, 62:0xff7300, 63:0x4d1979,
+        64:0xbd4000, 65:0xc00000, 66:0x002855, 67:0x13294b,
+        68:0x990000, 69:0xffcd00, 70:0xe03a3e, 71:0x00274c,
+        72:0x18453b, 73:0x7a0019, 74:0xe41c38, 75:0x4e2a84,
+        76:0xfa0000, 77:0x410e45, 78:0xceb888, 79:0xcc0033,
+        80:0xc5050c, 81:0x046a38, 82:0x081e3f, 83:0x003366,
+        84:0x002f8b, 85:0x00b140, 86:0x0066cc, 87:0x00853e,
+        88:0x003057, 89:0x00205b, 90:0x000000, 91:0x006341,
+        92:0xff8200, 93:0xf15a22, 94:0xc60c30, 95:0x002d62,
+        96:0xd4bf91, 97:0x002e5d, 98:0x861f41, 99:0x0c2340,
+        100:0x000e2f, 101:0x572932, 102:0x410e45, 103:0xba0c2f,
+        104:0xfe5000, 105:0x005bbb, 106:0x6a0032, 107:0x006633,
+        108:0x002664, 109:0xb61e2e, 110:0xba0c2f, 111:0x00694e,
+        112:0x15397f, 113:0x6c4023, 114:0x003087, 115:0xd64309,
+        116:0x1e4d2b, 117:0xdb0032, 118:0x024731, 119:0x003366,
+        120:0xba0c2f, 121:0xa6192e, 122:0x0055a2, 123:0xcf0a2c,
+        124:0x00263a, 125:0xffc425, 126:0xcc0033, 127:0x8c1d40,
+        128:0x003262, 129:0xcfb87c, 130:0x154733, 131:0xdc4405,
+        132:0x8c1515, 133:0x2d68c4, 134:0x990000, 135:0xcc0000,
+        136:0x4b2e83, 137:0x981e36, 138:0x9e1b32, 139:0x9d2235,
+        140:0x0b2341, 141:0x0021a5, 142:0xba0c2f, 143:0x0033a0,
+        144:0x461d7c, 145:0x660000, 146:0xf1b82d, 147:0x006ba6,
+        148:0x73000a, 149:0xff8200, 150:0x780000, 151:0x1f1f1f,
+        152:0x010101, 153:0xcc092f, 154:0x006f71, 155:0x110e44,
+        156:0x0039a6, 157:0xce181e, 158:0x840029, 159:0x00205b,
+        160:0x7c183e, 161:0x8a2432, 162:0x450084, 163:0xc41e3a,
+        164:0x4f2d7f, 165:0x8a0039, 166:0xcc0000, 167:0xfdbb30,
+        168:0x46166b, 169:0x003831, 170:0xa10022, 171:0xb3a369,
+        172:0xff671f, 173:0x660033, 174:0x00205b, 175:0x003466,
+        176:0x031c65, 177:0x154734, 178:0x043927, 179:0x002855,
+        180:0x4b2682, 181:0xb4975b, 182:0xf58025, 183:0xa8996e,
+        184:0xbf2f37, 185:0xf3b237, 186:0x14234b, 187:0x461660,
+        188:0x00539f, 189:0x73000a, 190:0x0060a9, 191:0x003263,
+        192:0x410e45, 193:0x68abe8, 194:0x000066, 195:0x990000,
+        196:0xffbb00, 197:0x00205b, 198:0x115740, 199:0x4e3629,
+        200:0x003865, 201:0xb31b1b, 202:0x046a38, 203:0xa41034,
+        204:0x990000, 205:0xff671f, 206:0x00356b, 207:0xee3124,
+        208:0x003a63, 209:0x1b4383, 210:0x007a53, 211:0x880023,
+        212:0x862633, 213:0xce1126, 214:0x0142bc, 215:0xc00000,
+        216:0x009a44, 217:0x0a5640, 218:0x4b116f, 219:0xad0000,
+        220:0x0033a0, 221:0x720000, 222:0x663399, 223:0xc8102e,
+        224:0x00539b, 225:0x410e45, 226:0x69b3e7, 227:0x003768,
+        228:0xce1141, 229:0x790000, 230:0x2f2975, 231:0x00483a,
+        232:0x919295, 233:0x666666, 234:0xecac00, 235:0x666666,
+        236:0x00539f, 237:0x4f2984, 238:0xf79728, 239:0x003865,
+        240:0x821019, 241:0x860038, 242:0x410e45, 243:0x602d89,
+        244:0xa8996e, 245:0x653600, 246:0x13294b, 247:0xac1a2f,
+        248:0xce1141, 249:0x004477, 250:0xc8102e, 251:0xffcf00,
+        252:0x0060a9, 253:0x74253d, 254:0x002868, 255:0x3b8729,
+        256:0x381e0e, 257:0x00386b, 258:0x3975b7, 259:0x410e45,
+        260:0x0021a5, 261:0xf76800, 262:0x002649, 263:0x592c88,
+        264:0x886e4c, 265:0xa71f23, 266:0x273a80, 267:0xcb333b,
+        268:0xdc0032, 269:0x00529b, 270:0xae132a, 271:0x663399,
+        272:0x006341, 273:0x00386c, 274:0x660000, 275:0xc99700,
+        276:0xf2a900, 277:0xee7624, 278:0x002147, 279:0x00703c,
+        280:0xce8e00, 281:0xeeb310, 282:0xeaa921, 283:0x330066,
+        284:0x58b6e7, 285:0x7c183e, 286:0x4f2170, 287:0xfe5100,
+        288:0xc41425, 289:0x613393, 290:0x5a2b81, 291:0xba1c21,
+        292:0x410e45, 293:0x00594e, 294:0x0065a6, 295:0x002d72,
+        296:0xff5e17, 297:0x800000, 298:0x00205b, 299:0x003da5,
+        300:0x000000, 301:0x003da5, 302:0x003087, 303:0x003da5,
+        304:0x003da5, 305:0x003da5, 306:0x003da5, 307:0xff6600,
+        308:0x800000, 309:0xc8102e, 310:0x800000, 311:0x800000,
+        312:0x800000, 313:0x800000, 314:0x800000, 315:0x800000,
+        316:0x800000, 317:0x800000, 318:0x800000, 319:0x00387d,
+        320:0x00387d, 321:0x00387d, 322:0x00387d, 323:0x00387d,
+        324:0x00387d, 325:0x00387d, 326:0x00387d, 327:0x9e1b32,
+        328:0xc41230, 329:0x9e1b32, 330:0x9e1b32, 331:0x9e1b32,
+        332:0x9e1b32, 333:0x9e1b32, 334:0x9d2235, 335:0x9e1b32,
+        336:0x9e1b32, 337:0x9e1b32, 338:0x9e1b32, 339:0x9e1b32,
+        340:0x007a43, 341:0x4b2683, 342:0x003da5, 343:0x005bac,
+        344:0x003da5, 345:0x003da5, 346:0xc8102e, 347:0x003da5,
+        348:0x000000, 349:0x000000, 350:0x9e1b32, 351:0x9e1b32,
+        352:0x9e1b32, 353:0x9e1b32, 354:0x9e1b32, 355:0xbe1e2d,
+        356:0x9e1b32, 357:0x9e1b32, 358:0x003087, 359:0x0033a0,
+        360:0x681c32, 361:0x663399, 362:0x800000, 363:0xcc0000,
+        364:0x681c32, 365:0x0033a0, 366:0x681c32, 367:0x681c32,
+        368:0x6b2880, 369:0x800000, 370:0xf58220, 371:0xbda55d,
+        372:0xc8102e, 373:0xc8102e, 374:0xc8102e, 375:0x002d62,
+        376:0xce1126, 377:0x003366, 378:0x002d62, 379:0x002d62,
+        380:0x008a39, 381:0xc8102e, 382:0x006747, 383:0x003da5,
+        384:0x003da5, 385:0x003da5, 386:0x003da5, 387:0x003da5,
+        388:0x003da5, 389:0x003da5, 390:0x003da5, 391:0x003da5,
+        392:0x522398, 393:0x0033a0, 394:0x0033a0, 395:0x0033a0,
+        396:0x0033a0, 397:0x0033a0, 398:0x0033a0, 399:0x0033a0,
+        400:0x1455a2, 401:0x0033a0, 402:0x612d87, 403:0x612d87,
+        404:0x612d87, 405:0x612d87, 406:0x612d87, 407:0x612d87,
+        408:0x512888, 409:0x612d87, 410:0x612d87, 411:0x612d87,
+        412:0x612d87, 413:0x612d87, 414:0x612d87, 415:0x612d87,
+        416:0x9e1b32, 417:0x9e1b32, 418:0x9e1b32, 419:0xe6b325,
+        420:0xd02030, 421:0x9e1b32, 422:0x0066a1, 423:0x522d80,
+        424:0x9e1b32, 425:0x9e1b32, 426:0x9e1b32, 427:0x9e1b32,
+        428:0x003366, 429:0xc8102e, 430:0x003087, 431:0x003087,
+        432:0x003087, 433:0x003366, 434:0x003087, 435:0x003087,
+        436:0x003087, 437:0x003087, 438:0xc8102e, 439:0x003da5,
+        440:0x00563f, 441:0x00563f, 442:0x006747, 443:0x000000,
+        444:0x002a5c, 445:0x006747, 446:0xc41230, 447:0x00563f,
+        448:0x003da5, 449:0x003da5, 450:0x003da5, 451:0x800000,
+        452:0x003c71, 453:0xce1126, 454:0x003da5, 455:0x003da5,
+        456:0x003e7e, 457:0x003da5, 458:0x006747,
+    ]
+    static func color(_ school: School, home: Bool) -> Int {
+        let base = endZones[school.id] ?? school.trim
+        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0
+        rgba(base).getHue(&h,saturation:&s,brightness:&v,alpha:nil)
+        if home {
+            s = max(0,s-25.0/255)
+            v = min(225.0/255,max(50.0/255,v+20.0/255))
+        } else if base == white { return 0xafafaf }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        UIColor(hue:h,saturation:s,brightness:v,alpha:1).getRed(&r,green:&g,blue:&b,alpha:nil)
+        func component(_ c: CGFloat) -> Int {
+            let n = v > 200.0/255 ? c*0.8:(v < 50.0/255 ? c*0.8+0.2:c)
+            return Int((255*n).rounded())
+        }
+        return (component(r)<<16) | (component(g)<<8) | component(b)
+    }
+}
+
 // Use separate alpha values for the three overlapping rectangles. Fading
 // a composited image would hide the backing under a half-transparent fill.
 final class PulseMeter: UIView {
@@ -85,7 +216,7 @@ extension Desk {
 
     private func reactToPlay(_ before: Match, goal: Bool = false) {
         guard var p = match.pulse else { return }
-        p.change(from:before,to:match,kick:goal)
+        p.change(from:before,to:match,kick:goal,homeSide:stadiumID)
         match.pulse = p
     }
 
@@ -117,13 +248,13 @@ extension Desk {
 
     private func followCrowd() {
         guard match.pulse != nil, !drill else { return }
-        let passer = rosters[0].first { $0.position == "QB" && $0.eligible }
+        let passer = rosters[1-stadiumID].first { $0.position == "QB" && $0.eligible }
         let calm = passer.map {
             StadiumPulse.calm(skill:Double($0.traits[0]),age:Double(17+$0.year),attitude:Double($0.morale)/5)
         } ?? 0
         scene.pulseFrame = { [weak self] seconds, play in
             guard let self, var p = self.match.pulse, !self.scene.replaying else { return (0,0) }
-            let away = self.match.side == 0
+            let away = self.match.side != self.stadiumID
             let ready = play.phase == .ready
             p.tick(seconds,away:away,down:self.match.downs,ready:ready,calm:calm,
                    quarter:self.match.quarter,margin:self.match.score[1]-self.match.score[0],kicking:play.returning)
@@ -139,7 +270,7 @@ extension Desk {
 
     private func conversionAnnouncement(_ team: Int, made: Bool) {
         stagePage(1300)
-        banner(made ? "Scored!":"Missed!",Campus.team(teams[team]).trim)
+        banner(made ? "Scored!":"Missed!",Commentary.color(Campus.team(teams[team]),home:team == stadiumID))
         let proceed = { [weak self] in
             guard let self, self.match.stage == .receive else { return }
             self.startKickoff(afterTry:true)
@@ -203,10 +334,11 @@ extension Desk {
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
         drill = false; resumeMessage = nil
         match = resume ?? Match(minutes:prefs.minutes,receive:Int.random(in:0...1))
-        if prefs.stadiumPulse == false || (linked && program.phase != 0) {
+        let neutralEvent = linked && ["NATIONAL TITLE","SEMIFINAL","BOWL GAME"].contains(program.next?.title ?? "")
+        if prefs.stadiumPulse == false || neutralEvent {
             match.pulse = nil
         } else if match.pulse == nil {
-            match.pulse = StadiumPulse.stadium(home:Campus.team(teams[1]),away:Campus.team(teams[0]),
+            match.pulse = StadiumPulse.stadium(home:Campus.team(teams[stadiumID]),away:Campus.team(teams[1-stadiumID]),
                                                season:linked ? program:nil)
         }
         if resume == nil { match.firstLeft = Bool.random() }
@@ -699,8 +831,10 @@ extension Desk {
     func banner(_ caption: String,_ color: Int = 0) {
         let label = FieldType.label(caption,shadow:true)
         let w = min(CGFloat(440),label.bounds.width+16)
-        let banner = panel(box(240-w/2,127,w,18),color)
-        banner.layer.cornerRadius = 3; banner.isUserInteractionEnabled = false
+        let banner = UIImageView(image:Commentary.backing.withTintColor(rgba(color),renderingMode:.alwaysOriginal))
+        banner.frame = box(240-w/2,127,w,17.6)
+        banner.layer.magnificationFilter = .nearest; banner.layer.minificationFilter = .nearest
+        board.addSubview(banner)
         if label.bounds.width > w-16 { label.frame.size.width = w-16 }
         label.center = CGPoint(x:w/2,y:8)
         banner.addSubview(label)
@@ -852,7 +986,7 @@ extension Desk {
             if prefs.vibration { UIImpactFeedbackGenerator(style:.light).impactOccurred() }
             let play = scene.result
             if play.result == .sack {
-                match.pulse?.sack(away:match.side == 0)
+                match.pulse?.sack(away:match.side != stadiumID)
                 if let p = match.pulse { presentPulse(p) }
             }
             if play.crowdDrop { Audio.shared.cue("bounce",0.7) }
@@ -1090,7 +1224,7 @@ extension Desk {
         if var p = match.pulse {
             let setup = k.phase == .power || k.phase == .direction || k.phase == .snap
             let goal = !k.punt && !match.tryPlay && setup
-            p.tick(Double(frames)/60,away:match.side == 0,down:match.downs,ready:k.phase == .power,
+            p.tick(Double(frames)/60,away:match.side != stadiumID,down:match.downs,ready:k.phase == .power,
                    quarter:match.quarter,margin:match.score[1]-match.score[0],kicking:true,goal:goal)
             k.crowdStrength = goal ? p.strength:0
             match.pulse = p; presentPulse(p)
@@ -1337,7 +1471,7 @@ extension Desk {
                         grab(shots[i])
                         if i < 2 { capture(i+1); return }
                         self.stagePage(1300)
-                        self.banner("Scored!",Campus.team(35).trim)
+                        self.banner("Scored!",Commentary.color(Campus.team(35),home:true))
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
                             grab("66-scored")
                             self.scene.play(PassingDrill(live:true,yard:32,contest:true),side:0,defense:false,line:42,labels:[],steer:false)
