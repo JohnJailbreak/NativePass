@@ -37,8 +37,7 @@ final class FieldScene: SKScene, ObservableObject {
     private var mirroredKits = false
     private var defending = false
     private var steerEnabled = true
-    private var cpuTicks = 0
-    private var cpuNeed = 10, cpuDown = 1
+    private var cpuContext = PlayContext()
     private var taps = TouchSequence()
     private var travel = 0.0
     private var yardLine = 2000.0
@@ -112,7 +111,7 @@ final class FieldScene: SKScene, ObservableObject {
         }
     }
 
-    func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, down: Int = 1, need: Int = 10) {
+    func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, context: PlayContext = PlayContext()) {
         special = false
         model = play
         contest = true
@@ -123,15 +122,8 @@ final class FieldScene: SKScene, ObservableObject {
         yardLine = Double(300+line*20)
         concept = play.concept
         names = labels
-        cpuRun = Double.random(in:0..<1) >= SkillMove.passChance(down,need)
-        cpuNeed = need; cpuDown = down
-        cpuTicks = Int.random(in:75...140)
-        if defense && !cpuRun && play.shownCall == 0 {
-            let level = 3-play.level
-            if Double.random(in:0..<1) < [0.60,0.65,0.75,0.85][level] {
-                cpuTicks = [32,30,27,26][level]
-            }
-        }
+        cpuContext = context
+        cpuRun = defense && Double.random(in:0..<1) >= context.passChance
         screen = .playing
         begin()
     }
@@ -573,6 +565,8 @@ final class FieldScene: SKScene, ObservableObject {
             } else {
                 showPlayer(index,pos,"dive_ball",frame:down ? 2:model.diveFrame,facing:facing,away:away)
             }
+        } else if let contact = model.wrap {
+            showPlayer(index,pos,"wrestle",frame:contact.age/15,facing:facing,away:away)
         } else if model.stutter > 0 {
             let frame = (SkillMove.stutterTicks-model.stutter)*8/60
             showPlayer(index,pos,"jockey",frame:min(3,frame),facing:facing,away:away)
@@ -581,7 +575,7 @@ final class FieldScene: SKScene, ObservableObject {
         } else if model.truck > 0 || t-model.truckAt < 15 {
             let a = model.truck > 0 ? 20-model.truck:20+t-model.truckAt
             showPlayer(index,pos,"stiffarm",frame:min(5,a*8/60),facing:facing,away:away)
-        } else if model.catchHigh && afterCatch < 23 {
+        } else if model.carryPose == .catchHigh {
             showPlayer(index,pos,"jump_catch_ball",frame:min(4,2+afterCatch*8/60),facing:facing,away:away)
         } else {
             let still = model.phase == .dead
@@ -696,7 +690,7 @@ final class FieldScene: SKScene, ObservableObject {
             showPlayer(0,qb,"handoff",frame:mesh ? 0:1)
         } else if aiming {
             // The aim strip indexes the selected ball, not elapsed time.
-            let set = t > 30 && model.qb.velocity.length < 0.3
+            let set = model.passerSet
             showPlayer(0,qb,set ? "qb_aim":"qb_walk",frame:set ? art.ballIndex : t/10)
         } else if model.result == .sack {
             showFall(0,qb,age:settle,ball:true,facing:1,away:false)
@@ -729,7 +723,7 @@ final class FieldScene: SKScene, ObservableObject {
             let motion = model.motion[i]
             if pick && i == model.interceptor {
                 showCarrier(n,db,down:down && !model.pickSix,age:settle,away:true)
-            } else if (model.blocked(i) || (model.escorts[i] != nil && !dead)) && !spilled {
+            } else if (model.wrap?.slot == i || model.blocked(i) || (model.escorts[i] != nil && !dead)) && !spilled {
                 showPlayer(n,db.pos,"wrestle",frame:t/15,facing:-1,away:true)
             } else if (dead || spilled) && i == model.tackler {
                 showFall(n,db.pos,age:fallAge,ball:false,facing:db.facing)
@@ -761,7 +755,7 @@ final class FieldScene: SKScene, ObservableObject {
                     showPlayer(9+i,pair.blocker.pos,key,frame:ready ? 1:(pair.free ? pair.blocker.runFrame:frame),facing:pair.blocker.facing)
                 }
                 let r = pair.rusher
-                if model.escorts[i+7] != nil && !dead {
+                if (model.escorts[i+7] != nil || model.wrap?.slot == i+7) && !dead {
                     showPlayer(14+i,r.pos,"wrestle_bulky",frame:frame,facing:r.facing,away:true)
                 } else if model.tackler == i+7 && (dead || spilled) {
                     showFall(14+i,r.pos,age:fallAge,ball:false,facing:r.facing)
@@ -883,7 +877,7 @@ final class FieldScene: SKScene, ObservableObject {
                     let i = positions.indices.min { (positions[$0].pos-field).length < (positions[$1].pos-field).length } ?? 0
                     guard (positions[i].pos-field).length < 38 else { continue }
                     model.select(i)
-                    model.snapCPU(run:cpuRun,release:cpuTicks,need:cpuNeed,down:cpuDown)
+                    model.startCPU(run:cpuRun,context:cpuContext)
                     _ = taps.paired(touch.timestamp,at:viewPoint)
                 }
                 floated = false

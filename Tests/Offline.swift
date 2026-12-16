@@ -625,7 +625,7 @@ enum OfflineChecks {
                                  fraction:game.spotFraction ?? 0)
             p.dress(offense:charts[side],defense:charts[1-side],cpuOffense:side == 1,cpuDefense:side == 0,difficulty:1)
             if side == 1 {
-                p.select(turn%7); p.snapCPU(run:snaps[side]%4==0,release:90,need:game.distance,down:game.downs)
+                p.select(turn%7); p.startCPU(run:snaps[side]%4==0,context:game.playContext)
                 p.control(Point(-32,6)); p.advance(0.65); p.tackle()
                 p.switchPlayer(now:Double(turn)); p.releaseControl(Point(-32,6))
             } else if snaps[side]%4 == 2 {
@@ -638,7 +638,7 @@ enum OfflineChecks {
             p.advance(30)
             precondition(p.phase == .dead && p.result != nil)
             let previous = game
-            game.resolve(p)
+            game.resolve(p,cpuOffense:side == 1)
             if let slot = p.interceptor ?? p.tackler, !previous.tryPlay {
                 let before = previous.defenderStats(slot,team:1-side)
                 let after = game.defenderStats(slot,team:1-side)
@@ -743,7 +743,142 @@ enum OfflineChecks {
         print("Both interception controls, 30/60/120 Hz, pursuit, spots, pick six, PAT, tries, OT, safety, touchback and return saves passed")
     }
 
+    static func decisionChecks() throws {
+        var c = PlayContext(down:1,need:10,quarter:4,seconds:150,margin:-9)
+        precondition(c.pace == .hurry && c.passChance == 0.94)
+        c.seconds += 1; precondition(c.pace == .normal)
+        c.seconds = 60; c.margin = 1
+        precondition(c.pace == .protect && c.passChance == 0.08)
+        c.down = 3; c.need = 2
+        precondition(c.passChance == 0.16)
+        c.margin = 0; precondition(c.passChance == 0.76)
+        c.quarter = 5; precondition(c.pace == .normal && c.passChance == 0.29)
+        c.quarter = 1
+        precondition(c.coverage(roll:0.349,rotate:1) == 0 && c.coverage(roll:0.35,rotate:1) == 1)
+        c.quarter = 2
+        precondition(c.coverage(roll:0.99) == 4)
+        c.seconds = 61; precondition(c.coverage(roll:0.99) == 3)
+        c = PlayContext()
+        precondition(c.coverage(roll:0.4,rotate:0.37,replacement:0.6) == 1)
+        precondition(c.coverage(roll:0.4,rotate:0.38,replacement:0.6) == 2)
+        let short = ReceiverRead(slot:0,distance:112,depth:3,projectedGain:0,separation:50,
+                                 future:48,risk:10,dangerous:false,open:true)
+        let back = ReceiverRead(slot:4,distance:104,depth:2,projectedGain:0,separation:60,
+                                future:51,risk:3,dangerous:false,open:true)
+        let covered = ReceiverRead(slot:2,distance:99,depth:2,projectedGain:1,separation:8,
+                                   future:16,risk:73,dangerous:true,open:false)
+        func read(_ look: Int,_ real: Int,_ die: Double) -> QuarterbackRead {
+            QuarterbackRead(c,arm:Arm(strength:7,skill:6),level:1,shown:look,scheme:real,roll:die)
+        }
+        let qb = read(0,0,0.64)
+        precondition(qb.earliest(55) == 770 && qb.earliest(54) == 650)
+        precondition(qb.deadline(16) == 820 && qb.deadline(17) == 1160 && qb.deadline(55) == 2150)
+        precondition(qb.score(back,ms:1549,pressure:60) == nil && qb.score(back,ms:1550,pressure:60) != nil)
+        precondition(qb.score(back,ms:649,pressure:24) == nil && qb.score(back,ms:650,pressure:24) != nil)
+        precondition(!qb.release(short,ms:1119,pressure:58) && qb.release(short,ms:1120,pressure:58))
+        precondition(qb.release(short,ms:650,pressure:54))
+        precondition(qb.hotScore(short,ms:489) == nil && qb.hotScore(short,ms:490) != nil)
+        precondition(qb.hotScore(covered,ms:520) == nil && read(0,2,0).hotScore(covered,ms:520) != nil)
+        precondition(!read(2,0,0).recognized && !read(0,0,0.65).recognized)
+        precondition(qb.aimChance(forced:true) < qb.aimChance(forced:false))
+        for _ in 0..<2 { c.calls.record(0) }
+        precondition(c.calls.bias("flat drag",level:3) == 1 && !read(0,0,0.93).recognized)
+        c.calls.record(0)
+        precondition(read(0,0,0.93).recognized && !read(0,0,0.95).recognized)
+        precondition(c.calls.bias("flat drag",level:3) > c.calls.bias("streak seam",level:3))
+        let lane = SkillMove.lane(among:[Point(50,0)])
+        precondition(lane != nil && lane!.x < 1 && SkillMove.lane(among:[Point(2,0)]) == nil)
+        // Drive-level history counts the actual call even on a turnover.
+        var match = Match(receive:1)
+        match.series(42)
+        let offense = match.side
+        var p = PassingDrill(live:true,yard:42,contest:true,scheme:0,showing:2)
+        p.select(2); p.snapCPU(run:false); p.lift(Point(245,140),errorOverride:0)
+        p.beginInterception(by:3,at:Point(1190,334))
+        match.resolve(p,cpuOffense:true)
+        precondition(match.playContext.calls.total == 0)
+        p.advance(30); match.resolve(p,cpuOffense:true)
+        match.side = offense; match.series(42)
+        let copy = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(match))
+        precondition(copy.playContext.calls.total == 1)
+        match.side = 1-offense; precondition(match.playContext.calls.total == 0)
+        match.side = offense; match.downs = 3; precondition(match.playContext.calls.total == 0)
+        // A protected pocket can hold the short opening read until tick 68.
+        var times = [Int]()
+        for hz in [30,60,120] {
+            var play = PassingDrill(concept:1,live:true,yard:32,contest:true,difficulty:2,scheme:2)
+            play.select(3)
+            play.startCPU(run:false,context:PlayContext(),recognition:1,runRoll:1)
+            for _ in 0..<(hz*3) where play.phase == .aiming { play.advance(1/Double(hz)) }
+            precondition(play.releasedAt > 0 && play.intended != nil)
+            times.append(play.releasedAt)
+        }
+        precondition(times == [68,68,68])
+        print("Clock, coverage history, disguise, blitz and live CPU reads at 30/60/120 Hz passed",times)
+    }
+
+    static func collisionChecks() {
+        for formation in 0..<10 {
+            for flip in [false,true] {
+                let set = Playbook.alignment(formation,800,flip)
+                let spots = set.eligible+[set.back]
+                let slot = [0,1,3].sorted { spots[$0].y > spots[$1].y }[1]
+                let jobs = Playbook.underneath(spots,slot:slot,middle:240)
+                precondition(Set(jobs) == Set([slot,2,4]))
+            }
+        }
+        var corner = DefenderMotion(), wide = Runner(Point(800,180))
+        wide.velocity = Point(-1,0)
+        let before = corner.leverage(wide,tick:0,goal:false)
+        let holding = corner.leverage(wide,tick:8,goal:false)
+        let after = corner.leverage(wide,tick:9,goal:false)
+        precondition(before == holding && after.x < holding.x)
+        let low = CatchWindow(level:0), high = CatchWindow(level:3)
+        precondition(low.receiver(skill:1,cpu:true,assisted:true) == 28)
+        precondition(low.receiver(skill:1,cpu:true,assisted:false) == 23.75)
+        precondition(high.receiver(skill:10,cpu:false,assisted:false) > high.receiver(skill:1,cpu:false,assisted:false))
+        precondition(low.defender(skill:5,humanTeam:true,selected:false,jump:false) <
+                     low.defender(skill:5,humanTeam:true,selected:true,jump:false))
+        precondition(DefenderMotion.reaction(skill:1,stamina:1) == 32 && DefenderMotion.reaction(skill:10,stamina:10) == 24)
+        var f = Flight(ground:.zero,heading:Point(1,0),speed:8,vertical:-1,height:15,tick:56)
+        var tips = Deflections()
+        tips.tip(&f,toward:Point(0,1),turn:0,speed:2,lift:1,delay:30)
+        precondition(tips.playableAt == 86 && tips.count == 1 && f.vertical == 1 && f.heading == Point(0,1))
+        f.tick = 86
+        tips.tip(&f,toward:Point(1,0),turn:0,speed:2,lift:2,delay:45)
+        precondition(f.vertical == -0.35 && f.speed == 1.44 && tips.count == 2 && tips.playableAt == 131)
+        var wrap = Wrap(slot:6,limit:6,force:2)
+        for _ in 1...3 { precondition(!wrap.advance()) }
+        precondition(wrap.advance() && wrap.slot == 6)
+        // Off-center masks reach farther head-on than from behind.
+        for sign in [-1.0,1.0] {
+            let body = Runner(Point(1200,240),facing:sign)
+            func hit(_ x: Double, _ y: Double = 0, _ pose: ContactRating.Pose = .run,
+                     speed: Double = 1, behind: Bool = false) -> Bool {
+                var db = Runner(body.pos+Point(sign*x,y),facing:sign)
+                db.launchDive(Point((behind ? sign : -sign)*speed,0))
+                return ContactRating.diveHits(db,carrier:body,pose:pose)
+            }
+            precondition(hit(27) && !hit(28) && hit(-23,behind:true) && !hit(-24,behind:true))
+            precondition(hit(27.49) && !hit(27.51))
+            precondition(hit(15,-9.9) && !hit(15,-10) && hit(15,5) && !hit(15,6))
+            precondition(!hit(15,speed:0.1) && !hit(15,0,.catchHigh) && hit(15,8,.catchHigh))
+            precondition(hit(29,0,.aim) && !hit(29,0,.walk))
+        }
+        let lb = ContactRating("MLB",5,5), db = ContactRating("DB",5,5)
+        precondition(abs(lb.force/db.force-1.5625) < 1e-8)
+        precondition(ContactRating("WR",5,5).reach == 2.5 && ContactRating("TE",5,5).reach == 5)
+        var motion = DefenderMotion(), runner = Runner(.zero)
+        runner.velocity = Point(1,0)
+        motion.close(&runner,from:.zero,gap:Point(50,0),speed:2,rating:5,extreme:false,userTeam:false)
+        precondition(abs(runner.velocity.length-1.035) < 1e-8)
+        motion.close(&runner,from:.zero,gap:Point(-50,0),speed:2,rating:5,extreme:false,userTeam:false)
+        precondition(motion.chaseSpeed == 0)
+        print("Tackle force, dive bounds, pursuit, catch reach, reaction and ricochet checks passed")
+    }
+
     static func main() throws {
+        try decisionChecks(); collisionChecks()
         try interceptionChecks()
         try rotationChecks(); coverageUnitChecks()
         try gameplayChecks(); exhibition()

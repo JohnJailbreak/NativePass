@@ -1,4 +1,4 @@
-# NativePass 0.8
+# NativePass 0.9
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -14,7 +14,15 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 6. In **Dynasty**, play or simulate weeks, train players, upgrade facilities and recruit. The **QB Career** demo follows a high school senior through Signing Day.
 7. Tap the pause bars above the field. Use **Cam Zoom** to change the camera and **Replays** to cycle through Off, Dynamic and Every Play. The three controller rows are inactive on touch. Tap the white triangle to resume or **Game Paused** to open the box score and other match options.
 
+### Reading the defense
+
+On defense, mix up your calls. After three snaps in the same situation, the opposing quarterback’s team favors routes that beat the coverage you’ve been using. Showing blitz can draw a quick throw into coverage. A quarterback who sees pressure still needs a passing lane. A faster quarterback can keep the ball or take off when a lane opens.
+
+In the last minute of either half, an opponent with the lead favors runs. A tied or trailing opponent favors passes. A team down by nine or more can hurry up with 2:30 remaining.
+
 ### After a pass
+
+Watch the ball after a tip. It can stay in play for another catch or interception. On defense, switch toward the landing point and double-tap to jump as the ball comes down. To make a diving tackle, line up with the runner across the field. Upright tackles can take several frames to finish.
 
 **Interceptions are live.** When your defense catches the ball, your player runs toward the opposite end zone. Swipe toward that goal to dive, back to hesitate, or across the field to cut. If you throw a pick, drag to pursue with the selected player, tap **Switch** to change tacklers and double-tap to dive. The red **INTERCEPTION!** message clears while the play continues. Either team can score on the return.
 
