@@ -1105,6 +1105,26 @@ extension Desk {
                 let img = UIGraphicsImageRenderer(size:size,format:format).image { _ in
                     self.view.drawHierarchy(in:self.view.bounds,afterScreenUpdates:true)
                 }
+                // A PNG of a black pitch can still be large enough because the
+                // score strip and seats draw separately. Sample the actual view.
+                if name == "53-tallahassee" || name == "54-gainesville" {
+                    let flags = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+                    let sample = CGContext(data:nil,width:128,height:64,bitsPerComponent:8,bytesPerRow:512,
+                                           space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:flags)!
+                    sample.interpolationQuality = .none
+                    sample.draw(img.cgImage!,in:box(0,0,128,64))
+                    let p = sample.data!.assumingMemoryBound(to:UInt8.self)
+                    var grass = 0, paint = 0
+                    for y in 18..<53 {
+                        for x in 0..<128 {
+                            let i = 512*y + 4*x
+                            let r = Int(p[i]), g = Int(p[i+1]), b = Int(p[i+2])
+                            if g > 65 && g > r+10 && g > b+10 { grass += 1 }
+                            if min(r,g,b) > 140 { paint += 1 }
+                        }
+                    }
+                    precondition(grass > 1280 && paint > 50,"Missing turf or field markings on "+name)
+                }
                 let bytes = img.pngData()!
                 precondition(bytes.count > 2400)
                 try! bytes.write(to:root.appendingPathComponent(name+".png"))
