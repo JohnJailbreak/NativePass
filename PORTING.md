@@ -1,6 +1,6 @@
 # NativePass porting notes
 
-**Current release** — [0.9.0, build 36.3](https://github.com/JohnJailbreak/NativePass/releases/tag/build-36.3). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [0.10.0, build 42.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-42.1). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -117,7 +117,7 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 
 ## Session log
 
-### December 15–16, 2026 · NativePass 0.10.0 · bundle 10
+### December 15–16, 2026 · NativePass 0.10.0 · build 42.1
 
 - [PR 8](https://github.com/JohnJailbreak/NativePass/pull/8) continues build 36.3. Reworked the school and neutral picker, the exhibition wrench, field markings, sideline staff and benches. Weather and light are optional saved keys. Existing slots stay compatible.
 - The supplied HAR matches the SHA-256 in the handoff PDF (`862876183ddaab7ec3339c930d45be6e05d6a5ed2f9d494a6c8e6a56cd25372f`). Only four field packs were present in that capture, covering the generic field, Florida State, rain and snow. The captured field index and the supplied Windows resources together resolved 629 of 638 entries. Nine high school variants were unavailable. The generic high school fallback and older Byrnes design remain. No capture, loader, credentials, recordings or saves ship in the app.
@@ -130,6 +130,7 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 - [Run 38](https://github.com/JohnJailbreak/NativePass/actions/runs/49734580701) and [run 39](https://github.com/JohnJailbreak/NativePass/actions/runs/49736041286) stopped on the neutral-site assertion. Both Saint Francis (229) and Neutral Site use `_basic.png` in the lookup. The generic venue now uses the base image (500), while Saint Francis keeps its campus design (363). Cancelled [run 40](https://github.com/JohnJailbreak/NativePass/actions/runs/49736530917) because it still had that error. Rechecked all 59 picker entries against the supplied table.
 - [Run 41](https://github.com/JohnJailbreak/NativePass/actions/runs/49736823229) passed on [9869064](https://github.com/JohnJailbreak/NativePass/commit/986906404cec29592b67f44bcc22b915e8c64255). GitHub ran both Swift suites, built the device app, decoded all 628 field resources on iOS, exercised the native screens and produced 61 simulator images. Inspected the picker and options, Stop Clock and Time Out!, a touchdown, conversion and subsequent possession, plus all nine field and lighting previews. Checked the unsigned arm64 IPA and all 23 packed resource files. The simulator is not a physical iPhone test.
 - In frame 53, median green pixels were RGB (106,145,63). The reference phone clip at 121 s measured (108,145,65) after downscaling to 960 × 444. Both samples require green above 65 and more than 10 above red and blue. This is a color check across different camera positions. The white marks, scaling and colors are not guaranteed identical. The test caught SCORED!!! in the dim part of its flash and the on-device timing still needs review.
+- Merged [PR 8](https://github.com/JohnJailbreak/NativePass/pull/8) as [4eb6d44](https://github.com/JohnJailbreak/NativePass/commit/4eb6d44fc6731dd1bce4b53ae938cff04c73c9d4). Only README.md and PORTING.md differed from the simulator-tested commit. [Run 42](https://github.com/JohnJailbreak/NativePass/actions/runs/49738107433) repeated both Swift suites and the device build, then published [build 42.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-42.1). The public IPA matched the Actions artifact byte for byte. Verified the archive, iOS 16 minimum, bundle 10, unsigned arm64 executable, absence of a web view and all 23 field resource files. Compared the decoded artwork and all 427 school and 59 venue mappings again. The 16,436,656-byte IPA has SHA-256 `ac41e54839059374a28b996a99e70e3b2a907fbd132e72640901857561d0c1a1`.
 - Next, test on an iPhone 13 with sunlight and rightward drives. Compare the timeout call during a carry and after a first down, a two-point run in both directions, the selection grid and the change of possession at halftime. Compare rendered midfield framing and postseason lettering with the same teams and settings and check the exact timing of the scoring animation on device.
 
 ### December 15, 2026 · NativePass 0.9.0 · build 36.3
