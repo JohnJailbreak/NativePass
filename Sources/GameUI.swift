@@ -108,7 +108,14 @@ extension Desk {
             let choice = prefs.exhibitionWeather ?? 0
             weather = choice == 0 ? Int.random(in:0...2):bound(choice-1,0,2)
             light = prefs.exhibitionLight ?? 0
-            if light == 0 { light = Int.random(in:0..<10) < 3 ? 4:1 }
+            if light == 0 {
+                let names = Set(teams.map { Campus.team($0).name.lowercased() })
+                let roll = Int.random(in:0..<100)
+                if names == Set(["michigan","ohio state"]) { light = 1 }
+                else if roll < 30 { light = 4 }
+                else if roll < 51 { light = 2 }
+                else { light = roll < 65 ? 3:1 }
+            }
         }
         if match.wind == nil { match.wind = .weather(weather) }
         calls = 3; coverage = 2; disguise = -1
@@ -118,7 +125,7 @@ extension Desk {
         let id = linked || highMode || neutral != nil ? home:(venue ?? home)
         scene.stadium(Campus.team(id),weather:weather,neutral:neutral,visitors:Campus.team(teams[0]),
                       lighting:light,homeTeam:Campus.team(home),kit:kits[stadiumID],
-                      rivalry:!highMode && (linked || venue == nil))
+                      rivalry:!highMode && (linked || venue == nil),week:linked ? program.week:1)
         if sim || !humans.contains(true) { simulateAll() }
         else { advance() }
     }
@@ -518,6 +525,7 @@ extension Desk {
     }
 
     func scoreBug() {
+        if !drill { scene.illuminate(quarter:match.quarter,seconds:match.clock,duration:match.duration) }
         board.viewWithTag(820)?.removeFromSuperview()
         if match.broadcast == .cw { compactScore(); return }
         if match.broadcast == .espn { espnScore(); return }
@@ -1189,7 +1197,21 @@ extension Desk {
                         (35,0,"68 Ventures Bowl","55-neutral-field"),(35,2,nil,"56-snow"),
                         (35,1,nil,"57-rain"),(35,0,"Florida vs Georgia (neutral-site rivalry)","58-rivalry")
                     ]
-                    if i == views.count { scrimmageScreens(); return }
+                    if i == views.count {
+                        func lightScreens(_ slot: Int) {
+                            if slot == 5 { scrimmageScreens(); return }
+                            self.scene.stadium(Campus.team(35),weather:0,lighting:slot)
+                            self.stagePage(1300)
+                            let q = slot == 2 ? 3:1
+                            self.scene.illuminate(quarter:q,seconds:60,duration:60)
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.32) {
+                                grab(["59-golden","60-dusk","61-night"][slot-2])
+                                lightScreens(slot+1)
+                            }
+                        }
+                        lightScreens(2)
+                        return
+                    }
                     let (id,weather,venue,filename) = views[i]
                     self.scene.stadium(Campus.team(id),weather:weather,neutral:venue,visitors:Campus.team(141))
                     self.stagePage(1300)
