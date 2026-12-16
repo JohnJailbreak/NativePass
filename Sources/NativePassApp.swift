@@ -61,8 +61,16 @@ struct Storage {
     static let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
     static func url(_ id: Int) -> URL { root.appendingPathComponent("NativePass-\(id+1).json") }
     static func read(_ id: Int) -> Slot? {
-        guard let bytes = try? Data(contentsOf:url(id)) else { return nil }
-        return try? decode(bytes,career:id>=5)
+        guard FileManager.default.fileExists(atPath:url(id).path) else { return nil }
+        do {
+            let file = try decode(Data(contentsOf:url(id)),career:id>=5)
+            GameDiagnostics.shared.event("SAVE","read slot=\(id+1) inGame=\(file.match != nil)")
+            return file
+        } catch {
+            GameDiagnostics.shared.failure("save.read",error)
+            GameDiagnostics.shared.event("SAVE","unavailable slot=\(id+1)")
+            return nil
+        }
     }
     static func decode(_ data: Data, career: Bool) throws -> Slot {
         guard data.count < 8_000_000 else { throw CocoaError(.fileReadCorruptFile) }
@@ -93,6 +101,7 @@ struct Storage {
     static func write(_ slot: Slot,_ id: Int) throws {
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         try JSONEncoder().encode(slot).write(to:url(id),options:.atomic)
+        GameDiagnostics.shared.event("SAVE","wrote slot=\(id+1) inGame=\(slot.match != nil)")
     }
 }
 
@@ -163,6 +172,10 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var newSchool = 141, isSenior = false
     var backdrop = navy, filter = "", selectedGroup = "", searchField: UITextField?
     var importCareer = false
+    var logPicker: UIDocumentPickerViewController?
+    var logFile: URL?
+    var pulseTraceKey = -1
+    private var lastViewport = CGSize.zero
     var venue: Int?, kickState: SpecialTeams?
     var kickView: KickLayer?
     var leftward: Bool { prefs.scheme == 2 ? match.attacksLeft : prefs.scheme == 1 }
@@ -175,28 +188,77 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         pitch.preferredFramesPerSecond = 60; pitch.isMultipleTouchEnabled = true
         pitch.presentScene(scene)
         NotificationCenter.default.addObserver(self,selector:#selector(resign),name:UIApplication.willResignActiveNotification,object:nil)
+        let center = NotificationCenter.default
+        center.addObserver(self,selector:#selector(activated),name:UIApplication.didBecomeActiveNotification,object:nil)
+        center.addObserver(self,selector:#selector(backgrounded),name:UIApplication.didEnterBackgroundNotification,object:nil)
+        center.addObserver(self,selector:#selector(thermalChanged),name:ProcessInfo.thermalStateDidChangeNotification,object:nil)
         current = bound(prefs.slot,0,9)
+        removeLogCopy()
+        recordEnvironment()
         titlePage()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-OfflineSmoke") { smoke() }
         #endif
     }
-    @objc func resign() { if playing && !scene.endPlay { pausePage() } }
+    @objc func resign() {
+        GameDiagnostics.shared.event("APP","resign playing=\(playing) inGame=\(inGame)")
+        if playing && !scene.endPlay { pausePage() }
+    }
+    @objc private func backgrounded() {
+        GameDiagnostics.shared.event("APP","background")
+        GameDiagnostics.shared.flush()
+    }
+    @objc private func activated() {
+        GameDiagnostics.shared.event("APP","active")
+        recordEnvironment()
+    }
+    @objc private func thermalChanged() {
+        GameDiagnostics.shared.event("THERMAL","state=\(ProcessInfo.processInfo.thermalState.rawValue)")
+    }
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        GameDiagnostics.shared.event("MEMORY_WARNING","playing=\(playing) replay=\(scene.replaying)")
+    }
+    func recordEnvironment() {
+        let d = UIDevice.current, display = view.window?.screen ?? UIScreen.main
+        let power = ProcessInfo.processInfo
+        let pixels = display.nativeBounds.size
+        GameDiagnostics.shared.event("DEVICE","os=\(d.systemVersion) idiom=\(d.userInterfaceIdiom.rawValue) " +
+            "pixels=\(Int(pixels.width))x\(Int(pixels.height)) scale=\(display.scale) maxHz=\(display.maximumFramesPerSecond) " +
+            "targetHz=\(pitch.preferredFramesPerSecond) lowPower=\(power.isLowPowerModeEnabled) thermal=\(power.thermalState.rawValue) " +
+            "reduceMotion=\(UIAccessibility.isReduceMotionEnabled) audio=\(Audio.shared.enabled)")
+        recordOptions()
+    }
+    private func recordOptions() {
+        let p = prefs
+        GameDiagnostics.shared.event("OPTIONS","minutes=\(p.minutes) difficulty=\(p.difficulty) weather=\(p.weather) " +
+            "exhibitionWeather=\(p.exhibitionWeather ?? 0) light=\(p.exhibitionLight ?? 0) direction=\(p.scheme) " +
+            "defense=\(p.defense) extended=\(p.extended) steer=\(p.steer) returns=\(p.returns) vibration=\(p.vibration) " +
+            "labels=\(p.labels) replay=\(p.replay) dynamic=\(p.dynamicReplay == true) slow=\(p.slow) " +
+            "zoom=\(p.cameraZoom == true) pulse=\(p.stadiumPulse != false) audio=\(Audio.shared.enabled)")
+    }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let s = min(view.bounds.width/480,view.bounds.height/270)
         guard s > 0 else { return }
+        if lastViewport != view.bounds.size {
+            lastViewport = view.bounds.size
+            GameDiagnostics.shared.event("LAYOUT","points=\(lastViewport.width)x\(lastViewport.height) boardScale=\(s)")
+        }
         pitch.frame = view.bounds
         scene.fit(view.bounds.size)
         board.transform = CGAffineTransform(scaleX:s,y:s)
         board.center = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
     }
-    func savePrefs() { UserDefaults.standard.set(try? JSONEncoder().encode(prefs),forKey:"options") }
+    func savePrefs() {
+        do { UserDefaults.standard.set(try JSONEncoder().encode(prefs),forKey:"options"); recordOptions() }
+        catch { GameDiagnostics.shared.failure("preferences.save",error) }
+    }
     func save(_ match: Match? = nil) {
         guard let p = program else { return }
         let file = Slot(program:p,match:match)
         do { try Storage.write(file,current); slots[current] = file }
-        catch { notify("SAVE FAILED","Your changes are still in memory. Check available device storage.") }
+        catch { GameDiagnostics.shared.failure("save.write",error); notify("SAVE FAILED","Your changes are still in memory. Check available device storage.") }
     }
     func notify(_ title: String,_ body: String,_ ok: String = "OK", _ done: (() -> Void)? = nil) {
         let a = UIAlertController(title:title,message:body,preferredStyle:.alert)
@@ -204,7 +266,9 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         a.addAction(UIAlertAction(title:ok,style:.default) { _ in done?() })
         present(a,animated:true)
     }
-    func screen(_ color: Int = navy,field: Bool = false) {
+    func screen(_ color: Int = navy,field: Bool = false,caller: String = #function) {
+        let page = caller.prefix { $0 != "(" }
+        GameDiagnostics.shared.event("SCREEN","name=\(page) field=\(field) tab=\(activeTab)")
         clearPulse()
         timer?.invalidate(); timer = nil; playing = false; kickView?.removeFromSuperview(); kickView = nil
         board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
@@ -342,7 +406,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             key(s,box(54+CGFloat(i)*130,198,112,26),[0xc94f4c,0x4752c4,0xb59e65][i]) { self.community(i) }
         }
         text("SUPPORT THE GAME · JOIN THE COMMUNITY · PLAY OFFLINE",box(8,238,464,14),8,dim)
-        text("NATIVEPASS · 0.4",box(270,255,204,12),8,dim,nil,.right)
+        text("NATIVEPASS · \(GameDiagnostics.version)",box(270,255,204,12),8,dim,nil,.right)
     }
     func home(_ tab: Int = 0) {
         linked = false; drill = false; activeTab = tab
@@ -359,7 +423,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         symbol("wrench.fill",5,230) { self.options { self.home(tab) } }
         func audioToggle() {
             symbol(Audio.shared.enabled ? "speaker.wave.2.fill":"speaker.slash.fill",443,230) {
-                Audio.shared.enabled.toggle()
+                Audio.shared.enabled.toggle(); self.recordOptions()
                 self.home(tab)
             }
         }
@@ -450,15 +514,17 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
                 text(labels[i],box(2,36,140,26),9,white,b)
                 text(["CONTROLS · TIPS","RECORDS","IMPORT · EXPORT"][i],box(2,63,140,14),8,dim,b)
             }
-            let creditsTile = key("",box(14,140,222,84)) { self.credits() }
-            creditsTile.accessibilityLabel = "Credits"
-            text("★",box(4,5,214,30),23,gold,creditsTile)
-            text("CREDITS",box(4,37,214,22),16,white,creditsTile)
-            text("THE RBC 27 TEAM",box(4,62,214,14),8,dim,creditsTile)
+            let debugTile = key("",box(14,140,222,84)) { self.debugLogPage() }
+            debugTile.accessibilityLabel = "Export Debug Log"
+            if let icon = UIImage(systemName:"doc.text.magnifyingglass") {
+                photo(icon.withTintColor(rgba(gold),renderingMode:.alwaysOriginal),box(97,7,28,28),debugTile)
+            }
+            text("EXPORT DEBUG LOG",box(4,37,214,22),12,white,debugTile)
+            text("GAMEPLAY · PERFORMANCE",box(4,62,214,14),8,dim,debugTile)
             frame("COMMUNITY",box(244,144,222,80))
             key("KO-FI",box(256,160,198,26)) { self.community(0) }
             key("DISCORD",box(256,192,198,26)) { self.community(1) }
-            text("NATIVEPASS · 0.4",box(236,245,193,14),8,dim,nil,.right)
+            text("NATIVEPASS · \(GameDiagnostics.version)",box(236,245,193,14),8,dim,nil,.right)
         }
     }
 }
