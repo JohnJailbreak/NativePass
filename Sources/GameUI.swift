@@ -1328,21 +1328,39 @@ extension Desk {
                 self.match.series(32)
                 self.scene.play(.trailingHit(),side:0,defense:false,line:42,labels:[],steer:false)
                 self.screen(navy,field:true); self.scoreBug()
-                self.pitch.isPaused = true
-                self.scene.inspectRecovery(ticks:0); grab("63-dive-impact")
-                self.scene.inspectRecovery(ticks:12); grab("64-dive-slide")
-                self.scene.inspectRecovery(ticks:23); grab("65-dive-down")
-                self.banner("Scored!",Campus.team(35).trim); grab("66-scored")
-                self.screen(navy,field:true); self.scoreBug()
-                var trace = StadiumPulse(level:8)
-                for i in 0...180 {
-                    trace.tick(i == 0 ? 0:1.0/60,away:true,down:3,ready:i <= 120)
-                    if i == 120 || i == 180 {
-                        self.board.addSubview(self.pulseMeter)
-                        self.pulseMeter.display(trace)
-                        grab(i == 120 ? "67-loud":"68-crowd")
+                self.scene.timeScale = 0
+                func capture(_ i: Int) {
+                    let shots = ["63-dive-impact","64-dive-slide","65-dive-down"]
+                    self.scene.inspectRecovery(ticks:[0,12,23][i])
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.33) {
+                        self.scene.validateSprites()
+                        grab(shots[i])
+                        if i < 2 { capture(i+1); return }
+                        self.stagePage(1300)
+                        self.banner("Scored!",Campus.team(35).trim)
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                            grab("66-scored")
+                            self.scene.play(PassingDrill(live:true,yard:32,contest:true),side:0,defense:false,line:42,labels:[],steer:false)
+                            self.screen(navy,field:true); self.scoreBug()
+                            self.board.addSubview(self.pulseMeter)
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                                var trace = StadiumPulse(level:8)
+                                for i in 0...180 {
+                                    trace.tick(i == 0 ? 0:1.0/60,away:true,down:3,ready:i <= 120)
+                                    if i == 120 || i == 180 {
+                                        self.pulseMeter.display(trace)
+                                        grab(i == 120 ? "67-loud":"68-crowd")
+                                    }
+                                }
+                                self.scene.timeScale = 1
+                                remainingScreens()
+                            }
+                        }
                     }
                 }
+                capture(0)
+            }
+            func remainingScreens() {
                 func frame(_ test: PassingDrill,_ name: String,_ defend: Bool,_ next: @escaping ()->Void) {
                     self.defensive = defend
                     self.scene.play(test,side:0,defense:defend,line:42,labels:[],steer:false)
