@@ -1092,6 +1092,34 @@ struct ContactRating {
     }
 }
 
+// A successful dive has two clocks. The dive starts at launch, the
+// ball-carrying fall starts at impact. Keep both world origins intact.
+// Replay and live rendering integrate the same 60 Hz slide analytically.
+struct DiveImpact {
+    let launchAge: Int
+    let velocity: Point
+    init(_ diver: Runner, remaining: Int) {
+        launchAge = max(0,23-remaining)
+        velocity = diver.velocity*0.75
+    }
+    func offset(_ age: Int) -> Point {
+        velocity * (0.94*(1-pow(0.94,Double(max(0,age))))/0.06)
+    }
+    func frame(_ age: Int) -> Int { min(2,(launchAge+max(0,age))*8/60) }
+    func facing(_ fallback: Double) -> Double {
+        abs(velocity.x) > 0.1 ? (velocity.x > 0 ? 1:-1):fallback
+    }
+    static func rearLaunch(_ pursuer: Runner, runner: Runner) -> Point? {
+        let d = runner.pos-pursuer.pos
+        let v = pursuer.velocity
+        guard abs(v.x) > 0.05, d.x*runner.facing > 5, abs(d.y) < 5 else { return nil }
+        // Running bounds extend 10 room units in front and 6 behind.
+        let edge = d.x*pursuer.facing > 0 ? 10.0:6.0
+        guard abs(d.x)-edge < 20 else { return nil }
+        return Point(v.x*1.9,v.y*1.7)
+    }
+}
+
 struct Wrap {
     let slot: Int, limit: Double, force: Double
     private(set) var pressure = 0.0
@@ -1177,6 +1205,10 @@ struct PassingDrill {
     private(set) var front = [LineBattle]()
     private(set) var interceptor: Int?
     private(set) var tackler: Int?
+    private(set) var impact: DiveImpact?
+    private(set) var diveLaunch = -1
+    var crowdStrength = 0.0
+    private(set) var crowdDrop = false
     private(set) var centerBlock = Runner(.zero)
     private(set) var pickup = [Int](repeating:-1,count:7)
     private var hold = [Int](repeating:0,count:7)
@@ -1512,7 +1544,7 @@ struct PassingDrill {
         guard !chaseMotion[slot].busy, ticks-lastDive >= 39,
               let v = SkillMove.lunge(p.velocity,toward:ballSpot+runnerMotion*4-p.pos,cap:2) else { return }
         lastDive = ticks
-        chaseMotion[slot].dive = 23
+        chaseMotion[slot].dive = 23; diveLaunch = ticks
         p.launchDive(v)
         putPursuer(p,slot)
     }
@@ -1563,7 +1595,7 @@ struct PassingDrill {
                 continue
             } else if lunging {
                 chaseMotion[k].dive -= 1
-                p.velocity = p.velocity*0.965
+                p.velocity = p.velocity*0.94
                 p.pos = p.pos+p.velocity
                 if chaseMotion[k].dive == 0 { chaseMotion[k].down = 40 }
             } else if blocked || runAge <= 7 {
@@ -1583,7 +1615,13 @@ struct PassingDrill {
             let hit = lunging ? ContactRating.diveHits(p,carrier:coverage[i],pose:carryPose):(p.pos-pos).length < reach
             if runAge > 7 && evade == 0 && !diving && !blocked && hit {
                 returnTackler = k
+                if lunging { impact = DiveImpact(p,remaining:chaseMotion[k].dive) }
                 end(.pick,at:pos); return
+            }
+            if !lunging && !blocked && runAge > 7 && k != chaser && !diving,
+               let launch = DiveImpact.rearLaunch(p,runner:coverage[i]) {
+                chaseMotion[k].dive = 23; diveLaunch = ticks
+                p.launchDive(launch); putPursuer(p,k)
             }
         }
     }
@@ -1666,7 +1704,7 @@ struct PassingDrill {
             motion[i].jump = 23; lastJump = ticks
         } else if phase == .running || phase == .aiming || phase == .exchange {
             guard ticks-lastDive >= 39, let v = diveVector(i) else { return }
-            motion[i].dive = 23; lastDive = ticks
+            motion[i].dive = 23; diveLaunch = ticks; lastDive = ticks
             coverage[i].launchDive(v)
         }
     }
@@ -1730,7 +1768,7 @@ struct PassingDrill {
         }
         if motion[i].dive > 0 {
             motion[i].dive -= 1
-            coverage[i].velocity = coverage[i].velocity*0.965
+            coverage[i].velocity = coverage[i].velocity*0.94
             coverage[i].pos = coverage[i].pos+coverage[i].velocity
             if motion[i].dive == 0 { motion[i].down = 40; motion[i].missedDive = true }
             return true
@@ -1763,6 +1801,7 @@ struct PassingDrill {
             if d <= 24 { near += 1 }
             let bonus = i == defender ? 5+3*assistance:0
             let reach = returning || !contested ? 17:runner.reach+bonus
+            if motion[i].dive == 23 { continue } // contact precedes a new AI launch
             let hit = motion[i].dive > 0 ? ContactRating.diveHits(coverage[i],carrier:body,pose:carryPose) : d < reach
             if hit && d < closest { closest = d; who = i }
         }
@@ -1785,7 +1824,10 @@ struct PassingDrill {
                 return false
             }
         }
-        if !contested || returning || carrier == -1 || motion[i].dive > 0 {
+        if i < coverage.count && motion[i].dive > 0 {
+            impact = DiveImpact(coverage[i],remaining:motion[i].dive)
+        }
+        if !contested || returning || carrier == -1 || impact != nil {
             tackler = i
             return true
         }
@@ -2022,7 +2064,7 @@ struct PassingDrill {
         let pos = receivers[i].pos
         let final = projectedDefense(at.ground,receiver:pos,frames:Double(min(95,at.tick)))
         guard final.gap >= 27 && !final.front else { return false }
-        let onTarget = Double.random(in:0..<1) < plan.aimChance(forced:!hot && !r.open)
+        let onTarget = Double.random(in:0..<1) < plan.aimChance(forced:!hot && !r.open)*(1-0.03*crowdStrength)
         var launch = candidate
         if !onTarget {
             // Perpendicular miss on the less crowded side. Validate the
@@ -2147,6 +2189,9 @@ struct PassingDrill {
             error = specified
         } else if live && Double.random(in: 0..<1) < (p.mode == .lob ? 0.31 : 0.08) {
             error = (Bool.random() ? 1.0 : -1.0) * Double.random(in: 1.2...2.8)
+        }
+        if errorOverride == nil && crowdStrength > 0 && Double.random(in:0..<1) < 0.06*crowdStrength {
+            error += (Bool.random() ? 1.0:-1.0)*Double.random(in:1...2.4)
         }
         let f = arm.launch(from: qb.pos, pull: p.vector, mode: p.mode, error: error)
         flight = f
@@ -2342,6 +2387,9 @@ struct PassingDrill {
             if contested && f.height < window.low(skill:athletes?.receiving[i] ?? 5,bullet:mode == .bullet) {
                 deflect(f,by:receivers[i]); return
             }
+            if deflections.count == 0 && crowdStrength > 0 && Double.random(in:0..<1) < 0.04*crowdStrength {
+                crowdDrop = true; end(.miss); return
+            }
             carrier = i; caughtAt = ticks; catchHigh = f.height > 19
             let pos = receivers[i].pos
             if pos.x >= Self.goal { end(.touchdown, at: pos) }
@@ -2486,6 +2534,7 @@ struct PassingDrill {
             if advanceMotion(i) {
                 if phase == .aiming && motion[i].dive > 0 &&
                     ContactRating.diveHits(coverage[i],carrier:qb,pose:passerSet ? .aim : .walk) {
+                    impact = DiveImpact(coverage[i],remaining:motion[i].dive)
                     tackler = i; end(.sack,at:qb.pos); return
                 }
                 continue
@@ -2530,10 +2579,17 @@ struct PassingDrill {
                     // Close to the body the native AI maintains full force.
                     // A dive needs lateral alignment, not a periodic timer.
                     if delta.length <= 20 && delta.length > 0 { target = pos+delta.unit*20 }
+                    let holder = carrier.flatMap { $0 >= 0 ? receivers[$0]:nil } ?? qb
+                    if runAge > 7 && !diving && !motion[i].busy,
+                       let launch = DiveImpact.rearLaunch(coverage[i],runner:holder) {
+                        motion[i].dive = 23; diveLaunch = ticks
+                        coverage[i].launchDive(launch)
+                        continue
+                    }
                     if delta.length < 20 && abs(delta.y) < 5 && abs(coverage[i].velocity.x) > 0.05 &&
-                        (delta.x > 0 || carrier == -1 || scheme == 0 || scrimmage > 2100 || (!handoff && carrier == 4)),
+                        (delta.x*holder.facing > 5 || carrier == -1 || scheme == 0 || scrimmage > 2100 || (!handoff && carrier == 4)),
                        let v = diveVector(i) {
-                        motion[i].dive = 23; coverage[i].launchDive(v)
+                        motion[i].dive = 23; diveLaunch = ticks; coverage[i].launchDive(v)
                         continue
                     }
                     let relative = coverage[i].velocity.x-runnerMotion.x
