@@ -157,6 +157,21 @@ struct Match: Codable {
     // Only the unrounded marks decide whether the runner reached the sticks.
     var spotFraction: Double?
     var lineFraction: Double?
+    // Older slots omit the counter. The first rotating line is variant two.
+    private var possessionVariant: Int?
+    mutating func possessionText(_ team: String) -> String {
+        // s_update_commentary case 7 rounds the signed mark, ties to even.
+        let mark = Int((exactBall-50).rounded(.toNearestOrEven))
+        if mark < -40 { return team+" deep in their own half" }
+        if mark > 40 { return team+" in the red zone" }
+        if (-10...20).contains(mark) { return team+" has it in midfield" }
+        let variant = possessionVariant ?? 1
+        possessionVariant = (variant+1)%3
+        let yards = String(50-abs(mark))
+        if variant == 2 { return team+" has possession" }
+        if mark < 0 { return team+(variant == 0 ? " on their own "+yards:" in their own half") }
+        return team+(variant == 0 ? " has it on the ":" on the ")+yards
+    }
     // Optional for pre-0.9 saves. Only an actual human defensive call
     // teaches the opposing QB, never a replay, a menu change or a simulation.
     private var coverageHistory: [Int:CoverageHistory]?
@@ -536,7 +551,51 @@ struct SpecialTeams {
     var aimError = 0.0, crowdStrength = 0.0
     var guideLength: Double { punt ? 480:224 }
     var specialistSpeed = [2.97,2.97,2.56]
-    var returnSpeed = 2.5
+    private var returnSpeed = 2.5
+    private var returnAcceleration = 0.091
+    private(set) var carrier = Runner(.zero,facing:-1)
+    private(set) var heading = Point(-1,0)
+    private(set) var dive = 0, stutter = 0
+    private var evade = 0, cutAt = -1
+    private var sidestep = 2.1
+    // Punt coordinates still face the kicker's goal. The return goes toward -x.
+    mutating func steerReturn(_ delta: Point) {
+        guard cpu, phase == .returning, delta.length >= SkillMove.deadZone else { return }
+        heading = delta.unit
+    }
+    mutating func flickReturn(_ delta: Point, restore: Point) {
+        guard cpu, phase == .returning, dive == 0, stutter == 0 else { return }
+        heading = restore
+        guard delta.length > 0 else { return }
+        let v = carrier.velocity
+        if abs(delta.y) > 0.85*abs(delta.x) {
+            carrier.velocity = Point(v.x*0.1,delta.y < 0 ? -sidestep:sidestep)
+            sidestep *= 0.925; cutAt = ticks; evade = 9
+        } else if delta.x < 0 {
+            dive = SkillMove.diveTicks
+            carrier.velocity = Point(v.x*1.9,v.y*1.7)
+        } else {
+            stutter = SkillMove.stutterTicks
+            carrier.velocity = Point(v.x*0.1,v.y)
+        }
+    }
+    private mutating func runReturn() {
+        if !cpu {
+            let lane = Point(-1,0.22*sin(Double(age)/32)).unit
+            returner = returner+lane*returnSpeed
+            return
+        }
+        // punt.js assigns PR acceleration, then uses ordinary kickoff input.
+        // Runner.chase applies the shared 0.75 lateral force and 0.94 drag.
+        let brake = stutter > 0 || dive > 0 || cutAt == ticks-1
+        let target = brake ? carrier.pos:carrier.pos+heading*100
+        carrier.chase(target,acceleration:returnAcceleration)
+        returner = carrier.pos
+        sidestep = min(2.1,sidestep+0.003)
+        if evade > 0 { evade -= 1 }
+        if stutter > 0 { stutter -= 1 }
+        if dive > 0 { dive -= 1 }
+    }
     mutating func assignKickers(_ team: DepthChart,_ receiving: DepthChart) {
         guard punt else { return }
         let runners = team.starters.filter { ["DB","S","WR"].contains($0.position) }
@@ -546,7 +605,8 @@ struct SpecialTeams {
         }
         let best = receiving.starters.filter { ["WR","RB","DB"].contains($0.position) }
             .map { $0.traits[2] }.max() ?? 5
-        returnSpeed *= 0.78+0.044*Double(best)
+        returnSpeed = 2.5*(0.78+0.044*Double(best))
+        returnAcceleration = 0.062+0.0058*Double(best)
     }
     var axis: Double { punt ? 800 : 2510-kicker.x }
     var limit: Double { punt ? 235+(10-skill)*8:100 }
@@ -670,7 +730,10 @@ struct SpecialTeams {
                 } else if height <= 1 {
                     height = 1; ball = landing
                     if ball.x >= 2300 { finish(.touchback) }
-                    else { returner = ball; phase = .returning; age = 0 }
+                    else {
+                        returner = ball; carrier = Runner(ball,facing:-1)
+                        phase = .returning; age = 0
+                    }
                 }
             } else if height <= 1 { finish(.short) }
             else if ball.x >= 2500 {
@@ -678,13 +741,16 @@ struct SpecialTeams {
                 finish(Self.atPosts(offset:240-crossing,height:height))
             }
         case .returning:
-            let direction = cpu && manual.length > 0.1 ? manual.unit:Point(-1,0.22*sin(Double(age)/32)).unit
-            returner = returner+direction*returnSpeed; ball = returner
+            let landingDive = dive == 1
+            runReturn(); ball = returner
             chase()
             if ball.x <= 300 { finish(.touchdown) }
             else if abs(ball.y-240) >= 168 { finish(.out) }
-            else if age >= 720 || coverage.indices.contains(where:{ !engaged.contains($0) && (coverage[$0]-ball).length <= 15 })
-                || pursuit.contains(where:{ ($0-ball).length <= 15 }) { finish(.tackled) }
+            else if landingDive || age >= 720 { finish(.tackled) }
+            else if evade == 0 && dive == 0 && (!cpu || age > 7) {
+                if coverage.indices.contains(where:{ !engaged.contains($0) && (coverage[$0]-ball).length <= 15 })
+                    || pursuit.contains(where:{ ($0-ball).length <= 15 }) { finish(.tackled) }
+            }
         }
     }
     private static func drive(_ p: Point,_ target: Point,_ pace: Double) -> Point {
