@@ -173,7 +173,7 @@ extension Desk {
                 self.resumeMessage = action
                 self.pausePage()
             }
-            self.timer = Timer.scheduledTimer(withTimeInterval:1.4,repeats:false) { _ in action() }
+            self.timer = Timer.scheduledTimer(withTimeInterval:afterTry ? 0.9:1.4,repeats:false) { _ in action() }
         }
         Audio.shared.cue("kick",0.75)
         func fieldPosition() {
@@ -182,8 +182,10 @@ extension Desk {
             }
             let receiving = Campus.team(self.teams[next])
             let position = self.match.ball <= 20 ? " deep in their own half":" in their own half"
-            announce(receiving.name+position,300+20*self.match.exactBall,afterTry ? receiving.trim:receiving.color) {
+            let focus = afterTry ? 2300:300+20*self.match.exactBall
+            announce(receiving.name+position,focus,afterTry ? receiving.trim:receiving.color) {
                 self.advance()
+                if afterTry && self.defensive && self.playing { self.scene.revealPossession() }
             }
         }
         if afterTry { fieldPosition() }
@@ -448,7 +450,7 @@ extension Desk {
             detail = "\(stats.completions)/\(stats.attempts+pick) \(stats.yards) YDS \(stats.touchdowns) TD \(stats.picks+pick) INT"
         }
         let words = name.split(separator:" ")
-        let short = String(words.first?.prefix(1) ?? "")+" "+String(words.last ?? "")
+        let short = String(words.first?.prefix(1) ?? "")+"."+String(words.last ?? "")
         let value = short+" "+detail
         if playerLabel == nil {
             let row = panel(box(274-scene.size.width/2,15,270,18),0,0)
@@ -1109,7 +1111,14 @@ extension Desk {
             precondition(self.prefs.exhibitionWeather == 1 && self.prefs.exhibitionLight == 1)
             tap("arrow.left")
             self.stadiumPicker(false); grab("17-stadium")
-            self.stadiumPicker(true); grab("18-neutral")
+            self.stadiumPicker(true)
+            let venues = self.board.subviews.compactMap { $0 as? UIScrollView }.first!
+            let grid = venues.subviews.compactMap { $0 as? Tile }
+            precondition(grid.first?.accessibilityLabel == "Neutral Site")
+            grid[1].sendActions(for:.touchUpInside)
+            precondition(self.neutralName == "68 Ventures Bowl" && grid[1].fill == white)
+            grab("18-neutral"); tap("Home team")
+            precondition(self.venue == nil)
             self.options({}); grab("04-options")
             self.pick(false,"SCHOOLS",back:{},done:{ _ in }); grab("05-picker")
             self.program = Program(school:141,name:"Test")
@@ -1317,27 +1326,30 @@ extension Desk {
                         precondition(self.stopAtWhistle && self.clockButton == nil)
                         clock.sendActions(for:.touchUpInside)
                         precondition(self.match.timeouts[0] == remaining-1)
-                        grab("48-timeout")
-                        let stamp = self.scene.result.ticks
-                        tap("Pause")
-                        precondition(self.pitch.isPaused && self.scoreLabel == nil)
-                        tap("REPLAYS")
-                        precondition(!self.prefs.replay)
-                        grab("31-pause")
-                        tap("CAM ZOOM"); precondition(self.prefs.cameraZoom == true)
-                        tap("CAM ZOOM"); tap("REPLAYS")
-                        precondition(self.prefs.dynamicReplay == true)
-                        tap("REPLAYS"); tap("Resume")
-                        precondition(self.playing && !self.pitch.isPaused && self.scene.result.ticks == stamp)
-                        precondition(self.prefs.replay && self.prefs.dynamicReplay == false && self.prefs.cameraZoom == false)
-                        precondition(self.stopAtWhistle && self.clockButton == nil)
-                        self.stopAtWhistle = false
-                        frame(exchange,"24-handoff",false) {
-                            precondition(self.clockButton == nil)
-                            frame(loose,"25-fumble",false) {
-                                frame(lunge,"26-dive",true) {
-                                    frame(prone,"27-miss",true) {
-                                        frame(jump,"28-jump",true) { turnoverScreens() }
+                        // Allow SpriteKit to present the floating callout before capture.
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.16) {
+                            grab("48-timeout")
+                            let stamp = self.scene.result.ticks
+                            tap("Pause")
+                            precondition(self.pitch.isPaused && self.scoreLabel == nil)
+                            tap("REPLAYS")
+                            precondition(!self.prefs.replay)
+                            grab("31-pause")
+                            tap("CAM ZOOM"); precondition(self.prefs.cameraZoom == true)
+                            tap("CAM ZOOM"); tap("REPLAYS")
+                            precondition(self.prefs.dynamicReplay == true)
+                            tap("REPLAYS"); tap("Resume")
+                            precondition(self.playing && !self.pitch.isPaused && self.scene.result.ticks == stamp)
+                            precondition(self.prefs.replay && self.prefs.dynamicReplay == false && self.prefs.cameraZoom == false)
+                            precondition(self.stopAtWhistle && self.clockButton == nil)
+                            self.stopAtWhistle = false
+                            frame(exchange,"24-handoff",false) {
+                                precondition(self.clockButton == nil)
+                                frame(loose,"25-fumble",false) {
+                                    frame(lunge,"26-dive",true) {
+                                        frame(prone,"27-miss",true) {
+                                            frame(jump,"28-jump",true) { turnoverScreens() }
+                                        }
                                     }
                                 }
                             }
