@@ -760,6 +760,7 @@ extension Desk {
         model.dress(offense:offense,defense:defense,cpuOffense:!humans[side],
                     cpuDefense:!humans[1-side],difficulty:prefs.difficulty)
         if returning {
+            model.dressKickoff(offense,defense)
             let leg = defense.starters[22].traits
             model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
                               aim:Int.random(in:-100...100)-9,edge:edge)
@@ -832,7 +833,8 @@ extension Desk {
             let x: CGFloat = away ? 152:422
             let clip = panel(box(x,21,64,43),0,0,base)
             clip.clipsToBounds = true
-            let score = label(String(match.score[i]),box(1,-19,62,80),74)
+            // ByteBounce ink sits six design units below the UILabel center.
+            let score = label(String(match.score[i]),box(1,-25,62,80),74)
             clip.addSubview(score); score.tag = 830+i
             for j in 0..<3 {
                 panel(box(x+10+CGFloat(j)*16,59,12,4),white,j < match.timeouts[i] ? 1:0.22,base).tag = 840+10*i+j
@@ -862,6 +864,14 @@ extension Desk {
             let sacks = pressure ? " \(line.sacks) SACKS":""
             detail = "\(line.tackles) TOT\(sacks) \(picks) INT"
             mood = lineup[selected].mood
+        } else if play.returning {
+            let unit = DepthChart(rosters[side])
+            guard let slot = unit.kickoffSlots.first else { return }
+            let carrier = unit.starters[slot]
+            name = carrier.name; mood = carrier.mood
+            if let i = DepthChart.receiverSlots.firstIndex(of:slot) {
+                detail = "\(stats.catches[i]) REC \(stats.receiving[i]) YDS \(stats.scores[i]) TD"
+            } else { detail = carrier.position }
         } else if let i = play.carrier, i >= 0 {
             let targets = eligible(rosters[side])
             guard targets.indices.contains(i) else { return }
@@ -1058,9 +1068,9 @@ extension Desk {
     }
     private var defensiveInset: CGFloat {
         let edge = max(view.safeAreaInsets.left,view.safeAreaInsets.right)
-        let inset = edge / max(0.01,board.transform.a)
-        // The landscape overlay also accepts taps beyond its 480-point board.
-        return max(-14,240-scene.size.width/2+max(32,8+inset))
+        let w = scene.size.width
+        let inset = edge*w/max(1,view.bounds.width)
+        return 240-w/2+max(24,8+inset).rounded()
     }
     func coverageBar(_ open: Bool) {
         phaseButton?.removeFromSuperview()
@@ -1068,17 +1078,25 @@ extension Desk {
         let looks = [-1,0,2,3]
         let shown = disguise == 0 ? "BLITZ":"COVER "+String(disguise)
         if !open {
-            phaseButton = key("CALL\n"+labels[coverage],box(defensiveInset,186,98,30)) { self.coverageBar(true) }
+            let look = disguise == 0 ? "BLITZ":"C"+String(disguise)
+            let title = disguise < 0 ? "CALL\n"+labels[coverage]:labels[coverage]+"\nSHOW "+look
+            phaseButton = key(title,box(defensiveInset,186,100,30)) { self.coverageBar(true) }
             return
         }
+        // Reserve 120 GUI units at right for Skip Time. Center the seven
+        // whole-width cells in the remaining space (defense-coverage.js).
         let gap: CGFloat = 4
-        let width = min(60,floor((max(480,scene.size.width)-130-6*gap)/7))
-        let bar = panel(box(defensiveInset,186,7*width+6*gap,30),0,0)
+        let left = defensiveInset-240+scene.size.width/2
+        let available = scene.size.width-120-left
+        let width = min(74,floor((available-6*gap)/7))
+        let total = 7*width+6*gap
+        let x = defensiveInset+((available-total)/2).rounded()
+        let bar = panel(box(x,186,total,30),0,0)
         phaseButton = bar
-        let choices = labels.map { $0.replacingOccurrences(of:" ",with:"\n") } + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
+        let choices = labels + [disguise < 0 ? "NO\nDISGUISE":"SHOW\n"+shown,"CLOSE"]
         for i in choices.indices {
             let active = i == coverage || (i == 5 && disguise >= 0)
-            let button = key("",box(CGFloat(i)*(width+gap),0,width,30),active ? 0xffd800:navy,8,bar) {
+            let button = key("",box(CGFloat(i)*(width+gap),0,width,30),active ? 0xffd700:navy,8,bar) {
                 guard self.scene.preSnap else { return }
                 if i == 6 { self.coverageBar(false); return }
                 if i == 5 {
@@ -1098,7 +1116,12 @@ extension Desk {
         }
     }
     func switchControl() {
-        snapBar = key("SWITCH",box(defensiveInset,186,84,30)) { self.scene.switchPlayer(); self.playerRibbon() }
+        let button = key("SWITCH",box(defensiveInset,186,84,30)) {}
+        // A second finger can switch while the first is still steering.
+        button.addAction(UIAction { [weak self] _ in
+            self?.scene.switchPlayer(); self?.playerRibbon()
+        },for:.touchDown)
+        snapBar = button
     }
     private func showInterception(_ p: PassingDrill) {
         let banner = board.viewWithTag(803)
@@ -1679,10 +1702,18 @@ extension Desk {
                                 self.match.side = 0; self.match.downs = 3
                                 self.match.pulse = StadiumPulse(level:8)
                                 self.match.pulse?.add(25)
-                                self.followCrowd()
+                                self.match.clock = 40
+                                self.defensive = false
+                                self.liveHUD()
                                 self.scene.exerciseCrowd()
                                 precondition(self.pitch.transform.isIdentity && self.match.pulse?.caption == "LOUD")
                                 grab("74-loud-hold")
+                                self.resign()
+                                precondition(self.pitch.isPaused && self.timer == nil && !self.playing)
+                                precondition(self.scene.crowdOffset == .zero && self.pulseMeter.superview == nil)
+                                tap("Resume")
+                                precondition(self.playing && self.scene.preSnap && self.match.clock == 40)
+                                precondition(self.scene.result.ticks == 0 && self.scene.pulseFrame != nil)
                                 self.match = saved
                                 self.clearPulse()
                                 remainingScreens()
@@ -1839,8 +1870,11 @@ extension Desk {
                         precondition(band?.subviews.first?.accessibilityLabel == "INTERCEPTION!")
                         precondition(band!.bounds.height == 40)
                         let before = self.scene.result.chaser
-                        tap("SWITCH")
-                        precondition(before != nil && self.scene.result.chaser != before)
+                        let button = self.snapBar as! UIButton
+                        button.sendActions(for:.touchDown)
+                        let switched = self.scene.result.chaser
+                        button.sendActions(for:.touchUpInside)
+                        precondition(before != nil && switched != before && self.scene.result.chaser == switched)
                         var p = interception(true)
                         p.moveRunner(Point(0,-40)); p.advance(0.43)
                         self.scene.leftward = true
@@ -1972,7 +2006,11 @@ extension Desk {
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
                         precondition(self.defensive && self.scene.preSnap && self.phaseButton?.window != nil)
                         self.scene.validateSprites(); grab("11-defense")
-                        self.coverageBar(true); grab("15-coverage"); self.scene.switchPlayer()
+                        precondition(self.phaseButton?.bounds.width == 100)
+                        self.coverageBar(true); grab("15-coverage")
+                        let bar = self.phaseButton!
+                        precondition(bar.subviews.count == 7 && bar.frame.maxX <= 240+self.scene.size.width/2-119)
+                        self.scene.switchPlayer()
                         self.pausePage(); self.boxScore(false)
                         self.match.side = 0; self.defensive = false
                         self.match.series(28); self.match.broadcast = .espn; self.kick(true)
@@ -2078,7 +2116,38 @@ extension Desk {
                     }
                 }
             }
-            referenceScreens { kickoffChecks() }
+            func returnScreens() {
+                let receiving = DepthChart(self.rosters[0]), kicking = DepthChart(self.rosters[1])
+                var catchPlay = PassingDrill(live:true,yard:25,contest:true)
+                catchPlay.dressKickoff(receiving,kicking)
+                catchPlay.receiveKick(strength:7,skill:7,power:39,aim:0)
+                for _ in 0..<500 where catchPlay.phase == .inFlight { catchPlay.advance(1.0/60) }
+                precondition(catchPlay.canKneel)
+                self.match = Match(minutes:1,receive:0); self.match.broadcast = .espn
+                self.defensive = false; self.scene.leftward = true
+                self.scene.play(catchPlay,side:0,defense:false,line:35,labels:[],steer:false)
+                self.liveHUD(); self.scene.timeScale = 0
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                    precondition(self.scene.result.canKneel && self.playerLabel != nil && self.phaseButton == nil)
+                    grab("75-live-endzone")
+                    var punt = SpecialTeams(punt:true,yard:20,skill:10,strength:10,difficulty:1,cpu:true)
+                    punt.assignKickers(kicking,receiving)
+                    for _ in 0..<300 where punt.phase != .returning { punt.tick() }
+                    for _ in 0..<14 { punt.tick() }
+                    punt.flickReturn(Point(0,38),restore:punt.heading)
+                    for _ in 0..<6 { punt.tick() }
+                    precondition(punt.phase == .returning && punt.carrier.velocity.y > 0)
+                    self.match.side = 1; self.match.series(20); self.match.downs = 4
+                    self.stagePage(punt.line)
+                    self.scene.specialFrame(punt)
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
+                        grab("76-punt-cut")
+                        self.scene.timeScale = 1
+                        kickoffChecks()
+                    }
+                }
+            }
+            referenceScreens { returnScreens() }
             func kickoffChecks() {
                 self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
                 self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false
@@ -2100,6 +2169,7 @@ extension Desk {
                     // Use a returnable kick so this run always covers a catch and a tackle.
                     self.defensive = false
                     var play = PassingDrill(live:true,yard:25,contest:true)
+                    play.dressKickoff(DepthChart(self.rosters[0]),DepthChart(self.rosters[1]))
                     play.receiveKick(strength:3,skill:4,power:42,aim:15)
                     self.scene.play(play,side:0,defense:false,line:35,labels:[],steer:true)
                     self.liveHUD()
