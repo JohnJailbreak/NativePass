@@ -116,7 +116,9 @@ extension Desk {
         let home = teams[stadiumID]
         let neutral = linked || highMode ? nil:neutralName
         let id = linked || highMode || neutral != nil ? home:(venue ?? home)
-        scene.stadium(Campus.team(id),mark(id),weather:weather,neutral:neutral,visitors:Campus.team(teams[0]),lighting:light)
+        scene.stadium(Campus.team(id),weather:weather,neutral:neutral,visitors:Campus.team(teams[0]),
+                      lighting:light,homeTeam:Campus.team(home),kit:kits[stadiumID],
+                      rivalry:!highMode && (linked || venue == nil))
         if sim || !humans.contains(true) { simulateAll() }
         else { advance() }
     }
@@ -1181,6 +1183,21 @@ extension Desk {
                 d.throwCPU(); d.tackle(); d.advance(0.15)
                 precondition(d.jumping)
                 let jump = d
+                func venueScreens(_ i: Int = 0) {
+                    let views: [(Int,Int,String?,String)] = [
+                        (35,0,nil,"53-tallahassee"),(141,0,nil,"54-gainesville"),
+                        (35,0,"68 Ventures Bowl","55-neutral-field"),(35,2,nil,"56-snow"),
+                        (35,1,nil,"57-rain"),(35,0,"Florida vs Georgia (neutral-site rivalry)","58-rivalry")
+                    ]
+                    if i == views.count { scrimmageScreens(); return }
+                    let (id,weather,venue,filename) = views[i]
+                    self.scene.stadium(Campus.team(id),weather:weather,neutral:venue,visitors:Campus.team(141))
+                    self.stagePage(1300)
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.32) {
+                        grab(filename)
+                        venueScreens(i+1)
+                    }
+                }
                 func conversionScreens() {
                     self.defensive = false
                     self.prefs.replay = false
@@ -1215,7 +1232,7 @@ extension Desk {
                                     grab("52-field-position"); tap("Continue")
                                     precondition(self.defensive && self.scene.preSnap)
                                     self.prefs.replay = true
-                                    scrimmageScreens()
+                                    venueScreens()
                                 }
                             }
                         }
@@ -1249,7 +1266,7 @@ extension Desk {
                 }
                 func turnoverScreens() {
                     // Match the clear Florida State reference for these shots.
-                    self.scene.stadium(Campus.team(35),self.mark(35),weather:0)
+                    self.scene.stadium(Campus.team(35),weather:0)
                     self.match.broadcast = .abc
                     func interception(_ controlled: Bool) -> PassingDrill {
                         var p = PassingDrill(live:true,yard:32,contest:true,formation:2)
