@@ -1219,6 +1219,12 @@ final class FieldScene: SKScene, ObservableObject {
         callout.isHidden = true; topLabel.isHidden = true; bottomLabel.isHidden = true; routes.isHidden = true
         followKick(x)
     }
+    // Keep the scoring end in view until the new defensive HUD appears.
+    // Subsequent frames follow the normal 60 Hz camera easing to the ball.
+    func revealPossession() {
+        guard screen == .playing, preSnap, !UIAccessibility.isReduceMotionEnabled else { return }
+        followKick(2300)
+    }
     private func followKick(_ x: Double) {
         zoom = 540 / Double(size.height)
         let span = Double(size.width)*zoom
