@@ -61,32 +61,26 @@ final class FieldScene: SKScene, ObservableObject {
     private var stars = [SKSpriteNode](), outlines = [SKSpriteNode]()
     private var goalposts = [SKSpriteNode]()
     private var special = false
-    private let shade = SKSpriteNode(color:.black,size:CGSize(width:2600,height:540))
+    private let shade = SKSpriteNode(texture:nil,color:.clear,size:CGSize(width:2600,height:540))
+    private var kickoffLight = 1, condition = 0, seasonWeek = 1
+    private var currentLight: StadiumLight?
     private var weather: SKEmitterNode?
     private var finalFrame: PassingDrill?
     var result: PassingDrill { finalFrame ?? model }
 
     func stadium(_ team: School, weather condition: Int, neutral: String? = nil,
                  visitors: School? = nil, lighting: Int = 1, homeTeam: School? = nil,
-                 kit: Int = 0, rivalry: Bool = false) {
+                 kit: Int = 0, rivalry: Bool = false, week: Int = 1) {
         let home = homeTeam ?? team
         grassNode.texture = VenueArt.field(team,title:neutral,home:home,away:visitors ?? team,
                                            weather:condition,rivalry:rivalry) ?? art.grass
         fans(home,visitor:neutral == nil ? nil:visitors,weather:condition)
         setSidelines(home,uniform:kit)
-        // The captured rain and snow layers are part of the field composite.
-        shade.color = FieldArt.color(condition == 1 ? 0x54395e:0x06122a)
-        shade.alpha = condition == 3 ? 0.23 : (condition == 1 ? 0.22 : 0)
-        // Time of day is independent of precipitation in exhibition games.
-        switch lighting {
-        case 2:
-            shade.color = FieldArt.color(0xffb260); shade.alpha = condition == 1 ? 0.16:0.09
-        case 3:
-            shade.color = FieldArt.color(0x552953); shade.alpha = condition == 1 ? 0.33:0.21
-        case 4:
-            shade.color = FieldArt.color(0x06122a); shade.alpha = condition == 1 ? 0.41:0.29
-        default: break
-        }
+        kickoffLight = condition == 3 ? 4:lighting
+        self.condition = condition
+        seasonWeek = week
+        shade.alpha = 1
+        illuminate(quarter:1,seconds:60,duration:60)
         weather?.removeFromParent()
         weather = nil
         if condition == 1 || condition == 2 {
@@ -108,6 +102,14 @@ final class FieldScene: SKScene, ObservableObject {
             if rain { e.advanceSimulationTime(3.2) }
             e.zPosition = 31; addChild(e); weather = e
         }
+    }
+
+    func illuminate(quarter: Int, seconds: Int, duration: Int) {
+        let light = StadiumLight(slot:kickoffLight,weather:condition,week:seasonWeek,
+                                 quarter:quarter,seconds:seconds,duration:duration)
+        guard currentLight != light else { return }
+        shade.texture = light.texture()
+        currentLight = light
     }
 
     func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, context: PlayContext = PlayContext()) {
@@ -1066,8 +1068,7 @@ final class FieldScene: SKScene, ObservableObject {
         }
         crowdNode.removeAllActions()
         crowdNode.texture = frames[0]
-        crowdNode.color = rgba(weather == 1 ? 0x202e5c:0x252e94)
-        crowdNode.colorBlendFactor = weather == 1 ? 0.69:(weather == 0 ? 0.22:0.08)
+        crowdNode.colorBlendFactor = 0 // Lighting already includes the stands.
         crowdNode.run(.repeatForever(.animate(with:frames,timePerFrame:0.34,resize:false,restore:false)))
     }
     // GameMaker draws the field at room y=66, scaled by two. The bench
@@ -1694,4 +1695,151 @@ fGz+T2AQAAgCgKrnh39Aw4ktTQuEAr/vQj2e9eQefTnk7+7Xv3s6ExU/4yr+1xQjkAAACSG7wl6alTmQ
 u2pcrap9/wEAADBLgjcAAACA8s0p58b2AMeZOrBxprcPAAAAxMZckmpqNV72+lRT64yeN9u7fe/+efeXWQQAAMBMK7hS3NiQvrVYB7/zu783+P6/DzXb38
 fG/+3VSu90Y8Pv3Tq5/fTg+//+b81hbjc2PvQqUw4AAIDEBe/iATh9q/ShpA+nJXAHB/CPSPoIoRoAAACJ9v8BcyTKKsjwKuUAAAAASUVORK5CYII=
 """,options:.ignoreUnknownCharacters)!)!
+}
+
+// The 2600 × 540 game room uses two units per artwork pixel. Render one
+// transparent lighting layer per palette step, below the players and HUD.
+private struct StadiumLight: Equatable {
+    let weather: Int, week: Int
+    var noon = 0, amber = 0, dusk = 0, night = 0
+
+    init(slot: Int, weather: Int, week: Int, quarter: Int, seconds: Int, duration: Int) {
+        self.weather = weather
+        self.week = bound(week,1,12)
+        let left = Double(bound(seconds,0,duration))/Double(max(1,duration))
+        let step = Int(((1-left)*4).rounded())
+        switch slot {
+        case 2: // An afternoon kickoff starts at noon and ends at dusk.
+            switch quarter {
+            case 1: noon = 4
+            case 2: noon = 4-step; amber = step
+            case 3: amber = 4
+            case 4: amber = 4-step; dusk = step
+            default: dusk = 4
+            }
+        case 3:
+            let fade = quarter == 1 ? 0:(quarter == 2 ? step:4)
+            dusk = 4-fade; night = fade
+        case 4: night = 4
+        default: noon = 4
+        }
+        if weather == 1 || weather == 2 { noon = 0; amber = 0 }
+    }
+
+    func texture() -> SKTexture {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size:CGSize(width:1300,height:270),format:format).image { output in
+            let c = output.cgContext
+            c.setShouldAntialias(false)
+            var mix = 1.0, step = 0.02
+            func snap(_ x: Double,_ unit: Int = 2) -> Int {
+                Int(floor(x/Double(unit)+0.5))*unit
+            }
+            func fill(_ x: Int,_ y: Int,_ w: Int,_ h: Int,_ rgb: Int,_ alpha: Double) {
+                let a = floor(mix*alpha/step+0.5)*step
+                guard a > 0, w > 0, h > 0 else { return }
+                c.setFillColor(FieldArt.color(rgb).withAlphaComponent(CGFloat(a)).cgColor)
+                c.fill(box(CGFloat(x)/2,CGFloat(y)/2,CGFloat(w)/2,CGFloat(h)/2))
+            }
+            func band(_ low: Int,_ high: Int,_ a: Double,_ b: Double,_ color: Int) {
+                let count = max(1,(high-low+4)/8)
+                var y = snap(Double(low))
+                for i in 1...count {
+                    let next = snap(Double(low)+Double((high-low)*i)/Double(count))
+                    fill(0,y,2600,next-y,color,a+(b-a)*(Double(i)-0.5)/Double(count))
+                    y = next
+                }
+            }
+            func roof(_ base: Double,_ amp: Double,_ press: Double,_ a: Double,_ rgb: Int) {
+                for x in stride(from:0,to:2600,by:8) {
+                    let u = Double(x+4-1300)/1300
+                    let d = snap(base+amp*(1-u*u)+(abs(x+4-1300) < 240 ? press:0),8)
+                    fill(x,66,8,d,rgb,a)
+                    fill(x,66+d,8,4,rgb,a*0.45)
+                }
+            }
+            func edges(_ alpha: Double) {
+                for i in 0..<4 {
+                    let a = alpha*Double(4-i)/4
+                    fill(0,24*i,2600,24,0x10183a,a)
+                    fill(0,516-24*i,2600,24,0x10183a,a)
+                }
+            }
+            func lamps(_ a: Double) {
+                for x in stride(from:200,to:2600,by:440) {
+                    for ring in 0..<3 {
+                        let ry = 46-ring*13
+                        for y in stride(from:0,to:4+ry,by:4) {
+                            let dy = Double(y-2)/Double(ry)
+                            let r = snap(Double(120-ring*36)*sqrt(max(0,1-dy*dy)),4)
+                            fill(x-r,y,r*2,4,0xfff6df,a)
+                        }
+                    }
+                }
+            }
+            if weather == 1 { fill(0,0,2600,540,0x32465a,0.16) }
+            if noon > 0 {
+                mix = Double(noon)/4
+                band(0,66,0.22,0.14,0x20307a)
+                band(132,470,0.09,0.17,0x8ccc1e)
+                band(470,600,0.13,0.13,0x8ccc1e)
+                let t = Double(week-1)/11
+                roof(46+26*t,18+8*t,10+2*t,0.22+0.02*t,0x1c2650)
+                edges(0.10)
+            }
+            step = 0.04
+            if amber > 0 {
+                mix = Double(amber)/4
+                band(0,66,0.28,0.24,0xff7a1a)
+                band(66,132,0.20,0.20,0xff9a30)
+                band(132,470,0.16,0.16,0xffa83a)
+                band(470,600,0.16,0.16,0xff9a30)
+                roof(120,56,20,0.34,0x2a2050)
+            }
+            if dusk > 0 {
+                mix = Double(dusk)/4
+                band(0,66,0.76,0.68,0x24143e)
+                band(66,140,0.60,0.30,0x331a52)
+                band(140,470,0.24,0.24,0x331a52)
+                band(132,470,0.10,0.10,0xff8a5a)
+                band(470,600,0.30,0.66,0x24143e)
+                lamps(0.10)
+            }
+            if night > 0 {
+                mix = Double(night)/4; step = 0.08
+                let navy = 0x06122a
+                band(0,66,0.93,0.88,navy)
+                band(66,140,0.85,0.52,navy)
+                band(140,175,0.52,0.2,navy)
+                band(175,440,0.2,0.2,navy)
+                band(440,600,0.24,0.85,navy)
+                for i in 0..<13 {
+                    let x = snap(100*Double(i)/13)
+                    let w = snap(100*Double(i+1)/13)-x
+                    let a = 0.05+0.57*(Double(i)+0.5)/13
+                    fill(2500+x,175,w,265,navy,a)
+                    fill(100-x-w,175,w,265,navy,a)
+                }
+                band(150,455,0.06,0.06,0xf0d79a)
+                lamps(0.11)
+            }
+            mix = 1; step = 0.04
+            if night < 4 && weather == 1 {
+                band(0,66,0.30,0.22,0x2a3658)
+                band(66,132,0.18,0.18,0x2e5a26)
+                band(132,470,0.16,0.24,0x2e5a26)
+                band(470,600,0.18,0.18,0x2e5a26)
+                band(0,600,0.08,0.08,0x7a8696)
+                edges(0.14)
+            } else if night < 4 && weather == 2 {
+                band(0,66,0.28,0.20,0x3a4a78)
+                band(66,600,0.16,0.16,0x7a9ad0)
+                edges(0.08)
+            }
+        }
+        let texture = SKTexture(image:image)
+        texture.filteringMode = .nearest
+        return texture
+    }
 }
