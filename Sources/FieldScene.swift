@@ -28,7 +28,11 @@ final class FieldScene: SKScene, ObservableObject {
     private var idle = 0.0
     private var loggedPhase: PassingDrill.Phase?
     private var loggedTick = -15, loggedTips = 0, loggedPick: Int?
-    private var frameCount = 0, gapCount = 0
+    private var frameCount = 0, gapCount = 0, coalesced = 0
+    private var updating = false
+    // Offset only the rendered field. Changing the SKView transform during
+    // update feeds layout back into SpriteKit on some displays.
+    var crowdOffset = CGPoint.zero
     private var frameTotal = 0.0, worstGap = 0.0
     private var inputBegan = 0.0, inputStart = Point.zero
     private func traceFrame(_ delta: Double, applied: Double) {
@@ -44,8 +48,8 @@ final class FieldScene: SKScene, ObservableObject {
     private func tracePerformance() {
         guard frameCount > 0 else { return }
         GameDiagnostics.shared.event("PERF","frames=\(frameCount) fps=\(GameDiagnostics.number(Double(frameCount)/frameTotal)) " +
-            "worstMs=\(GameDiagnostics.number(worstGap*1000)) over50ms=\(gapCount) replay=\(replaying) speed=\(timeScale)")
-        frameCount = 0; frameTotal = 0; worstGap = 0; gapCount = 0
+            "worstMs=\(GameDiagnostics.number(worstGap*1000)) over50ms=\(gapCount) coalesced=\(coalesced) replay=\(replaying) speed=\(timeScale)")
+        frameCount = 0; frameTotal = 0; worstGap = 0; gapCount = 0; coalesced = 0
     }
     // At most four periodic state samples per simulated second. Phase changes,
     // launches, tips, interceptions and contact get their own immediate record.
@@ -264,7 +268,8 @@ final class FieldScene: SKScene, ObservableObject {
     func fit(_ available: CGSize) {
         guard available.height > 0 else { return }
         let ratio = available.width / available.height
-        let canvas = CGSize(width:max(480,270*ratio),height:max(270,480/ratio))
+        let bufferWidth = (540*ratio).rounded()
+        let canvas = CGSize(width:max(480,(bufferWidth/2).rounded()),height:max(270,480/ratio))
         guard canvas != size else { return }
         size = canvas
         placeHUD()
@@ -453,10 +458,15 @@ final class FieldScene: SKScene, ObservableObject {
 
     func home() { screen = .menu }
 
-    private func drawRoutes() {
-        routes.removeAllChildren()
+    private var routeLines = [SKShapeNode]()
+    private func drawRoutes(reuse: Bool = false) {
+        if !reuse {
+            routes.removeAllChildren()
+            routeLines.removeAll(keepingCapacity:true)
+        }
+        var slot = 0
         if model.returning { return }
-        if contest {
+        if contest && !reuse {
             let qb = model.qb.pos
             let stem = SKShapeNode(rectOf:CGSize(width:66,height:5))
             stem.fillColor = .white; stem.strokeColor = .clear; stem.position = (qb-Point(33,0)).cg
@@ -490,7 +500,13 @@ final class FieldScene: SKScene, ObservableObject {
             path.addLine(to: last.cg)
             path.addLine(to: (end - normal).cg)
             for back in [true, false] {
-                let line = SKShapeNode(path: path)
+                if slot < routeLines.count {
+                    routeLines[slot].path = path
+                    slot += 1
+                    continue
+                }
+                let line = SKShapeNode(path:path)
+                routeLines.append(line); slot += 1
                 line.strokeColor = back ? .black : (i == 4 ? FieldArt.color(0x74a4ff) : FieldArt.color(0x56d856))
                 line.alpha = back ? 0.5 : 1
                 line.lineJoin = .round
@@ -543,6 +559,8 @@ final class FieldScene: SKScene, ObservableObject {
         turf.yScale = 1/zoom
         turf.position = (cameraOrigin * (-1 / zoom)).cg
         if leftward { turf.position.x = size.width + cameraOrigin.x/zoom }
+        turf.position.x += crowdOffset.x
+        turf.position.y -= crowdOffset.y
         // Printed numbers and wordmarks stay readable when the drive flips.
         grassNode.xScale = leftward ? -2:2
         grassNode.position.x = leftward ? 2600:0
@@ -553,9 +571,33 @@ final class FieldScene: SKScene, ObservableObject {
         return origin+SkillMove.fieldInput(Point(v),leftward:leftward)
     }
 
+    #if targetEnvironment(simulator)
+    func exerciseCrowd() {
+        precondition(screen == .playing && preSnap && pulseFrame != nil)
+        let nodes = routes.children.map(ObjectIdentifier.init)
+        lastTime = nil
+        for tick in 0...1920 {
+            autoreleasepool { update(1+Double(tick)/60) }
+        }
+        for i in 1...8194 {
+            autoreleasepool { update(33+3*Double(i)/8194) }
+        }
+        precondition(lastTime! > 35.98 && routes.children.map(ObjectIdentifier.init) == nodes)
+        precondition(preSnap && !endPlay && model.ticks == 0)
+        lastTime = nil
+    }
+    #endif
     override func update(_ currentTime: TimeInterval) {
         guard screen == .playing else { return }
         let raw = currentTime - (lastTime ?? currentTime)
+        // Keep the last admitted timestamp. A callback burst cannot advance
+        // physics twice or force thousands of path rebuilds per second.
+        guard !updating, lastTime == nil || raw >= 1.0/144 else {
+            coalesced += 1
+            return
+        }
+        updating = true
+        defer { updating = false }
         let dt = max(0,min(raw,0.12))
         traceFrame(raw,applied:dt)
         lastTime = currentTime
@@ -574,8 +616,10 @@ final class FieldScene: SKScene, ObservableObject {
             let pulse = pulseFrame(dt,model)
             model.crowdStrength = pulse.strength
             if !defending && model.phase == .ready && (routeNoise >= 0.03 || pulse.wobble >= 0.03) {
-                routeNoise = pulse.wobble; routeTime = currentTime
-                drawRoutes()
+                if currentTime-routeTime >= 1.0/65 || pulse.wobble < 0.03 {
+                    routeNoise = pulse.wobble; routeTime = currentTime
+                    drawRoutes(reuse:true)
+                }
             }
         }
         if model.phase == .dead || model.phase == .ready {
@@ -642,13 +686,6 @@ final class FieldScene: SKScene, ObservableObject {
             shadow.texture = nil; shadow.setScale(1); shadow.size = CGSize(width:20,height:5)
             shadow.anchorPoint = CGPoint(x:0.5,y:0.5); shadow.alpha = 0.3
         }
-    }
-
-    func takeTouchback() {
-        guard screen == .playing, !replaying, model.canKneel else { return }
-        model.kneel()
-        finalFrame = model; endPlay = true
-        frames.append(model); render()
     }
 
     private var recoveryTicks: Int {
@@ -1100,6 +1137,12 @@ final class FieldScene: SKScene, ObservableObject {
                     } else if taps.paired(touch.timestamp) { model.moveRunner(Point(model.interceptor == nil ? 1:-1,0)) }
                 }
             }
+            // A kneel can end the play synchronously on finger-up. There
+            // will be no running update to finish the replay or whistle.
+            if contest && model.phase == .dead && !endPlay {
+                finalFrame = model; frames.append(model); endPlay = true
+                traceState(); tracePerformance()
+            }
             GameDiagnostics.shared.event("INPUT","release=\(action) durationMs=\(GameDiagnostics.number(duration*1000)) " +
                 "relative=\(delta.debugPair) mode=\(model.mode) \(model.diagnosticState)")
             if model.phase == .inFlight { GameDiagnostics.shared.event("PASS","landing=\(model.landing.debugPair)") }
@@ -1278,11 +1321,11 @@ final class FieldScene: SKScene, ObservableObject {
         callout.isHidden = true; topLabel.isHidden = true; bottomLabel.isHidden = true; routes.isHidden = true
         followKick(x)
     }
-    // Keep the scoring end in view until the new defensive HUD appears.
+    // Keep the receiving end in view until the new defensive HUD appears.
     // Subsequent frames follow the normal 60 Hz camera easing to the ball.
     func revealPossession() {
         guard screen == .playing, preSnap, !UIAccessibility.isReduceMotionEnabled else { return }
-        followKick(2300)
+        followKick(300)
     }
     private func followKick(_ x: Double) {
         zoom = 540 / Double(size.height)
@@ -1364,8 +1407,15 @@ final class FieldScene: SKScene, ObservableObject {
                 showPlayer(19+i,k.safeties[i],block ? "run":"stand",frame:frame+i,
                            facing:!block || carrying ? -1:1,away:true)
             }
-            let returnPose = carrying ? "run_ball":flight && !done ? "run":"stand"
-            showPlayer(21,k.returner,returnPose,frame:frame,facing:-1,away:true)
+            if k.cpu && carrying {
+                let pose = k.dive > 0 ? "dive_ball":k.stutter > 0 ? "jockey":"run_ball"
+                let f = k.dive > 0 ? (SkillMove.diveTicks-k.dive)*8/60 :
+                    k.stutter > 0 ? (SkillMove.stutterTicks-k.stutter)*8/60:k.carrier.runFrame
+                showPlayer(21,k.returner,pose,frame:f,facing:k.carrier.facing,away:true)
+            } else {
+                let returnPose = carrying ? "run_ball":flight && !done ? "run":"stand"
+                showPlayer(21,k.returner,returnPose,frame:frame,facing:-1,away:true)
+            }
             if k.cpu && flight && !done { ring(0,k.returner,0x74a4ff,36,1) }
         }
         if !flight && k.phase != .snap {
