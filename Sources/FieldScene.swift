@@ -1700,10 +1700,13 @@ fG/+3VSu90Y8Pv3Tq5/fTg+//+b81hbjc2PvQqUw4AAIDEBe/iATh9q/ShpA+nJXAHB/CPSPoIoRoAAA
 // The 2600 × 540 game room uses two units per artwork pixel. Render one
 // transparent lighting layer per palette step, below the players and HUD.
 private struct StadiumLight: Equatable {
-    let weather: Int, week: Int
+    let weather: Int, week: Int, overcast: Bool
     var noon = 0, amber = 0, dusk = 0, night = 0
 
     init(slot: Int, weather: Int, week: Int, quarter: Int, seconds: Int, duration: Int) {
+        // Dusk carries its overcast layer into the second half.
+        // Only a kickoff at night skips that layer in the reference.
+        overcast = slot != 4 && (weather == 1 || weather == 2)
         self.weather = weather
         self.week = bound(week,1,12)
         let left = Double(bound(seconds,0,duration))/Double(max(1,duration))
@@ -1825,14 +1828,14 @@ private struct StadiumLight: Equatable {
                 lamps(0.11)
             }
             mix = 1; step = 0.04
-            if night < 4 && weather == 1 {
+            if overcast && weather == 1 {
                 band(0,66,0.30,0.22,0x2a3658)
                 band(66,132,0.18,0.18,0x2e5a26)
                 band(132,470,0.16,0.24,0x2e5a26)
                 band(470,600,0.18,0.18,0x2e5a26)
                 band(0,600,0.08,0.08,0x7a8696)
                 edges(0.14)
-            } else if night < 4 && weather == 2 {
+            } else if overcast && weather == 2 {
                 band(0,66,0.28,0.20,0x3a4a78)
                 band(66,600,0.16,0.16,0x7a9ad0)
                 edges(0.08)
