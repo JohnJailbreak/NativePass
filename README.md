@@ -1,4 +1,4 @@
-# NativePass 0.11
+# NativePass 0.11.1
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -47,6 +47,24 @@ Open **Roster** for a human team in Exhibition or from the season hub. Use the a
 **Bench** gives the next eligible teammate at that position the spot. Tap **Benched** to reverse it. **Swap** lets you choose a teammate at the same position. A missing starter gets a generic backup. The active lineup drives both team ratings and the individual movement, pursuit and blocking calculations. In Dynasty, active players earn XP from their game stats, training intensity and facilities. Season receiving totals follow individual players through swaps. Earlier saves retain anonymous receiving totals in Other / Prior. Spend 25 XP with **+** to improve a bar up to its limit.
 
 **Extras → Saves & Backups** exports NativePass JSON. Import into an empty slot of the same mode. The website uses a different save format.
+
+## Export a debug log
+
+Open **Extras → Export Debug Log → Save to Files**. Choose a location in Files. The app writes a timestamped text report you can read on Windows. The Credits button is still on Home and Play.
+
+For a short report, use **Clear Log** before reproducing the problem. Confirming clears the local history and restarts the counters. Existing exports and game saves stay intact. Play until you see the issue, then export. If the app closed unexpectedly, reopen it and export before playing again. The last few events may be missing after a sudden exit.
+
+The four counters cover this session. Plays counts field setups, including practice and pre-snap changes. Gaps counts field updates more than 50 ms apart. The file also includes recent sessions. Look for the quarter, clock and score near the incident, then follow the same play number through the timeline.
+
+| Question | Search the text file for |
+| --- | --- |
+| Why did a swipe, throw or defender switch behave that way? | `INPUT`, `STICK`, `PASS` and the following `STATE` samples |
+| What happened at the tackle or interception? | `LUNGE`, `CONTACT`, `WHISTLE` and `RESOLVE` |
+| Was the crowd affecting the play? | `PULSE` for display, shake and pressure, and `STATE` for the effective value |
+| Why did the clock run or the picture stutter? | `CLOCK`, `TIMEOUT`, `PERF`, `FRAME_GAP`, `THERMAL` and `MEMORY_WARNING` |
+| Did a save or import fail? | `SAVE` and `ERROR` for the operation and numeric code |
+
+Recording runs locally in release builds. Three rotating files retain up to 1.5 MiB on disk. If writing fails, the latest events stay in memory until you clear the log or close the app. Reports include timestamps, device display and OS details, settings, team IDs, match events and relative game gestures. They omit player and coach names, typed text, file paths, device identifiers and save contents. Nothing uploads automatically. Review the report before sharing it.
 
 ## Building from Windows
 
