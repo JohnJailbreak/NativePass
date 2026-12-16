@@ -1,6 +1,6 @@
 # NativePass porting notes
 
-**Current release** — [0.11.0, build 45.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-45.1). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [0.11.1, build 47.3](https://github.com/JohnJailbreak/NativePass/releases/tag/build-47.3). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -132,13 +132,14 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 
 ## Session log
 
-### December 16, 2026 · NativePass 0.11.1 · bundle 12
+### December 16, 2026 · NativePass 0.11.1 · build 47.3
 
 - Reviewed [PR 9](https://github.com/JohnJailbreak/NativePass/pull/9) against the supplied recordings and run 44 screenshots. The five Exhibition button tops differ by at most 0.62 units on a 270-unit canvas. The dominant navy in the recording is #05316F and the simulator uses #05316E. Compression prevents a definitive RGB comparison. Confirmed the separate dive and fall frames, LOUD and CROWD colors, and dark shadow on the CPU conversion banner. The main options page is separate. Individual pursuit decisions, sound, shake and physical screen parity remain open.
 - Added automatic local diagnostics to the release build. Extras now offers export, a session summary and confirmed clearing. Snapshots cover settings, lifecycle, screen transitions, relative controls, formations, ball and defender motion, contacts, pulse, game clock, kick phases, scores, saves and frame timing. The title and Extras now show the bundle version. Save schema, physics and play rules are unchanged.
 - Linux Swift 6.1.2 passed the parser, 510 trajectory checks, rolling log tests, all 241 crowd trace rows and five optimized full-game and season suites using the existing Apple framework substitutions. A separate concurrent test generated 12,153 events and verified a contiguous retained tail after rotation. Physical device export, actual provider writes and timing overhead on an iPhone still need verification.
 - Instrumented a scratch copy of the rear launch branches without changing their decisions. In one Florida and Florida State sample, 210 of 500 scripted handoffs and 56 of 500 forced interceptions finished with a dive impact matching the rear launch slot and tick. These deliberately varied starting conditions confirm both paths can fire. They do not measure real-game odds. For another check, compare LUNGE timing and the CONTACT slot with a synchronized phone recording.
 - [PR 10](https://github.com/JohnJailbreak/NativePass/pull/10) · [Run 46](https://github.com/JohnJailbreak/NativePass/actions/runs/49847034074) on [33e4f93](https://github.com/JohnJailbreak/NativePass/commit/33e4f931ae07d312c8faabf432a05e529613cada) passed Apple Swift tests, the Release build, iPhone 16 Pro simulator checks and packaging. Reviewed the new captures 69–71 among 71 PNGs. The final summary showed 335 events, 26 field setups, 10 frame gaps over 50 ms and zero logged errors during the synthetic run with screenshot captures. The report contained the expected field, contact, clock resolution and replay events. Both picker callbacks removed their temporary files. The Exhibition options PNG matched run 44 byte for byte. Build 12 passed unsigned arm64 and all 484 field image checks.
+- [PR 10](https://github.com/JohnJailbreak/NativePass/pull/10) merged as [e782a89](https://github.com/JohnJailbreak/NativePass/commit/e782a89c3dd767f10912fd33e2df11016211cdb6). Only the README and porting notes changed after the simulator run. GitHub cancelled attempts 1 and 2 before allocating a macOS runner. Attempt 3 used the same merged commit. [Main run 47](https://github.com/JohnJailbreak/NativePass/actions/runs/49849904426) passed both test suites, built the Release app and published [build 47.3](https://github.com/JohnJailbreak/NativePass/releases/tag/build-47.3). Downloaded and checked all 32 uncompressed entries against the branch package. The unsigned arm64 IPA is 16,556,084 bytes, bundle 12, iOS 16.0 minimum, SHA-256 `9b9d8ac938728665fb6fa7566ba93c0478c67eb43cb5b5dc40be4785cc1e4a27`. Verified the release has the export controls and event strings and contains no log files. Next, reproduce a rear tackle or late clock call on an iPhone and pair the exported timeline with the video.
 
 ### December 16, 2026 · NativePass 0.11.0 · build 45.1
 
