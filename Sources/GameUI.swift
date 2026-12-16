@@ -46,6 +46,113 @@ private enum MessageArt {
     }
 }
 
+// Use separate alpha values for the three overlapping rectangles. Fading
+// a composited image would hide the backing under a half-transparent fill.
+final class PulseMeter: UIView {
+    private let back = UIView(frame:box(0,12,56,6))
+    private let cap = UIView(frame:box(1,13,54,4))
+    private let bar = UIView(frame:box(1,13,54,4))
+    private let loud = FieldType.label("LOUD")
+    private let crowd = FieldType.label("CROWD")
+    init() {
+        super.init(frame:box(212,0,56,18))
+        isUserInteractionEnabled = false
+        back.backgroundColor = .black; cap.backgroundColor = rgba(0x606060)
+        for label in [loud,crowd] { label.center = CGPoint(x:28,y:7) }
+        for layer in [back,cap,bar,loud,crowd] { addSubview(layer) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func display(_ p: StadiumPulse) {
+        isHidden = p.alpha <= 0
+        guard !isHidden else { return }
+        let a = CGFloat(p.alpha)
+        back.alpha = 0.55*a; cap.alpha = 0.35*a; bar.alpha = a
+        cap.frame.size.width = CGFloat(p.track)
+        bar.frame.size.width = CGFloat(p.fill)
+        bar.backgroundColor = rgba(p.color)
+        loud.alpha = p.caption == "LOUD" ? a:0
+        crowd.alpha = p.caption == "CROWD" ? a:0
+    }
+}
+
+extension Desk {
+    func clearPulse() {
+        scene.pulseFrame = nil
+        pitch.transform = .identity
+        board.layer.sublayerTransform = CATransform3DIdentity
+        pulseMeter.removeFromSuperview()
+    }
+
+    private func reactToPlay(_ before: Match, goal: Bool = false) {
+        guard var p = match.pulse else { return }
+        p.change(from:before,to:match,kick:goal)
+        match.pulse = p
+    }
+
+    private func presentPulse(_ p: StadiumPulse) {
+        if p.alpha > 0 && pulseMeter.superview == nil { board.addSubview(pulseMeter) }
+        pulseMeter.display(p)
+        Audio.shared.crowd(p)
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        let power = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let amount = CGFloat(reduce ? 0:(p.shake > 0 ? p.shake*(power ? 0.5:1):p.rumble))
+        if amount > 0.05 {
+            let x = CGFloat.random(in:-amount...amount), y = CGFloat.random(in:-amount...amount)
+            let scale = max(1,board.transform.a)
+            pitch.transform = CGAffineTransform(translationX:x,y:y)
+            board.layer.sublayerTransform = CATransform3DMakeTranslation(x/scale,y/scale,0)
+        } else if !pitch.transform.isIdentity {
+            pitch.transform = .identity
+            board.layer.sublayerTransform = CATransform3DIdentity
+        }
+        if p.buzz && prefs.vibration && Audio.shared.enabled {
+            UIImpactFeedbackGenerator(style:.light).impactOccurred()
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.12) { [weak self] in
+                if let self, self.playing && self.scene.preSnap && self.prefs.vibration {
+                    UIImpactFeedbackGenerator(style:.light).impactOccurred()
+                }
+            }
+        }
+    }
+
+    private func followCrowd() {
+        guard match.pulse != nil, !drill else { return }
+        let passer = rosters[0].first { $0.position == "QB" && $0.eligible }
+        let calm = passer.map {
+            StadiumPulse.calm(skill:Double($0.traits[0]),age:Double(17+$0.year),attitude:Double($0.morale)/5)
+        } ?? 0
+        scene.pulseFrame = { [weak self] seconds, play in
+            guard let self, var p = self.match.pulse, !self.scene.replaying else { return (0,0) }
+            let away = self.match.side == 0
+            let ready = play.phase == .ready
+            p.tick(seconds,away:away,down:self.match.downs,ready:ready,calm:calm,
+                   quarter:self.match.quarter,margin:self.match.score[1]-self.match.score[0],kicking:play.returning)
+            if play.phase == .running && play.interceptor == nil && !play.returning {
+                p.gain((play.ballSpot.x-play.scrimmage)/20,away:away)
+            }
+            self.match.pulse = p
+            self.presentPulse(p)
+            let k = ready && away ? p.noise*(1-calm):p.strength
+            return (play.returning ? 0:k,UIAccessibility.isReduceMotionEnabled ? 0:p.wobble)
+        }
+    }
+
+    private func conversionAnnouncement(_ team: Int, made: Bool) {
+        stagePage(1300)
+        banner(made ? "Scored!":"Missed!",Campus.team(teams[team]).trim)
+        let proceed = { [weak self] in
+            guard let self, self.match.stage == .receive else { return }
+            self.startKickoff(afterTry:true)
+        }
+        continueArea(proceed)
+        pauseControl {
+            self.resumeMessage = proceed
+            self.pausePage()
+        }
+        timer = Timer.scheduledTimer(withTimeInterval:1.4,repeats:false) { _ in proceed() }
+    }
+}
+
 private final class ReplayLines: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -96,6 +203,12 @@ extension Desk {
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
         drill = false; resumeMessage = nil
         match = resume ?? Match(minutes:prefs.minutes,receive:Int.random(in:0...1))
+        if prefs.stadiumPulse == false || (linked && program.phase != 0) {
+            match.pulse = nil
+        } else if match.pulse == nil {
+            match.pulse = StadiumPulse.stadium(home:Campus.team(teams[1]),away:Campus.team(teams[0]),
+                                               season:linked ? program:nil)
+        }
         if resume == nil { match.firstLeft = Bool.random() }
         if match.broadcast == nil {
             match.broadcast = Broadcast.choose(Campus.team(teams[0]),Campus.team(teams[1]))
@@ -136,7 +249,9 @@ extension Desk {
         let line = DepthChart(rosters[side]).rating(offense:true)
         let shell = DepthChart(rosters[1-side]).rating(offense:false)
         let bonus = linked ? (side==0 ? program.staff[0]/4 : -program.staff[1]/4) : 0
+        let previous = match
         match.simulateSnap(attack:bound((a.offense+line)/2+bonus,1,10),defense:(d.defense+shell)/2)
+        reactToPlay(previous)
     }
     func simulateAll() {
         for _ in 0..<500 {
@@ -208,8 +323,11 @@ extension Desk {
         defensive = cpu && prefs.defense && !(linked && program.career)
         if defensive && match.stage == .conversion {
             let quarter = match.quarter
+            let team = match.side, score = match.score[match.side]
             simulateOne()
-            if match.stage == .receive && match.quarter == quarter { startKickoff(afterTry:true) }
+            if match.stage == .receive && match.quarter == quarter {
+                conversionAnnouncement(team,made:match.score[team] > score)
+            }
             else { possession(1-match.side,quarter) }
             return
         }
@@ -579,10 +697,13 @@ extension Desk {
         return b
     }
     func banner(_ caption: String,_ color: Int = 0) {
-        let w = min(CGFloat(440),CGFloat(max(12,caption.count)*8+24))
-        let banner = panel(box(240-w/2,127,w,18),color,0.87)
+        let label = FieldType.label(caption,shadow:true)
+        let w = min(CGFloat(440),label.bounds.width+16)
+        let banner = panel(box(240-w/2,127,w,18),color)
         banner.layer.cornerRadius = 3; banner.isUserInteractionEnabled = false
-        text(caption,banner.bounds.insetBy(dx:4,dy:0),8,white,banner)
+        if label.bounds.width > w-16 { label.frame.size.width = w-16 }
+        label.center = CGPoint(x:w/2,y:8)
+        banner.addSubview(label)
     }
     @discardableResult
     func pauseControl(resume: Bool = false, action: (() -> Void)? = nil) -> UIButton {
@@ -605,6 +726,7 @@ extension Desk {
         scene.timeScale = prefs.slow ? 0.73:1
         pauseControl()
         if drill { return }
+        followCrowd()
         scoreBug()
         if !scene.result.returning { playerRibbon() }
         if scene.preSnap {
@@ -729,14 +851,20 @@ extension Desk {
             timer?.invalidate(); timer = nil
             if prefs.vibration { UIImpactFeedbackGenerator(style:.light).impactOccurred() }
             let play = scene.result
+            if play.result == .sack {
+                match.pulse?.sack(away:match.side == 0)
+                if let p = match.pulse { presentPulse(p) }
+            }
+            if play.crowdDrop { Audio.shared.cue("bounce",0.7) }
             if play.result == .touchdown || play.pickSix { Audio.shared.cue("audience_fg",0.62) }
             else if play.result == .breakup || play.result == .miss { Audio.shared.cue("audience_dis",0.32) }
-            else if (play.carrier != nil && play.result != .touchback) || play.result == .sack || play.returnTackler != nil { Audio.shared.cue("tackle",0.76) }
+            else if play.tackler != nil || play.result == .sack || play.returnTackler != nil { Audio.shared.impact() }
             postPlay()
         }
     }
     func postPlay(held: Double = 0) {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
+        followCrowd()
         let p = scene.result, side = match.side
         let running = match.canStopClock(after:p)
         if !humans[side] && match.wantsTimeout(after:p) { takeTimeout(side) }
@@ -763,7 +891,9 @@ extension Desk {
             if self.scene.replaying { self.scene.stopReplay() }
             let quarter = self.match.quarter
             let before = self.match.score, wasTry = self.match.tryPlay
+            let previous = self.match
             self.match.resolve(p,cpuOffense:!self.humans[side],runoffSeconds:taken,timeoutCalled:self.stopAtWhistle)
+            self.reactToPlay(previous)
             if wasTry && self.match.stage == .receive && self.match.quarter == quarter {
                 self.calls = 3
                 if self.linked { self.save(self.match) }
@@ -801,6 +931,7 @@ extension Desk {
             guard CACurrentMediaTime()-start >= duration else { return }
             timer.invalidate()
             guard self.prefs.shouldReplay(p) else { finish(); return }
+            Audio.shared.silencePulse()
             self.scene.replay()
             guard self.scene.replaying else { finish(); return }
             self.screen(navy,field:true)
@@ -956,6 +1087,14 @@ extension Desk {
         let frames = Int((now-meterStart)*60)
         guard frames > 0 else { return }
         meterStart += Double(frames)/60
+        if var p = match.pulse {
+            let setup = k.phase == .power || k.phase == .direction || k.phase == .snap
+            let goal = !k.punt && !match.tryPlay && setup
+            p.tick(Double(frames)/60,away:match.side == 0,down:match.downs,ready:k.phase == .power,
+                   quarter:match.quarter,margin:match.score[1]-match.score[0],kicking:true,goal:goal)
+            k.crowdStrength = goal ? p.strength:0
+            match.pulse = p; presentPulse(p)
+        }
         for _ in 0..<frames {
             let old = k.phase
             k.tick(scatter:Double.random(in:-1...1))
@@ -975,7 +1114,9 @@ extension Desk {
         if k.outcome != .tackled { resultStrip(k.resultText) }
         let finish: () -> Void = { [weak self] in
             guard let self, self.kickState != nil else { return }
+            let previous = self.match
             self.match.resolveKick(k); self.kickState = nil
+            self.reactToPlay(previous,goal:!k.punt)
             self.possession(side,quarter)
         }
         continueArea(finish)
@@ -1009,7 +1150,10 @@ extension Desk {
             wave.repeatCount = .infinity
             title.layer.add(wave,forKey:"pulse")
         }
-        if !detail.isEmpty { text(detail,box(width/2-170,38,340,14),8,white,band) }
+        if !detail.isEmpty {
+            let subtitle = text(detail,box(width/2-170,38,340,14),8,white,band)
+            subtitle.shadowColor = .black; subtitle.shadowOffset = CGSize(width:-1,height:1)
+        }
         return band
     }
     private func whistleMessage(_ play: PassingDrill) {
@@ -1139,6 +1283,8 @@ extension Desk {
             tap("wrench.fill"); grab("47-exhibition-options")
             tap("WEATHER"); tap("TIME OF DAY")
             precondition(self.prefs.exhibitionWeather == 1 && self.prefs.exhibitionLight == 1)
+            tap("DRIVE DIRECTION"); grab("62-options-day")
+            tap("DRIVE DIRECTION"); tap("DRIVE DIRECTION")
             tap("arrow.left")
             self.stadiumPicker(false); grab("17-stadium")
             self.stadiumPicker(true)
@@ -1180,6 +1326,23 @@ extension Desk {
                 rain.broadcast = .espn
                 self.newGame(rain)
                 self.match.series(32)
+                self.scene.play(.trailingHit(),side:0,defense:false,line:42,labels:[],steer:false)
+                self.screen(navy,field:true); self.scoreBug()
+                self.pitch.isPaused = true
+                self.scene.inspectRecovery(ticks:0); grab("63-dive-impact")
+                self.scene.inspectRecovery(ticks:12); grab("64-dive-slide")
+                self.scene.inspectRecovery(ticks:23); grab("65-dive-down")
+                self.banner("Scored!",Campus.team(35).trim); grab("66-scored")
+                self.screen(navy,field:true); self.scoreBug()
+                var trace = StadiumPulse(level:8)
+                for i in 0...180 {
+                    trace.tick(i == 0 ? 0:1.0/60,away:true,down:3,ready:i <= 120)
+                    if i == 120 || i == 180 {
+                        self.board.addSubview(self.pulseMeter)
+                        self.pulseMeter.display(trace)
+                        grab(i == 120 ? "67-loud":"68-crowd")
+                    }
+                }
                 func frame(_ test: PassingDrill,_ name: String,_ defend: Bool,_ next: @escaping ()->Void) {
                     self.defensive = defend
                     self.scene.play(test,side:0,defense:defend,line:42,labels:[],steer:false)
