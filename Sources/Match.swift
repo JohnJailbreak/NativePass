@@ -1,6 +1,32 @@
 import Foundation
 
+extension DepthChart {
+    // Match kickoff.js eligibility and tie order. Empty depth-chart slots
+    // have synthetic ratings, but must not get a visible roster star.
+    var kickoffSlots: [Int] {
+        let roles = ["RB","WR","TE","OLB","MLB","LB","DB","S"]
+        return starters.indices.filter { starterIndices[$0] != nil && roles.contains(starters[$0].position) }
+            .sorted { a,b in
+                for index in [2,3,0,1] {
+                    let left = starters[a].traits[index], right = starters[b].traits[index]
+                    if left != right { return left > right }
+                }
+                return (starterIndices[a] ?? a) < (starterIndices[b] ?? b)
+            }
+    }
+}
+
 extension PassingDrill {
+    mutating func dressKickoff(_ receiving: DepthChart,_ kicking: DepthChart) {
+        let slots = receiving.kickoffSlots
+        returnStars = min(11,slots.count)
+        coverageStars = min(11,kicking.kickoffSlots.count)
+        guard let first = slots.first else { return }
+        let runner = receiving.starters[first]
+        returnAcceleration = 0.062+0.0058*Double(runner.traits[2])
+        strengths[5] = runner.traits[1]
+    }
+
     // Bind each on-field slot once at the snap. CPU throw prediction calls
     // the same routeAcceleration as the actual receiver on each tick.
     mutating func dress(offense: DepthChart, defense: DepthChart,
@@ -603,8 +629,8 @@ struct SpecialTeams {
         for i in 0..<3 {
             specialistSpeed[i] *= 0.78+0.044*Double(runners[i].traits[2])
         }
-        let best = receiving.starters.filter { ["WR","RB","DB"].contains($0.position) }
-            .map { $0.traits[2] }.max() ?? 5
+        let best = receiving.kickoffSlots.first { ["WR","RB","DB"].contains(receiving.starters[$0].position) }
+            .map { receiving.starters[$0].traits[2] } ?? 5
         returnSpeed = 2.5*(0.78+0.044*Double(best))
         returnAcceleration = 0.062+0.0058*Double(best)
     }
