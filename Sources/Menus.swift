@@ -38,7 +38,7 @@ extension Desk {
         symbol("arrow.left",12,232) { self.exhibition() }
     }
     func options(_ back: @escaping ()->Void) {
-        screen(); header("OPTIONS",back)
+        screen(); text("OPTIONS",box(22,4,436,24),15); symbol("arrow.left",8,3,back)
         let titles = ["QUARTER","DIFFICULTY","DEFENSE","PASS STYLE","DRAG TO RUN","KICK RETURNS","WEATHER","NAMES","REPLAYS","VIBRATION","GAME SPEED","HELP"]
         let yn = { (b: Bool) in b ? "ON":"OFF" }
         let values = ["\(prefs.minutes) MIN",["EASY","NORMAL","HARD","EXTREME"][prefs.difficulty],yn(prefs.defense),prefs.extended ? "EXTENDED":"ORIGINAL",yn(prefs.steer),yn(prefs.returns),["CLEAR","RAIN","SNOW","NIGHT"][prefs.weather],yn(prefs.labels),prefs.replayTitle,yn(prefs.vibration),prefs.slow ? "SLOW":"NORMAL","CONTROLS"]
