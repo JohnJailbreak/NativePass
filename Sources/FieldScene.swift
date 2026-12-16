@@ -777,8 +777,20 @@ final class FieldScene: SKScene, ObservableObject {
             let r = model.coverage[i]
             showTackler(11+i,r,age:recoveryTicks)
         }
-        star.isHidden = dead || replaying
+        star.isHidden = dead || replaying || model.returnStars > 0
         star.position = (runner.pos+Point(0,40)).cg
+        if !dead && !replaying {
+            let alpha = CGFloat((sin(Double(model.ticks)/12)+1)/2)
+            for i in players.indices {
+                let receiving = i < 11
+                guard receiving ? i < model.returnStars:i-11 < model.coverageStars else { continue }
+                let p = players[i].position
+                stars[i].position = CGPoint(x:p.x,y:p.y+39)
+                stars[i].color = FieldArt.color(receiving ? 0xffff00:0xff0000)
+                stars[i].alpha = i == 0 && caught ? 1:alpha
+                stars[i].isHidden = false
+            }
+        }
         marker.isHidden = t <= 0 || caught || dead || replaying
         marker.position = (model.landing-Point(16,0)).cg
         football.isHidden = caught; ballShadow.isHidden = caught
