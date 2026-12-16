@@ -1,6 +1,138 @@
 import UIKit
 import SpriteKit
 
+// Native strip masks in 638 x 72 design coordinates. Marks are tightly cropped.
+private enum ESPNArt {
+    private static let layers = try! JSONDecoder().decode([String:Data].self,from:Pack.unpack(10747, """
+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
+L//X8=
+"""))
+    static func layer(_ key: String) -> UIImage { UIImage(data:layers[key]!)! }
+    static func frame(_ size: CGSize) -> CGRect {
+        let fit = min(1,size.width*0.38/744,size.height*0.13/84)
+        let w = 744*fit, h = 84*fit
+        return box(((size.width-w)/2).rounded(),(size.height-h).rounded(),w,h)
+    }
+    static func plate(_ side: Int,_ colors: [Int]) -> UIImage {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let rect = box(0,0,638,72)
+        return UIGraphicsImageRenderer(size:rect.size,format:format).image { ctx in
+            ctx.cgContext.interpolationQuality = .none
+            let active = side == 0 ? "away":"home"
+            layer("backing").draw(in:rect)
+            layer(active+"color").withTintColor(rgba(colors[side]),renderingMode:.alwaysOriginal).draw(in:rect)
+            layer(active+"overlay").draw(in:rect,blendMode:.multiply,alpha:1)
+            for i in 0...1 {
+                layer(i == 0 ? "away":"home").withTintColor(rgba(colors[i]),renderingMode:.alwaysOriginal).draw(in:rect)
+            }
+            layer("overlay").draw(in:rect,blendMode:.multiply,alpha:1)
+            layer(active+"arrow").draw(at:CGPoint(x:side == 0 ? 175:441,y:8))
+        }
+    }
+}
+
+// UIControl normally extends its release slop. The field checks the actual
+// floored GUI cell at release and includes the bottom row.
+private final class KickPrompt: UIButton {
+    func accepts(_ point: CGPoint) -> Bool {
+        guard let board = superview, let screen = board.superview else { return false }
+        let p = convert(point,to:screen)
+        let w = ((540*screen.bounds.width/screen.bounds.height).rounded()/2).rounded()
+        let x = floor(p.x*w/screen.bounds.width), y = floor(p.y*270/screen.bounds.height)
+        return abs(x-w/2) <= 48 && y >= 180 && y <= 212
+    }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { accepts(point) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = touches.first, accepts(t.location(in:self)) else {
+            super.touchesCancelled(touches,with:event)
+            return
+        }
+        super.touchesEnded(touches,with:event)
+    }
+}
+
 // Supplied spr_clock2 and spr_clock frames, in remaining-timeout order.
 private enum ClockArt {
     static let two = [
@@ -193,7 +325,11 @@ final class PulseMeter: UIView {
         for layer in [back,cap,bar,loud,crowd] { addSubview(layer) }
     }
     required init?(coder: NSCoder) { fatalError() }
+    private var last: (Double,Int,Int,Int,String)?
     func display(_ p: StadiumPulse) {
+        let state = (p.alpha,Int(p.track),Int(p.fill),p.color,p.caption)
+        if let last, last == state { return }
+        last = state
         isHidden = p.alpha <= 0
         guard !isHidden else { return }
         let a = CGFloat(p.alpha)
@@ -210,7 +346,7 @@ extension Desk {
     func clearPulse() {
         pulseTraceKey = -1
         scene.pulseFrame = nil
-        pitch.transform = .identity
+        scene.crowdOffset = .zero
         board.layer.sublayerTransform = CATransform3DIdentity
         pulseMeter.removeFromSuperview()
     }
@@ -242,10 +378,10 @@ extension Desk {
         if amount > 0.05 {
             let x = CGFloat.random(in:-amount...amount), y = CGFloat.random(in:-amount...amount)
             let scale = max(1,board.transform.a)
-            pitch.transform = CGAffineTransform(translationX:x,y:y)
+            scene.crowdOffset = CGPoint(x:x/scale,y:y/scale)
             board.layer.sublayerTransform = CATransform3DMakeTranslation(x/scale,y/scale,0)
-        } else if !pitch.transform.isIdentity {
-            pitch.transform = .identity
+        } else if scene.crowdOffset != .zero {
+            scene.crowdOffset = .zero
             board.layer.sublayerTransform = CATransform3DIdentity
         }
         if p.buzz && prefs.vibration && Audio.shared.enabled {
@@ -417,10 +553,56 @@ extension Desk {
         let receiving = humans[match.side]
         banner(halftime ? "End of 1st half":"GET READY!")
         let label = receiving ? "Receive":"Kick Off"
-        let start = pitchButton("",box(192,180,96,32)) { self.startKickoff() }
+        let start = KickPrompt(frame:box(192,180,96,32))
         start.accessibilityLabel = label
-        photo(FieldArt.graphic("fieldgoalbtn"),start.bounds,start)
-        text(label,box(3,1,90,12),8,white,start)
+        start.addAction(UIAction { [weak self,weak start] _ in
+            guard let self, let start, start.superview === self.board, start.isEnabled else { return }
+            start.isEnabled = false
+            Audio.shared.cue("click",0.18)
+            self.startKickoff()
+        },for:.touchUpInside)
+        board.addSubview(start)
+        kickArt(start,label)
+    }
+    private func kickArt(_ button: UIButton,_ caption: String,_ sprite: String = "fieldgoalbtn",_ frame: Int = 0) {
+        button.layer.borderWidth = 0; button.backgroundColor = .clear
+        photo(FieldArt.graphic(sprite,frame),button.bounds,button)
+        let title = FieldType.label(caption)
+        title.center = CGPoint(x:48,y:6); button.addSubview(title)
+    }
+
+    // Both release and the alarm can fire on one run-loop turn. A pause
+    // cancels the alarm and hands the continuation to Resume exactly once.
+    private func announceKick(_ caption: String,_ x: Double,_ color: Int,next action: @escaping ()->Void) {
+        stagePage(x,commentary:true)
+        banner(caption,color)
+        var finished = false
+        let proceed = { [weak self] in
+            guard let self, !finished else { return }
+            finished = true
+            self.timer?.invalidate(); self.timer = nil
+            action()
+        }
+        continueArea(immediate:true,proceed)
+        pauseControl { [weak self] in
+            guard let self, !finished else { return }
+            finished = true
+            self.resumeMessage = action
+            self.pausePage()
+        }
+        timer = Timer.scheduledTimer(withTimeInterval:100.0/60,repeats:false) { _ in proceed() }
+    }
+    private func fieldPosition() {
+        let side = match.side
+        let school = Campus.team(teams[side])
+        let caption = match.possessionText(school.name)
+        if linked { save(match) }
+        let tint = Commentary.color(school,home:side == stadiumID)
+        announceKick(caption,300,tint) { [weak self] in
+            guard let self else { return }
+            self.advance()
+            if self.defensive && self.playing { self.scene.revealPossession() }
+        }
     }
     func startKickoff(afterTry: Bool = false) {
         guard match.stage == .receive else { return }
@@ -439,33 +621,16 @@ extension Desk {
         GameDiagnostics.shared.event("RESOLVE","kickoff=true afterTry=\(afterTry) \(match.diagnosticState)")
         if linked { save(match) }
         let next = match.side
-        func announce(_ caption: String, _ x: Double, _ color: Int, next action: @escaping ()->Void) {
-            self.stagePage(x)
-            self.banner(caption,color)
-            self.continueArea(action)
-            self.pauseControl {
-                // The kickoff has already been resolved. Resume the next
-                // message or play once, without simulating a second return.
-                self.resumeMessage = action
-                self.pausePage()
-            }
-            self.timer = Timer.scheduledTimer(withTimeInterval:afterTry ? 0.9:1.4,repeats:false) { _ in action() }
-        }
         Audio.shared.cue("kick",0.75)
-        func fieldPosition() {
+        let position = { [weak self] in
+            guard let self else { return }
             guard self.match.quarter == previous, self.match.stage == .scrimmage else {
                 self.possession(next,previous); return
             }
-            let receiving = Campus.team(self.teams[next])
-            let position = self.match.ball <= 20 ? " deep in their own half":" in their own half"
-            let focus = afterTry ? 2300:300+20*self.match.exactBall
-            announce(receiving.name+position,focus,afterTry ? receiving.trim:receiving.color) {
-                self.advance()
-                if afterTry && self.defensive && self.playing { self.scene.revealPossession() }
-            }
+            self.fieldPosition()
         }
-        if afterTry { fieldPosition() }
-        else { announce(message,850,school.color,next:fieldPosition) }
+        if afterTry { position() }
+        else { announceKick(message,850,Commentary.color(school,home:team == stadiumID),next:position) }
     }
     func advance() {
         if linked { save(match) }
@@ -529,10 +694,10 @@ extension Desk {
         }
         snap()
     }
-    func stagePage(_ x: Double) {
+    func stagePage(_ x: Double,commentary: Bool = false) {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
         scene.leftward = leftward; scene.stage(x,side:match.side)
-        scoreBug()
+        scoreBug(commentary:commentary)
     }
     func possession(_ side: Int,_ quarter: Int) {
         if linked { save(match) }
@@ -556,12 +721,14 @@ extension Desk {
             }
         } else { advance() }
     }
-    func continueArea(_ action: @escaping ()->Void) {
-        blockedUntil = CACurrentMediaTime()+0.24
-        let area = UIButton(frame:board.bounds)
+    func continueArea(immediate: Bool = false,_ action: @escaping ()->Void) {
+        blockedUntil = CACurrentMediaTime()+(immediate ? 0:0.24)
+        let area = UIButton(frame:board.convert(view.bounds,from:view))
         area.accessibilityLabel = "Continue"
-        area.addAction(UIAction { [weak self] _ in
-            guard let self = self, CACurrentMediaTime() >= self.blockedUntil else { return }
+        area.addAction(UIAction { [weak self,weak area] _ in
+            guard let self, let area, area.superview === self.board, area.isEnabled,
+                  CACurrentMediaTime() >= self.blockedUntil else { return }
+            area.isEnabled = false
             action()
         },for:.touchUpInside)
         board.insertSubview(area,at:0)
@@ -643,23 +810,15 @@ extension Desk {
 
     // The handoff includes the ESPN layout but omits its layer images.
     // Build its 638 x 72 gradients, possession arrow and timeout ticks locally.
-    private func espnScore() {
-        let scale = CGFloat(222)/638
-        let h = scale*72
-        let strip = panel(box(129,270-h,222,h),0,0)
+    private func espnScore(commentary: Bool) {
+        let rect = board.convert(ESPNArt.frame(view.bounds.size),from:view)
+        let strip = panel(rect,0,0)
         strip.tag = 820; strip.isUserInteractionEnabled = false
-        let base = panel(box(0,0,638,72),0x090609,1,strip)
-        base.transform = CGAffineTransform(scaleX:scale,y:scale)
-        base.center = CGPoint(x:111,y:h/2)
-        base.clipsToBounds = true; base.layer.cornerRadius = 7
-        func wash(_ frame: CGRect,_ first: Int,_ last: Int,_ x: CGFloat) {
-            let layer = CAGradientLayer()
-            layer.frame = frame
-            layer.colors = [rgba(first).cgColor,rgba(last).cgColor]
-            layer.startPoint = CGPoint(x:x,y:0)
-            layer.endPoint = CGPoint(x:1-x,y:1)
-            base.layer.addSublayer(layer)
-        }
+        let base = panel(box(0,0,638,72),0,0,strip)
+        base.transform = CGAffineTransform(scaleX:rect.width/638,y:rect.height/72)
+        base.center = CGPoint(x:rect.width/2,y:rect.height/2)
+        let side = match.stage == .receive && !commentary ? 1-match.side:match.side
+        photo(ESPNArt.plate(side,teams.map { Campus.team($0).color }),base.bounds,base)
         @discardableResult func label(_ value: String,_ rect: CGRect,_ size: CGFloat,
                                       _ align: NSTextAlignment = .center,_ color: Int = 0xffffff) -> UILabel {
             let l = text(value,rect,size,color,base,align)
@@ -668,33 +827,22 @@ extension Desk {
         }
         for i in 0...1 {
             let team = Campus.team(teams[i]), away = i == 0
-            let x: CGFloat = away ? 0:319
-            let start: CGFloat = away ? 0:1
-            wash(box(x,4,319,22),team.color,0x130d17,start)
-            wash(box(away ? 0:500,26,138,46),team.color,0x050304,start)
-            label(team.name,box(away ? 11:476,4,151,20),20,away ? .left:.right)
-            logo(team.id,box(away ? 8:562,28,68,39),base)
-            let left: CGFloat = away ? 152:422
-            label(String(match.score[i]),box(left-5,19,74,48),56).tag = 830+i
+            label(team.name,box(away ? 14:473,4,152,24),19,away ? .left:.right)
+            logo(team.id,box(away ? 8:562,29,68,39),base)
+            let x: CGFloat = away ? 152:422
+            let clip = panel(box(x,21,64,43),0,0,base)
+            clip.clipsToBounds = true
+            let score = label(String(match.score[i]),box(1,-19,62,80),74)
+            clip.addSubview(score); score.tag = 830+i
             for j in 0..<3 {
-                panel(box(left+CGFloat(j)*22,61,19,4),white,j < match.timeouts[i] ? 1:0.25,base).tag = 840+10*i+j
-            }
-            if match.side == i && !scene.replaying {
-                let center: CGFloat = away ? 184:454
-                for y in 0..<10 {
-                    let radius = CGFloat(11-y)
-                    panel(box(center-radius,7+CGFloat(y),radius*2,1),white,1,base)
-                }
+                panel(box(x+10+CGFloat(j)*16,59,12,4),white,j < match.timeouts[i] ? 1:0.22,base).tag = 840+10*i+j
             }
         }
-        let center = panel(box(230,0,178,27),0x0d080d,1,base)
-        center.layer.cornerRadius = 6
-        center.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
-        center.layer.borderWidth = 1
-        let live = match.stage == .scrimmage || match.tryPlay
-        label(live && !scene.replaying ? match.down:"ESPN",box(252,2,134,23),20)
-        scoreLabel = label(match.time,box(262,26,116,24),21)
-        label(match.period,box(266,47,110,24),20,.center,0xffdf39)
+        if !commentary && !scene.replaying && (match.stage == .scrimmage || match.tryPlay) {
+            label(match.down,box(252,4,134,24),18)
+        } else { photo(ESPNArt.layer("espn"),box(292,8,53,13),base) }
+        scoreLabel = label(match.time,box(262,29,116,24),21)
+        label(match.period,box(266,47,110,24),20,.center,0xf4d91b)
     }
 
     private func playerRibbon() {
@@ -798,11 +946,11 @@ extension Desk {
         }
     }
 
-    func scoreBug() {
+    func scoreBug(commentary: Bool = false) {
         if !drill { scene.illuminate(quarter:match.quarter,seconds:match.clock,duration:match.duration) }
         board.viewWithTag(820)?.removeFromSuperview()
         if match.broadcast == .cw { compactScore(); return }
-        if match.broadcast == .espn { espnScore(); return }
+        if match.broadcast == .espn { espnScore(commentary:commentary); return }
         // FOX, NBC and CBS use ABC until their artwork is available.
         let strip = panel(box(129,243.29,222,26.71),0,0)
         strip.tag = 820; strip.isUserInteractionEnabled = false
@@ -866,12 +1014,13 @@ extension Desk {
     @discardableResult
     func pauseControl(resume: Bool = false, action: (() -> Void)? = nil) -> UIButton {
         // 12 px art, 22 px radius around the center at GUI x = mid + 50.
-        let b = UIButton(frame:box(268,0,44,30))
+        let b = UIButton(frame:box(268,0,44,31))
         b.accessibilityLabel = resume ? "Resume":"Pause"
-        b.addAction(UIAction { [weak self] _ in
-            if let action = action { action() }
-            else { self?.pausePage() }
-        },for:.touchUpInside)
+        b.addAction(UIAction { [weak self,weak b] _ in
+            guard let self, let b, b.superview === self.board else { return }
+            if let action { action() }
+            else { self.pausePage() }
+        },for:resume ? .touchUpInside:[.touchDown,.touchUpInside])
         photo(FieldArt.graphic("pause",resume ? 1:0),box(16,2,12,12),b)
         board.addSubview(b)
         return b
@@ -899,9 +1048,7 @@ extension Desk {
                         Audio.shared.cue("audible"); self.snap(change:false)
                     }
                     b.accessibilityLabel = "Change Play"
-                    b.layer.borderWidth = 0; b.backgroundColor = .clear
-                    photo(FieldArt.graphic("audible",calls-1),b.bounds,b)
-                    text("Change Play",box(3,1,90,12),8,white,b)
+                    kickArt(b,"Change Play","audible",calls-1)
                     phaseButton = b
                 }
             }
@@ -973,16 +1120,10 @@ extension Desk {
     }
     func watchPlay() {
         if scene.replaying { return }
-        if scene.result.returning {
-            if scene.result.canKneel && phaseButton == nil {
-                phaseButton = pitchButton("Touchback",box(leftward ? 384-clockInset:clockInset,48,96,32)) {
-                    self.scene.takeTouchback()
-                }
-            } else if !scene.result.canKneel {
-                phaseButton?.removeFromSuperview(); phaseButton = nil
-            }
-        }
-        if scene.result.interceptor == nil && !scene.result.returning && !scene.preSnap && (playerLabel == nil || scene.result.carrier != lastCarrier) {
+        // The end-zone gesture is available until the runner crosses the
+        // goal line. Only the whistle displays a touchback result.
+        if scene.result.interceptor == nil && (!scene.result.returning || scene.result.carrier != nil)
+            && !scene.preSnap && (playerLabel == nil || scene.result.carrier != lastCarrier) {
             playerRibbon(); lastCarrier = scene.result.carrier
         }
         // Also restore the live control after resuming from pause. A
@@ -1003,7 +1144,8 @@ extension Desk {
         if !match.ot && !match.tryPlay {
             let t = max(0,match.clock-scene.elapsed)
             if t == 0 { clockButton?.removeFromSuperview() }
-            scoreLabel?.text = String(format:"%d:%02d",t/60,t%60)
+            let time = String(format:"%d:%02d",t/60,t%60)
+            if scoreLabel?.text != time { scoreLabel?.text = time }
         }
         if scene.endPlay {
             timer?.invalidate(); timer = nil
@@ -1230,8 +1372,7 @@ extension Desk {
                 if pat { self.match.stage = .two }
                 self.snap()
             }
-            photo(FieldArt.graphic("fieldgoalbtn"),box(0,0,96,32),back)
-            text(pat ? "2 Points":"Go For It",box(3,1,90,12),8,white,back)
+            kickArt(back,pat ? "2 Points":"Go For It")
             phaseButton = back
         }
         let layer = KickLayer(frame:view.bounds)
@@ -1531,7 +1672,19 @@ extension Desk {
                                         grab(i == 120 ? "67-loud":"68-crowd")
                                     }
                                 }
+                                // Reproduce a prolonged noisy third down, then a burst
+                                // of callbacks. Keep actual scene, HUD and route rendering.
                                 self.scene.timeScale = 1
+                                let saved = self.match
+                                self.match.side = 0; self.match.downs = 3
+                                self.match.pulse = StadiumPulse(level:8)
+                                self.match.pulse?.add(25)
+                                self.followCrowd()
+                                self.scene.exerciseCrowd()
+                                precondition(self.pitch.transform.isIdentity && self.match.pulse?.caption == "LOUD")
+                                grab("74-loud-hold")
+                                self.match = saved
+                                self.clearPulse()
                                 remainingScreens()
                             }
                         }
@@ -1884,47 +2037,94 @@ extension Desk {
                 }
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { poll() }
             }
-            self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
-            self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false
-            self.newGame(Match(receive:1))
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.75) {
-                grab("20-kickoff")
-                self.startKickoff()
-                precondition(self.match.stage == .scrimmage && self.match.side == 1 && self.match.clock < 120)
-                let afterKick = self.match.clock
-                tap("Pause")
-                precondition(self.timer == nil && self.resumeMessage != nil)
-                tap("Resume")
-                precondition(self.match.clock == afterKick && self.resumeMessage == nil)
-                self.match = Match(receive:0); self.advance()
-                self.startKickoff()
-                precondition(self.scene.result.returning && self.scene.result.coverage.count == 11)
-                // Use a returnable kick so this run always covers a catch and a tackle.
-                self.defensive = false
-                var play = PassingDrill(live:true,yard:25,contest:true)
-                play.receiveKick(strength:3,skill:4,power:42,aim:15)
-                self.scene.play(play,side:0,defense:false,line:35,labels:[],steer:true)
-                self.liveHUD()
-                afterRender({ self.scene.result.liveTicks >= 34 }) {
-                    precondition(self.playing && self.scene.result.coverage.count == 11)
-                    self.scene.validateSprites(); grab("21-flight")
-                    afterRender({ self.scene.result.carrier == 4 }) {
-                        precondition(self.scene.result.returning)
-                        self.scene.validateSprites(); grab("22-return")
-                        afterRender({ self.scene.endPlay && !self.playing }) {
-                            precondition(self.scene.result.returnYards > 0)
-                            grab("23-result")
-                            let received = self.scene.result
-                            let originalClock = self.match.clock
-                            afterRender({ self.scene.replaying }) {
-                                grab("29-replay")
-                                precondition(self.match.clock == originalClock)
-                                self.scene.stopReplay()
-                                afterRender({ self.scene.preSnap && self.playing }) {
-                                    precondition(self.match.side == 0 && self.match.stage == .scrimmage)
-                                    precondition(self.match.clock == originalClock-max(1,(received.liveTicks+30)/60))
-                                    precondition(self.match.ball > 1)
-                                    movementScreens()
+            func referenceScreens(_ next: @escaping ()->Void) {
+                self.exhibition(true); self.prefs.weather = 0
+                self.teams = [141,35]; self.rosters = self.teams.map(Campus.roster)
+                self.venue = nil; self.stadiumID = 1
+                self.humans = [true,false]
+                let scheme = self.prefs.scheme
+                self.prefs.scheme = 1
+                var game = Match(minutes:1,receive:0); game.broadcast = .espn
+                self.newGame(game)
+                let small = ESPNArt.frame(CGSize(width:844,height:390))
+                precondition(small.origin == CGPoint(x:262,y:354) && abs(small.width-320.72) < 0.001)
+                for size in [CGSize(width:874,height:402),CGSize(width:667,height:375),CGSize(width:980,height:300)] {
+                    let rect = ESPNArt.frame(size)
+                    precondition(rect.width <= size.width*0.38+0.001 && rect.height <= size.height*0.13+0.001)
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                    let button = self.board.subviews.compactMap { $0 as? KickPrompt }.first!
+                    precondition(button.bounds.size == CGSize(width:96,height:32))
+                    precondition(button.accepts(CGPoint(x:48,y:6)) && !button.accepts(CGPoint(x:48,y:34)))
+                    precondition(FieldType.label("GET READY!").bounds.width == 72 && FieldType.label("Receive").bounds.width == 54)
+                    grab("72-receive")
+                    self.match = Match(minutes:1,receive:1); self.match.broadcast = .espn
+                    self.match.simulateKickoff(kicker:[9,9],seconds:3)
+                    self.fieldPosition()
+                    let strip = self.board.subviews.compactMap { $0 as? UIImageView }.first { $0.bounds.height > 17 }
+                    precondition(abs((strip?.bounds.width ?? 0)-267) < 0.01)
+                    let area = self.board.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "Continue" }!
+                    let edge = self.board.convert(CGPoint(x:2,y:100),from:self.view)
+                    precondition(self.board.hitTest(edge,with:nil) === area)
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                        grab("73-own-seven")
+                        let alarm = self.timer!
+                        alarm.fire()
+                        area.sendActions(for:.touchUpInside)
+                        precondition(self.match.clock == 57 && self.match.side == 1 && self.scene.preSnap)
+                        precondition(self.match.timeouts == game.timeouts && self.match.score == game.score)
+                        self.prefs.scheme = scheme
+                        next()
+                    }
+                }
+            }
+            referenceScreens { kickoffChecks() }
+            func kickoffChecks() {
+                self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
+                self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false
+                self.newGame(Match(receive:1))
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.75) {
+                    grab("20-kickoff")
+                    tap("Kick Off")
+                    precondition(self.match.stage == .scrimmage && self.match.side == 1 && self.match.clock < 120)
+                    let afterKick = self.match.clock
+                    tap("Pause")
+                    precondition(self.timer == nil && self.resumeMessage != nil)
+                    tap("Resume")
+                    precondition(self.match.clock == afterKick && self.resumeMessage == nil)
+                    self.match = Match(receive:0); self.advance()
+                    let receive = self.board.subviews.compactMap { $0 as? KickPrompt }.first!
+                    tap("Receive")
+                    receive.sendActions(for:.touchUpInside)
+                    precondition(self.scene.result.returning && self.scene.result.coverage.count == 11)
+                    // Use a returnable kick so this run always covers a catch and a tackle.
+                    self.defensive = false
+                    var play = PassingDrill(live:true,yard:25,contest:true)
+                    play.receiveKick(strength:3,skill:4,power:42,aim:15)
+                    self.scene.play(play,side:0,defense:false,line:35,labels:[],steer:true)
+                    self.liveHUD()
+                    afterRender({ self.scene.result.liveTicks >= 34 }) {
+                        precondition(self.playing && self.scene.result.coverage.count == 11)
+                        self.scene.validateSprites(); grab("21-flight")
+                        afterRender({ self.scene.result.carrier == 4 }) {
+                            precondition(self.scene.result.returning)
+                            precondition(!self.board.subviews.contains { $0.accessibilityLabel == "Touchback" })
+                            self.scene.validateSprites(); grab("22-return")
+                            afterRender({ self.scene.endPlay && !self.playing }) {
+                                precondition(self.scene.result.returnYards > 0)
+                                grab("23-result")
+                                let received = self.scene.result
+                                let originalClock = self.match.clock
+                                afterRender({ self.scene.replaying }) {
+                                    grab("29-replay")
+                                    precondition(self.match.clock == originalClock)
+                                    self.scene.stopReplay()
+                                    afterRender({ self.scene.preSnap && self.playing }) {
+                                        precondition(self.match.side == 0 && self.match.stage == .scrimmage)
+                                        precondition(self.match.clock == originalClock-max(1,(received.liveTicks+30)/60))
+                                        precondition(self.match.ball > 1)
+                                        movementScreens()
+                                    }
                                 }
                             }
                         }
@@ -1939,26 +2139,63 @@ extension Desk {
 
 final class KickLayer: UIView {
     weak var host: Desk?
-    private var origin: Point?
+    private var origin: CGPoint?
+    private var anchor = Point.zero, previous = Point.zero
+    private var began = 0.0, travel = 0.0
+    private var taps = TouchSequence()
     private weak var finger: UITouch?
+    // View-space deltas exclude the camera pan. Convert once to the
+    // kicker's room coordinates, just as for a standard runner.
+    private func delta(_ touch: UITouch,_ desk: Desk) -> Point {
+        guard let origin else { return .zero }
+        let p = touch.location(in:self)
+        let v = Point(Double(p.x-origin.x),Double(origin.y-p.y))*(540/Double(max(1,bounds.height)))
+        return SkillMove.fieldInput(v,leftward:desk.scene.leftward)
+    }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let desk = host, let touch = touches.first, finger == nil else { return }
         let p = desk.scene.kickPoint(touch.location(in:self))
-        finger = touch; origin = p; desk.kickState?.tap(p)
+        guard let k = desk.kickState, !k.cpu || k.phase == .returning else { return }
+        finger = touch; origin = touch.location(in:self)
+        anchor = .zero; previous = k.heading; began = touch.timestamp; travel = 0
+        desk.kickState?.tap(p)
         if let k = desk.kickState {
             GameDiagnostics.shared.event("INPUT","kick tick=\(k.ticks) phase=\(k.phase) power=\(k.power) aim=\(k.aim) selected=\(k.selected)")
         }
         setNeedsDisplay()
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let desk = host, let origin = origin, let t = finger, touches.contains(t) else { return }
-        desk.kickState?.manual = desk.scene.kickPoint(t.location(in:self))-origin
+        guard let desk = host, let t = finger, touches.contains(t) else { return }
+        let v = delta(t,desk)
+        if desk.kickState?.cpu == true {
+            travel = max(travel,v.length)
+            guard desk.prefs.steer else { return }
+            let offset = v-anchor
+            if offset.length > SkillMove.stickRadius { anchor = v-offset.unit*SkillMove.stickRadius }
+            desk.kickState?.steerReturn(offset)
+        } else { desk.kickState?.manual = v }
     }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = finger, touches.contains(t) else { return }
+    private func clear() {
         host?.kickState?.manual = .zero; origin = nil; finger = nil
     }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { touchesEnded(touches,with:event) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let desk = host, let t = finger, touches.contains(t) else { return }
+        defer { clear() }
+        guard desk.kickState?.cpu == true else { return }
+        let flick = delta(t,desk), seconds = t.timestamp-began
+        let cut = SkillMove.flick(flick.length,seconds,steering:desk.prefs.steer)
+        if cut { desk.kickState?.flickReturn(flick,restore:previous) }
+        else if desk.prefs.steer && seconds < 0.16 {
+            if max(travel,flick.length) >= 12 { desk.kickState?.flickReturn(.zero,restore:previous) }
+            else if taps.paired(t.timestamp) { desk.kickState?.flickReturn(Point(-1,0),restore:previous) }
+        }
+        GameDiagnostics.shared.event("STICK","punt=\(flick.debugPair) qualifies=\(cut) steer=\(desk.prefs.steer)")
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let t = finger, touches.contains(t) else { return }
+        if host?.kickState?.cpu == true { host?.kickState?.flickReturn(.zero,restore:previous) }
+        taps = TouchSequence(); clear()
+    }
     override func draw(_ rect: CGRect) {
         guard let desk = host, let k = desk.kickState, let c = UIGraphicsGetCurrentContext() else { return }
         let scale = min(bounds.width/480,bounds.height/270)
