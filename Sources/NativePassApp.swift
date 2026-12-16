@@ -29,6 +29,8 @@ struct Preferences: Codable {
     var defense = true, extended = true, steer = false, returns = true, vibration = true
     var labels = true, replay = true, slow = false
     // Optional keys keep the saved 0.5 preferences decodable.
+    var exhibitionWeather: Int?
+    var exhibitionLight: Int?
     var cameraZoom: Bool?
     var dynamicReplay: Bool?
     var replayTitle: String { !replay ? "OFF" : (dynamicReplay == true ? "DYNAMIC":"EVERY\nPLAY") }
