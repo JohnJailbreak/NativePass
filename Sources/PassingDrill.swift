@@ -185,6 +185,11 @@ struct Runner {
     var stride = 0.0
     init(_ p: Point, facing: Double = 1) { pos = p; self.facing = facing }
 
+    mutating func launchDive(_ v: Point) {
+        velocity = v
+        if abs(v.x) > 0.1 { facing = v.x > 0 ? 1 : -1 }
+    }
+
     mutating func chase(_ target: Point, acceleration: Double, adjustingToBall: Bool = false) {
         let d = target - pos
         let fraction = adjustingToBall ? min(1, max(0.25, d.length / 40)) : min(1, d.length / 16)
@@ -1057,9 +1062,33 @@ struct ContactRating {
         force = linebacker ? hit*1.25*1.25:hit
         reach = position == "WR" ? 2.5:5
     }
-    static func diveHits(_ delta: Point, speed: Double) -> Bool {
-        // Approximate sprite mask overlap, with the native strict Y gate.
-        speed > 0.1 && abs(delta.y) < 10 && delta.length <= 22
+    // Half-open sprite bounds at 2x, relative to the feet in the original
+    // Y-down space. Thin and bulky variants use the same boxes.
+    enum Pose: CaseIterable {
+        case run, catchHigh, walk, aim
+        var bounds: (left: Int, right: Int, top: Int, bottom: Int) {
+            switch self {
+            case .run: return (-6,10,-6,8) // also jockey and stiff arm
+            case .catchHigh: return (2,18,-30,-16)
+            case .walk: return (-12,10,-14,6)
+            case .aim: return (-10,12,-14,6)
+            }
+        }
+    }
+    static func diveHits(_ diver: Runner, carrier: Runner, pose: Pose) -> Bool {
+        let delta = diver.pos-carrier.pos
+        guard diver.velocity.length > 0.1, abs(delta.y) < 10, abs(delta.x) <= 40 else { return false }
+        // place_meeting rejects overlaps smaller than a rounded pixel.
+        // Round the two world origins separately, including on mirrored drives.
+        func pixel(_ x: Double) -> Int { Int(floor(x+0.5)) }
+        let dx = pixel(diver.pos.x)-pixel(carrier.pos.x)
+        let dy = pixel(-diver.pos.y)-pixel(-carrier.pos.y)
+        let box = pose.bounds
+        let left = carrier.facing > 0 ? box.left : -box.right
+        let right = carrier.facing > 0 ? box.right : -box.left
+        // spr_dive is 28 by 10 with eight extra units in front.
+        let x = dx + (diver.facing > 0 ? -10 : -18)
+        return x < right && x+28 > left && dy-10 < box.bottom && dy > box.top
     }
 }
 
@@ -1481,7 +1510,7 @@ struct PassingDrill {
               let v = SkillMove.lunge(p.velocity,toward:ballSpot+runnerMotion*4-p.pos,cap:2) else { return }
         lastDive = ticks
         chaseMotion[slot].dive = 23
-        p.velocity = v
+        p.launchDive(v)
         putPursuer(p,slot)
     }
     private mutating func returnInterception(_ i: Int) {
@@ -1548,8 +1577,8 @@ struct PassingDrill {
             }
             putPursuer(p,k)
             let reach = 17.0
-            let hit = lunging ? ContactRating.diveHits(p.pos-pos,speed:p.velocity.length):(p.pos-pos).length < reach
-            if runAge > 7 && evade == 0 && !blocked && hit {
+            let hit = lunging ? ContactRating.diveHits(p,carrier:coverage[i],pose:carryPose):(p.pos-pos).length < reach
+            if runAge > 7 && evade == 0 && !diving && !blocked && hit {
                 returnTackler = k
                 end(.pick,at:pos); return
             }
@@ -1635,7 +1664,7 @@ struct PassingDrill {
         } else if phase == .running || phase == .aiming || phase == .exchange {
             guard ticks-lastDive >= 39, let v = diveVector(i) else { return }
             motion[i].dive = 23; lastDive = ticks
-            coverage[i].velocity = v
+            coverage[i].launchDive(v)
         }
     }
     // Difficulty is inverted for the CPU offense. Apply the selected
@@ -1705,6 +1734,13 @@ struct PassingDrill {
         }
         return false
     }
+    var carryPose: ContactRating.Pose {
+        if catchHigh && ticks-caughtAt < 23 && stutter == 0 && truck == 0 && ticks-truckAt >= 15 {
+            return .catchHigh
+        }
+        return .run
+    }
+    var passerSet: Bool { ticks > 30 && qb.velocity.length < 0.3 }
     private(set) var wrap: Wrap?
     private mutating func contact(at pos: Point) -> Bool {
         if var hold = wrap {
@@ -1712,8 +1748,9 @@ struct PassingDrill {
             wrap = hold
             return false
         }
-        guard runAge > 7 && evade == 0 else { return false }
+        guard runAge > 7 && evade == 0 && !diving else { return false }
         let slot = (carrier ?? -1)+1
+        let body = slot == 0 ? qb : receivers[slot-1]
         let role = ["QB","WR","WR","TE","WR","RB"][slot]
         let runner = athletes?.offenseContact[slot] ?? ContactRating(role,carryStrength,5)
         var closest = Double.infinity, near = 0, who: Int?
@@ -1723,7 +1760,7 @@ struct PassingDrill {
             if d <= 24 { near += 1 }
             let bonus = i == defender ? 5+3*assistance:0
             let reach = returning || !contested ? 17:runner.reach+bonus
-            let hit = motion[i].dive > 0 ? ContactRating.diveHits(delta,speed:coverage[i].velocity.length) : d < reach
+            let hit = motion[i].dive > 0 ? ContactRating.diveHits(coverage[i],carrier:body,pose:carryPose) : d < reach
             if hit && d < closest { closest = d; who = i }
         }
         if contested && !returning {
@@ -2444,7 +2481,8 @@ struct PassingDrill {
             var target: Point, effort = 1.0
             if blocked(i) || wrap?.slot == i { continue }
             if advanceMotion(i) {
-                if phase == .aiming && motion[i].dive > 0 && ContactRating.diveHits(coverage[i].pos-qb.pos,speed:coverage[i].velocity.length) {
+                if phase == .aiming && motion[i].dive > 0 &&
+                    ContactRating.diveHits(coverage[i],carrier:qb,pose:passerSet ? .aim : .walk) {
                     tackler = i; end(.sack,at:qb.pos); return
                 }
                 continue
@@ -2492,7 +2530,7 @@ struct PassingDrill {
                     if delta.length < 20 && abs(delta.y) < 5 && abs(coverage[i].velocity.x) > 0.05 &&
                         (delta.x > 0 || carrier == -1 || scheme == 0 || scrimmage > 2100 || (!handoff && carrier == 4)),
                        let v = diveVector(i) {
-                        motion[i].dive = 23; coverage[i].velocity = v
+                        motion[i].dive = 23; coverage[i].launchDive(v)
                         continue
                     }
                     let relative = coverage[i].velocity.x-runnerMotion.x
