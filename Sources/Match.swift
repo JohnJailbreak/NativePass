@@ -795,13 +795,76 @@ struct StadiumPulse: Codable {
         mood = capacity/2
     }
 
-    // Apply the attendance fallback to the team ratings when NIL prestige
-    // and season history aren't present in the offline roster.
+    // rb_nil_initialize_prestige matches longer school names first.
+    private static let prestige: [String:Int] = [
+        "ohio state":99, "alabama":98, "georgia":98, "notre dame":96,
+        "michigan":96, "texas":96, "oklahoma":94, "penn state":94,
+        "southern california":93, "usc":93, "lsu":93, "clemson":94,
+        "oregon":92, "florida state":91, "florida":89, "auburn":88,
+        "tennessee":92, "texas a m":91, "nebraska":88, "wisconsin":85,
+        "miami":89, "washington":88, "ole miss":85, "mississippi state":70,
+        "south carolina":79, "south carolina state":69, "kentucky":73, "missouri":79,
+        "arkansas":76, "vanderbilt":63, "ucla":83, "michigan state":78,
+        "iowa":82, "minnesota":73, "northwestern":73, "illinois":74,
+        "indiana":82, "purdue":69, "maryland":74, "rutgers":67,
+        "arizona state":81, "arizona":73, "utah":85, "byu":84,
+        "colorado":76, "baylor":78, "tcu":80, "texas tech":82,
+        "oklahoma state":80, "kansas state":84, "kansas":70, "iowa state":80,
+        "west virginia":78, "cincinnati":77, "ucf":77, "houston":75,
+        "pittsburgh":80, "virginia tech":84, "virginia":68, "north carolina state":78,
+        "north carolina":79, "duke":72, "wake forest":70, "georgia tech":78,
+        "louisville":81, "syracuse":73, "boston college":70, "smu":82,
+        "california":72, "stanford":77, "memphis":84, "tulane":82,
+        "boise state":90, "fresno state":77, "san diego state":76, "unlv":77,
+        "washington state":78, "oregon state":76, "appalachian state":75, "james madison":83,
+        "liberty":79, "coastal carolina":74, "south florida":74, "florida atlantic":67,
+        "florida international":65, "north dakota state":92, "south dakota state":91, "montana state":89,
+        "montana":88, "south dakota":84, "delaware":79, "villanova":82,
+        "sacramento state":81, "uc davis":83, "youngstown state":78, "jackson state":78,
+        "florida a m":77, "alabama state":69, "alabama a m":63, "georgia southern":72,
+        "georgia state":65, "texas state":74, "texas southern":64, "tennessee state":67,
+        "tennessee tech":62, "missouri state":66, "southern mississippi":69,
+    ]
+    private static func baseline(_ team: School) -> Int {
+        let words = team.name.lowercased().split { !$0.isLetter && !$0.isNumber }
+        for count in (1...max(1,words.count)).reversed() {
+            if let value = prestige[words.prefix(count).joined(separator:" ")] { return value }
+        }
+        let base: Int
+        switch team.conference {
+        case "SEC","B1G": base = 78
+        case "ACC","B12": base = 72
+        case "AAC","P12": base = 67
+        case "IVY","PFL": base = 55
+        default: base = team.level == "FBS" ? 59:60
+        }
+        let academy = ["Army","Navy","Air Force"].contains(team.name)
+        return bound((academy ? 55:base)+team.offense+team.defense-10,20,100)
+    }
+    // Exhibition has no saved poll. Use the supplied starting points and
+    // conference bonuses without the random +/-2 or career reputation.
+    private static func startingPoll(_ level: String) -> [Int] {
+        func points(_ school: School) -> Int {
+            let sum = school.offense+school.defense
+            let base = sum > 16 ? 65+sum:sum*5
+            switch school.conference {
+            case "SEC": return base+20
+            case "B12","B1G","ACC": return base+13
+            case "MVFC": return base+19
+            case "BSKY": return base+17
+            default: return base+(school.id == 99 ? 12:0)
+            }
+        }
+        return Campus.colleges.filter { $0.level == level }.sorted {
+            let a = points($0), b = points($1)
+            return a == b ? $0.id < $1.id:a > b
+        }.prefix(25).map { $0.id }
+    }
     static func stadium(home: School, away: School, season: Program?) -> Self {
         func major(_ team: School) -> Bool {
             ["SEC","ACC","Big Ten","Big 12","B1G","B12"].contains(team.conference) || team.name == "Notre Dame"
         }
-        let ranks = season?.rankings ?? []
+        let ranks = season?.rankings ?? startingPoll(home.level)
         let rank = (ranks.firstIndex(of:home.id) ?? 99)+1
         let visitor = (ranks.firstIndex(of:away.id) ?? 99)+1
         let fcs = home.level == "FCS"
@@ -809,7 +872,7 @@ struct StadiumPulse: Codable {
         if fcs != (away.level == "FCS") || (!fcs && major(home) != major(away)) { low = 1; high = 2 }
         else if home.name == "Nebraska" { return Self(level:8) }
         else if ["UCLA","Miami","Miami (FL)"].contains(home.name) { low = 1; high = 4 }
-        let prestige = 60+2*(home.offense+home.defense-10)
+        let prestige = baseline(home)
         var score = Double(low)+Double(high-low)*min(1,max(0,Double(prestige-35)/65))
         if let season {
             if season.school == home.id {
@@ -824,7 +887,7 @@ struct StadiumPulse: Codable {
         let date = Double(season?.week ?? 0)*37.719+Double(season?.year ?? 1)*3.117
         let seed = abs(sin(teams+date))*43758.5453
         score += (seed-floor(seed)-0.5)*0.55
-        return Self(level:bound(Int(score.rounded()),low,high),rank:rank)
+        return Self(level:bound(Int(score.rounded()),low,high),rank:season == nil ? 0:rank)
     }
     static func calm(skill: Double, age: Double, attitude: Double) -> Double {
         let q = 0.5*unit((skill-1)/9)+0.3*unit((age-18)/4)+0.2*unit(attitude/20)
@@ -859,8 +922,9 @@ struct StadiumPulse: Codable {
             cheer = (away ? 0.45:1)*(tier == 2 ? 1:0.8)
         }
     }
-    mutating func change(from old: Match, to new: Match, kick: Bool = false) {
-        let home = new.score[1]-old.score[1], away = new.score[0]-old.score[0]
+    mutating func change(from old: Match, to new: Match, kick: Bool = false, homeSide: Int = 1) {
+        let awaySide = 1-homeSide
+        let home = new.score[homeSide]-old.score[homeSide], away = new.score[awaySide]-old.score[awaySide]
         if old.side != new.side { pending = false }
         if home > 0 { add(home >= 6 ? 30:(home >= 3 ? 14:8),erupt:true) }
         if away > 0 { add(away >= 6 ? -22:-10) }
@@ -868,17 +932,17 @@ struct StadiumPulse: Codable {
             if home == 3 && capacity >= 50 {
                 shakeTime = 0.7; amplitude = 1.5+2.5*capacity/100
             } else if home == 0 && away == 0 {
-                missedBy = old.side; kickDelay = 3.5
+                missedBy = old.side == homeSide ? 1:0; kickDelay = 3.5
             }
         }
         guard home == 0 && away == 0 && !kick && old.stage == .scrimmage else { return }
         if old.side != new.side {
             let takeaway = old.downs < 4
-            add(new.side == 1 ? (takeaway ? 25:8):(takeaway ? -14:-3),erupt:new.side == 1 && takeaway)
+            add(new.side == homeSide ? (takeaway ? 25:8):(takeaway ? -14:-3),erupt:new.side == homeSide && takeaway)
         } else {
-            if new.side == 0 && new.exactBall-old.exactBall >= 20 { add(-18); surge = 0 }
-            if old.downs == 3 && new.downs == 4 && new.side == 0 { add(14,erupt:true) }
-            if new.downs == 1 && old.downs > 1 { add(new.side == 1 ? 3:(old.downs >= 3 ? -12:-4)) }
+            if new.side == awaySide && new.exactBall-old.exactBall >= 20 { add(-18); surge = 0 }
+            if old.downs == 3 && new.downs == 4 && new.side == awaySide { add(14,erupt:true) }
+            if new.downs == 1 && old.downs > 1 { add(new.side == homeSide ? 3:(old.downs >= 3 ? -12:-4)) }
         }
     }
     mutating func tick(_ seconds: Double, away: Bool, down: Int, ready: Bool, calm: Double = 0,
