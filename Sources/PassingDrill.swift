@@ -1233,7 +1233,10 @@ struct PassingDrill {
     // Match messages use a 100-tick alarm. In-bounds contact leaves
     // time for the get-up sequence and a late timeout before the next snap.
     var whistleDuration: Double {
-        if outOfBounds || pickSix || pickTouchback || returnSafety { return 100.0/60 }
+        // The score strip clears after 100 ticks. The players remain on
+        // the field through the end of the celebration.
+        if result == .touchdown || pickSix { return 3 }
+        if outOfBounds || pickTouchback || returnSafety { return 100.0/60 }
         switch result {
         case .keeper, .complete, .pick, .sack, .recovered: return 2.5
         default: return 100.0/60

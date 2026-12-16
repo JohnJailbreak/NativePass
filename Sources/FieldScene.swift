@@ -50,8 +50,8 @@ final class FieldScene: SKScene, ObservableObject {
     private let callout = SKLabelNode(fontNamed:"PixelOperator8-Bold")
     private var frames = [PassingDrill]()
     private var replayTime = 0.0, replayIndex = 0
-    private let midfield = SKSpriteNode()
-    private let signs = [SKLabelNode(), SKLabelNode()]
+    private var sidelineFrames = [(SKSpriteNode,[SKTexture],Double,SKTexture?)]()
+    private var sidelinePhase = -1
     private let targets = (0..<4).map { _ in SKLabelNode(fontNamed:"PixelOperator8-Bold") }
     private var names = [String]()
     var leftward = false
@@ -61,33 +61,26 @@ final class FieldScene: SKScene, ObservableObject {
     private var stars = [SKSpriteNode](), outlines = [SKSpriteNode]()
     private var goalposts = [SKSpriteNode]()
     private var special = false
-    private let snow = SKSpriteNode()
-    private let shade = SKSpriteNode(color:.black,size:CGSize(width:2600,height:540))
+    private let shade = SKSpriteNode(texture:nil,color:.clear,size:CGSize(width:2600,height:540))
+    private var kickoffLight = 1, condition = 0, seasonWeek = 1
+    private var currentLight: StadiumLight?
     private var weather: SKEmitterNode?
     private var finalFrame: PassingDrill?
     var result: PassingDrill { finalFrame ?? model }
 
-    func stadium(_ team: School, _ logo: UIImage?, weather condition: Int, neutral: String? = nil, visitors: School? = nil) {
-        let visitor = neutral == nil ? nil:visitors
-        grassNode.texture = fieldSurface(team,visitor:visitor,title:neutral)
-        fans(team,visitor:visitor,weather:condition)
-        midfield.isHidden = logo == nil || neutral != nil
-        midfield.texture = logo.map { SKTexture(image:$0) }
-        midfield.texture?.filteringMode = .nearest
-        midfield.size = CGSize(width:106,height:106)
-        for (i,sign) in signs.enumerated() {
-            let t = i == 0 ? (visitor ?? team):team
-            let caption = i == 0 && visitor == nil ? t.name:t.mascot
-            sign.text = String((caption.isEmpty ? t.name:caption).uppercased().prefix(16))
-            sign.fontColor = FieldArt.color(t.trim)
-            sign.fontSize = min(28,CGFloat(260)/CGFloat(max(1,sign.text?.count ?? 1)))
-        }
-        snow.isHidden = condition != 2
-        snow.texture = condition == 2 ? snowCover(team.id):nil
-        // At 47% opacity this leaves the wet turf close to #60684E, the
-        // mid-field sample from the rainy Texas–Florida State recording.
-        shade.color = FieldArt.color(condition == 1 ? 0x54395e:0x06122a)
-        shade.alpha = condition == 3 ? 0.23 : (condition == 1 ? 0.47 : 0)
+    func stadium(_ team: School, weather condition: Int, neutral: String? = nil,
+                 visitors: School? = nil, lighting: Int = 1, homeTeam: School? = nil,
+                 kit: Int = 0, rivalry: Bool = false, week: Int = 1) {
+        let home = homeTeam ?? team
+        grassNode.texture = VenueArt.field(team,title:neutral,home:home,away:visitors ?? team,
+                                           weather:condition,rivalry:rivalry) ?? art.grass
+        fans(home,visitor:neutral == nil ? nil:visitors,weather:condition)
+        setSidelines(home,uniform:kit)
+        kickoffLight = condition == 3 ? 4:lighting
+        self.condition = condition
+        seasonWeek = week
+        shade.alpha = 1
+        illuminate(quarter:1,seconds:60,duration:60)
         weather?.removeFromParent()
         weather = nil
         if condition == 1 || condition == 2 {
@@ -111,6 +104,14 @@ final class FieldScene: SKScene, ObservableObject {
         }
     }
 
+    func illuminate(quarter: Int, seconds: Int, duration: Int) {
+        let light = StadiumLight(slot:kickoffLight,weather:condition,week:seasonWeek,
+                                 quarter:quarter,seconds:seconds,duration:duration)
+        guard currentLight != light else { return }
+        shade.texture = light.texture()
+        currentLight = light
+    }
+
     func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, context: PlayContext = PlayContext()) {
         special = false
         model = play
@@ -127,7 +128,24 @@ final class FieldScene: SKScene, ObservableObject {
         screen = .playing
         begin()
     }
+    func timeoutCallout() {
+        // Attach to the field at the spot of the call, so the message
+        // moves with the camera and can finish across the whistle.
+        let label = SKLabelNode(fontNamed:"PixelOperator8-Bold")
+        label.name = "timeout"
+        label.fontSize = 17; label.fontColor = .black
+        label.text = "Time Out!"
+        label.position = (model.ballSpot+Point(0,54)).cg
+        label.xScale = leftward ? -1:1
+        label.zPosition = 20
+        turf.addChild(label)
+        let rise = SKAction.moveBy(x:0,y:30,duration:0.78)
+        let fade = SKAction.sequence([.wait(forDuration:0.42),.fadeOut(withDuration:0.36)])
+        label.run(.sequence([.group([rise,fade]),.removeFromParent()]))
+    }
+
     private func begin() {
+        turf.childNode(withName:"timeout")?.removeFromParent()
         frames = contest ? [model] : []; kickHeard = false
         taps = TouchSequence()
         finalFrame = nil
@@ -207,18 +225,6 @@ final class FieldScene: SKScene, ObservableObject {
         }
         layer(grassNode,art.grass, 0)
         layer(crowdNode,art.crowd, 474)
-        midfield.zPosition = 0.5; midfield.position = CGPoint(x:1300,y:240)
-        turf.addChild(midfield)
-        for (i,n) in signs.enumerated() {
-            n.position = CGPoint(x:i==0 ? 200:2400,y:240)
-            n.fontName = "PixelOperator8-Bold"
-            n.fontSize = 23; n.verticalAlignmentMode = .center
-            n.zRotation = i==0 ? -.pi/2:.pi/2
-            n.zPosition = 0.6; turf.addChild(n)
-        }
-        snow.position = CGPoint(x:1300,y:237)
-        snow.size = CGSize(width:2600,height:474)
-        snow.zPosition = 0.8; snow.isHidden = true; turf.addChild(snow)
         shade.position = CGPoint(x:1300,y:270)
         shade.zPosition = 1.1
         turf.addChild(shade)
@@ -253,6 +259,13 @@ final class FieldScene: SKScene, ObservableObject {
             stripe.position = CGPoint(x: CGFloat(x), y: 240)
             stripe.zPosition = 1
             stripe.alpha = 0.6
+            let frame: CGFloat = stripes.isEmpty ? 32:0
+            let crop = VenueArt.crew.cgImage!.cropping(to:box(frame,298,32,27))!
+            let chain = SKSpriteNode(texture:SKTexture(cgImage:crop))
+            chain.texture?.filteringMode = .nearest
+            chain.anchorPoint = CGPoint(x:0.5,y:1.0/27); chain.setScale(2)
+            chain.position.y = 174
+            stripe.addChild(chain)
             turf.addChild(stripe); stripes.append(stripe)
         }
         routes.zPosition = 2
@@ -344,12 +357,10 @@ final class FieldScene: SKScene, ObservableObject {
         contest = false
         defending = false
         mirroredKits = false
-        shade.alpha = 0; snow.isHidden = true
+        shade.alpha = 0
+        grassNode.removeAllChildren(); sidelineFrames.removeAll()
         weather?.removeFromParent()
         weather = nil
-        midfield.texture = nil
-        midfield.isHidden = true
-        for sign in signs { sign.text = nil }
         yardLine = 2000
         names = []
         self.live = live
@@ -463,8 +474,6 @@ final class FieldScene: SKScene, ObservableObject {
         // Printed numbers and wordmarks stay readable when the drive flips.
         grassNode.xScale = leftward ? -2:2
         grassNode.position.x = leftward ? 2600:0
-        midfield.xScale = leftward ? -1:1
-        for sign in signs { sign.yScale = leftward ? -1:1 }
     }
     private func input(_ touch: UITouch) -> Point {
         let v = touch.location(in:self)
@@ -546,7 +555,7 @@ final class FieldScene: SKScene, ObservableObject {
 
     private var recoveryTicks: Int {
         if replaying { return max(0,Int(replayTime*60)-model.ticks) }
-        return Int(min(2,idle)*60)
+        return Int(min(3,idle)*60)
     }
     private func showFall(_ i: Int, _ p: Point, age: Int, ball: Bool, facing: Double, away: Bool = true) {
         let base = age < 40 ? "falling":(age < 70 ? "getup":"stand")
@@ -557,7 +566,18 @@ final class FieldScene: SKScene, ObservableObject {
     private func showCarrier(_ index: Int, _ runner: Runner, down: Bool, age: Int, away: Bool = false) {
         let t = model.ticks, afterCatch = t-model.caughtAt
         let pos = runner.pos, facing = runner.facing
-        if down && (model.returnTackler != nil || model.tackler != nil || model.spill != nil || model.result == .sack) {
+        if model.result == .touchdown || model.pickSix {
+            // Visual follow-through only. Keep the spot, scoring distance
+            // and replay model at the crossing while the runner slows down.
+            let direction = model.pickSix ? -1.0:1.0
+            let u = min(1,Double(age)/46)
+            let travel = 84*u*(2-u)*direction
+            let end = Point(min(2440,max(160,pos.x+travel)),pos.y)
+            let moving = age < 46 && !model.diving
+            let pose = moving ? "run_ball":"celebrate"
+            let frame = moving ? runner.runFrame+age/6:max(0,age-46)/30
+            showPlayer(index,end,pose,frame:frame,facing:direction,away:away)
+        } else if down && (model.returnTackler != nil || model.tackler != nil || model.spill != nil || model.result == .sack) {
             showFall(index,pos,age:age,ball:model.spill == nil,facing:facing,away:away)
         } else if model.diving || (down && !model.outOfBounds) {
             if down && age >= 21 {
@@ -570,8 +590,6 @@ final class FieldScene: SKScene, ObservableObject {
         } else if model.stutter > 0 {
             let frame = (SkillMove.stutterTicks-model.stutter)*8/60
             showPlayer(index,pos,"jockey",frame:min(3,frame),facing:facing,away:away)
-        } else if model.result == .touchdown || model.pickSix {
-            showPlayer(index,pos,"celebrate",frame:age/30,facing:facing,away:away)
         } else if model.truck > 0 || t-model.truckAt < 15 {
             let a = model.truck > 0 ? 20-model.truck:20+t-model.truckAt
             showPlayer(index,pos,"stiffarm",frame:min(5,a*8/60),facing:facing,away:away)
@@ -621,6 +639,8 @@ final class FieldScene: SKScene, ObservableObject {
         let ready = model.phase == .ready, air = model.phase == .inFlight
         let aiming = model.phase == .aiming, dead = model.phase == .dead
         let t = model.ticks
+        let homeScored = model.pickSix ? !mirroredKits:mirroredKits
+        updateSidelines(celebrating:dead && homeScored && (model.pickSix || model.result == .touchdown))
         for node in stars+outlines { node.isHidden = true }
         callout.isHidden = true
         routes.isHidden = !ready || defending || replaying
@@ -796,7 +816,7 @@ final class FieldScene: SKScene, ObservableObject {
         }
         star.position = (model.ballSpot + Point(0,41)).cg
         star.isHidden = air || dead || contest
-        if !replaying && !dead {
+        if !replaying && !dead && turf.childNode(withName:"timeout") == nil {
             let sinceCatch = t-model.caughtAt, sinceTruck = t-model.truckAt
             let age = spilled ? t-model.spillAt:min(sinceTruck,sinceCatch)
             if age < 34 && !pick {
@@ -1048,140 +1068,76 @@ final class FieldScene: SKScene, ObservableObject {
         }
         crowdNode.removeAllActions()
         crowdNode.texture = frames[0]
-        crowdNode.color = rgba(weather == 1 ? 0x202e5c:0x252e94)
-        crowdNode.colorBlendFactor = weather == 1 ? 0.69:(weather == 0 ? 0.22:0.08)
+        crowdNode.colorBlendFactor = 0 // Lighting already includes the stands.
         crowdNode.run(.repeatForever(.animate(with:frames,timePerFrame:0.34,resize:false,restore:false)))
     }
-    // Repaint the playing surface but retain the supplied sideline and stands.
-    // Create a stable, pixel-aligned layer once per snowy game. Keep it
-    // anchored to the turf as the camera pans and the teams change ends.
-    private func snowCover(_ seed: Int) -> SKTexture {
-        var dice = Dice(value:UInt64(seed))
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let image = UIGraphicsImageRenderer(size:CGSize(width:1300,height:237),format:format).image { ctx in
-            let c = ctx.cgContext
-            c.setShouldAntialias(false)
-            c.setFillColor(rgba(0xe9edfa).withAlphaComponent(0.48).cgColor)
-            c.fill(box(0,0,1300,237))
-            c.clip(to:box(50,33,1200,169))
-            let pattern = (0..<(112*18)).map { _ in Double(dice.draw(1000))/1000 }
-            func sample(_ x: Int,_ y: Int) -> Double {
-                let i = (y/12)*112+x/12
-                let a = Double(x%12)/12, b = Double(y%12)/12
-                let top = pattern[i]*(1-a)+pattern[i+1]*a
-                let bottom = pattern[i+112]*(1-a)+pattern[i+113]*a
-                return top*(1-b)+bottom*b
-            }
-            c.setFillColor(rgba(0xedf0fa).withAlphaComponent(0.90).cgColor)
-            for y in 33...201 {
-                var start: Int?
-                for x in 50...1250 {
-                    let sx = x%100, sy = y-33
-                    let numbers = (14...40).contains(sy) || (126...154).contains(sy)
-                    let chalk = (x%50<2) || (numbers && (sx < 18 || sx > 82))
-                    let covered = x < 1250 && !chalk && sample(x,y)+Double(dice.draw(10))*0.009 > 0.51
-                    if covered && start == nil { start = x }
-                    if !covered, let from = start {
-                        c.fill(box(CGFloat(from),CGFloat(y),CGFloat(x-from),1))
-                        start = nil
-                    }
-                }
+    // GameMaker draws the field at room y=66, scaled by two. The bench
+    // and spirit squads use their own origins and the home uniform palette.
+    private func setSidelines(_ team: School, uniform: Int) {
+        grassNode.removeAllChildren()
+        sidelineFrames.removeAll(); sidelinePhase = -1
+        let k = team.kits[bound(uniform,0,team.kits.count-1)]
+        let shirt = k.count >= 9 ? k[3]:team.color
+        let colors = [
+            0xff0000:k[0], 0x9e9e9e:k.count >= 9 ? k[1]:0xffffff,
+            0x800000:k[2], 0x8080ff:shirt, 0xff00ff:k.count >= 9 ? k[5]:0xffffff,
+            0x000080:0xe6e6e6, 0xffff00:0x1a1a1a, 0xdf7126:(shirt>>1 & 0x7f7f7f)+(shirt>>2 & 0x3f3f3f),
+            0x00ff00:k.count >= 9 ? k[7]:team.trim, 0x008000:k.count >= 9 ? k[8]:team.trim
+        ]
+        let sheet = VenueArt.replace(VenueArt.crew,colors:colors).cgImage!
+        func sequence(_ y: Int,_ width: Int,_ height: Int,_ count: Int) -> [SKTexture] {
+            (0..<count).map { i in
+                let crop = box(CGFloat(i*width),CGFloat(y),CGFloat(width),CGFloat(height))
+                let t = SKTexture(cgImage:sheet.cropping(to:crop)!)
+                t.filteringMode = .nearest
+                return t
             }
         }
-        let texture = SKTexture(image:image); texture.filteringMode = .nearest
-        return texture
+        func add(_ frames: [SKTexture], _ x: CGFloat,_ top: CGFloat, offset: Double = 0, rest: SKTexture? = nil) {
+            let node = SKSpriteNode(texture:frames[0])
+            node.anchorPoint = CGPoint(x:0,y:1); node.zPosition = 0.81
+            node.position = CGPoint(x:x,y:237-top)
+            grassNode.addChild(node)
+            if frames.count > 1 { sidelineFrames.append((node,frames,offset,rest)) }
+        }
+        add(sequence(0,299,29,1),499,0)
+        add(sequence(29,734,22,1),341,2)
+        let squads = [51,72,93].map { sequence($0,20,21,10) }
+        let options = [[0,1],[1,2],[0,2]]
+        var dice = Dice(value:UInt64(team.id)+773)
+        let lineup = (0..<6).map { options[$0%3][dice.draw(2)] }
+        let offsets = [0.0,2.5,0,7.5,5]
+        let groups = [[0,2,4,1,3],[1,3,5,0,2],[5,3,1,0,2],[4,2,0,5,3]]
+        for g in 0..<4 {
+            for j in 0..<5 {
+                let x = [140,125,1160,1175][g]+(g < 2 ? -15:15)*j
+                let y = g%2 == 0 ? 17+5*(j%2):231-5*(j%2)
+                let offset = offsets[j]
+                add(squads[lineup[groups[g][j]]],CGFloat(x-10),CGFloat(y-20),offset:offset)
+            }
+        }
+        let rest = sequence(275,12,23,1)[0]
+        for (i,x) in [328,364,398,436,346,414,384].enumerated() {
+            let y = i < 4 ? 61:(i < 6 ? 66:68)
+            add(sequence(114+i*23,12,23,4),CGFloat(x)/2,CGFloat(y)/2-33,rest:i == 1 ? rest:nil)
+        }
+        updateSidelines(celebrating:false)
     }
 
-    private func fieldSurface(_ team: School,visitor: School?,title: String?) -> SKTexture {
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let r = UIGraphicsImageRenderer(size:CGSize(width:1300,height:237),format:format)
-        let texture = SKTexture(image:r.image { ctx in
-            let c = ctx.cgContext
-            c.interpolationQuality = .none; c.setShouldAntialias(false)
-            let sideline = uniformsInImage(UIImage(cgImage:art.grass.cgImage()),primary:team.color,secondary:team.trim)
-            sideline.draw(in:box(0,0,1300,237))
-            func fill(_ rect: CGRect,_ color: Int,_ alpha: CGFloat = 1) {
-                c.setFillColor(rgba(color).withAlphaComponent(alpha).cgColor); c.fill(rect)
-            }
-            // Match the recorded daylight surface before applying rain, night or snow.
-            // Bake the staggered turf pixels once, in the same grid as the sideline art.
-            fill(box(0,0,1300,237),0x142441,0.14)
-            let chalk = 0xe8eed3
-            fill(box(45,27,1210,181),0xd7e1be)
-            fill(box(50,33,1200,169),0x6b923f)
-            fill(box(50,33,100,169),(visitor ?? team).color,0.86)
-            fill(box(1150,33,100,169),team.color,0.86)
-            for y in stride(from:34,to:202,by:2) {
-                let even = y%4 == 0
-                c.setFillColor(rgba(even ? 0x263a15:0xe1f798).withAlphaComponent(even ? 0.19:0.12).cgColor)
-                for x in stride(from:even ? 50:52,to:1250,by:4) {
-                    c.fill(box(CGFloat(x),CGFloat(y),1,1))
-                }
-            }
-            // The long bench at the near sideline is bounded by the two 20s.
-            fill(box(350,208,600,8),team.trim,0.85)
-            fill(box(350,216,600,8),team.color,0.88)
-            for x in stride(from:345,to:955,by:6) {
-                fill(box(CGFloat(x),228,3,1),chalk,0.78)
-            }
-            for j in 0...100 {
-                let x = CGFloat(150+10*j)
-                if j%5 == 0 { fill(box(x,33,1,169),chalk,0.78) }
-                if j == 20 || j == 80 {
-                    fill(box(x-1,33,2,169),team.color,0.82)
-                }
-                for y in [33,86,147,199] { fill(box(x,CGFloat(y),1,3),chalk) }
-            }
-            // Stencil each digit on its own side of the stripe, leaving the
-            // yard line visible through the middle of the pair.
-            let digits = [
-                ["1111","1001","1001","1001","1001","1001","1111"],
-                ["0010","0110","0010","0010","0010","0010","0111"],
-                ["1111","0001","0001","1111","1000","1000","1111"],
-                ["1111","0001","0001","0111","0001","0001","1111"],
-                ["1001","1001","1001","1111","0001","0001","0001"],
-                ["1111","1000","1000","1111","0001","0001","1111"]
-            ]
-            for i in 1...9 {
-                for side in 0...1 {
-                    c.saveGState()
-                    c.translateBy(x:CGFloat(150+100*i),y:side==0 ? 61:174)
-                    if side == 0 { c.rotate(by:.pi) }
-                    for (j,digit) in [min(i,10-i),0].enumerated() {
-                        for (y,row) in digits[digit].enumerated() {
-                            for (x,bit) in row.enumerated() where bit == "1" {
-                                fill(box(CGFloat((j == 0 ? -6:2)+x),CGFloat(y*2-7),1,2),chalk)
-                            }
-                        }
-                    }
-                    if i != 5 {
-                        let dx: CGFloat = ((i < 5) != (side == 0)) ? -1:1
-                        for n in 0...2 { fill(box(dx*CGFloat(8+n),CGFloat(n-2),1,CGFloat(5-n*2)),chalk) }
-                    }
-                    c.restoreGState()
-                }
-            }
-            if let title = title {
-                let label = title.uppercased() as NSString
-                let font = pixel(min(10,CGFloat(190)/CGFloat(max(1,title.count))))
-                let attrs: [NSAttributedString.Key:Any] = [.font:font,.foregroundColor:UIColor.white]
-                let sz = label.size(withAttributes:attrs)
-                fill(box(642-sz.width/2,107,sz.width+16,22),0x11244e,0.89)
-                label.draw(at:CGPoint(x:650-sz.width/2,y:118-sz.height/2),withAttributes:attrs)
-            } else if !team.high {
-                for x in [400,900] {
-                    let label = String(team.conference.prefix(5)).uppercased() as NSString
-                    let attrs: [NSAttributedString.Key:Any] = [.font:pixel(15),.obliqueness:0.45,.foregroundColor:rgba(team.color)]
-                    let sz = label.size(withAttributes:attrs)
-                    label.draw(at:CGPoint(x:CGFloat(x)-sz.width/2,y:x==400 ? 150:75),withAttributes:attrs)
-                }
-            }
-        })
-        texture.filteringMode = .nearest
-        return texture
+    private func updateSidelines(celebrating: Bool) {
+        let phase = celebrating ? recoveryTicks/10 : -1
+        if phase == sidelinePhase && phase >= 0 { return }
+        if phase < 0 && sidelinePhase == -2 { return }
+        sidelinePhase = phase < 0 ? -2:phase
+        for (node,frames,offset,rest) in sidelineFrames {
+            let index = Int(Double(max(0,phase))*0.5 + offset)%frames.count
+            node.texture = phase < 0 ? (rest ?? frames[index]):frames[index]
+        }
     }
 
     func stage(_ x: Double,side: Int) {
+        turf.childNode(withName:"timeout")?.removeFromParent()
+        updateSidelines(celebrating:false)
         special = true; screen = .menu; mirroredKits = side == 1
         replaying = false; mainTouch = nil; modeTouch = nil; steerOrigin = nil
         for list in [players,shadows,dots,dotShadows,rings,outlines,stars,stripes] {
@@ -1191,6 +1147,12 @@ final class FieldScene: SKScene, ObservableObject {
         for node in [marker,star,football,ballShadow,topPanel,bottomPanel] { node.isHidden = true }
         callout.isHidden = true; topLabel.isHidden = true; bottomLabel.isHidden = true; routes.isHidden = true
         followKick(x)
+    }
+    // Keep the scoring end in view until the new defensive HUD appears.
+    // Subsequent frames follow the normal 60 Hz camera easing to the ball.
+    func revealPossession() {
+        guard screen == .playing, preSnap, !UIAccessibility.isReduceMotionEnabled else { return }
+        followKick(2300)
     }
     private func followKick(_ x: Double) {
         zoom = 540 / Double(size.height)
@@ -1298,9 +1260,592 @@ final class FieldScene: SKScene, ObservableObject {
     }
     #if DEBUG
     func validateSprites() {
+        precondition(VenueArt.validated)
         for n in players where !n.isHidden {
             precondition(abs(n.frame.height - n.texture!.size().height*2) < 0.1)
         }
     }
     #endif
+}
+
+// Asset IDs are independent of saved venue indices. The index maps the
+// captured lookup.csv filenames to standalone designs in the field manifest.
+// Each resource starts with "NativePass fields v1" followed by one decimal
+// asset ID, a space, and one base64 lossless WebP or PNG per line.
+private enum VenueArt {
+    static let bounds = box(0,0,1300,237)
+    private static let campuses: [Int] = [
+        174,176,177,178,179,180,181,182,183,184,187,189,188,190,195,162,197,164,165,185,
+        168,169,170,171,204,194,198,200,199,291,201,202,296,203,206,207,208,209,210,212,
+        211,213,214,215,216,218,219,220,224,161,226,163,274,276,230,166,277,167,279,172,
+        258,173,234,229,160,193,232,235,236,248,237,238,239,240,241,242,243,244,255,245,
+        247,249,250,260,261,262,251,252,253,264,256,257,266,259,192,191,175,196,217,263,
+        186,221,222,205,223,267,282,283,284,285,286,287,288,289,290,292,293,294,295,297,
+        268,269,270,271,272,275,281,278,265,280,273,420,421,422,227,228,423,298,299,301,
+        300,303,302,304,305,306,246,308,310,320,321,311,313,327,362,319,225,322,323,324,
+        326,328,373,330,331,374,375,334,335,336,337,338,339,340,341,342,343,344,346,345,
+        347,348,349,231,351,254,352,354,353,355,318,356,357,358,359,333,329,363,364,365,
+        312,314,350,315,316,392,317,366,367,368,369,370,371,372,376,377,378,379,380,381,
+        382,384,383,385,386,387,393,388,389,390,391,395,396,394,398,399,400,401,402,403,
+        404,397,407,408,411,412,414,415,409,410,413,416,417,418,419,233,307,405,424,309,
+        325,360,426,361,406,332,425,7,8,9,10,11,12,13,14,15,16,17,71,72,
+        73,74,75,76,77,78,79,90,91,92,93,94,95,96,97,112,113,114,115,116,
+        117,118,119,120,121,122,123,124,125,126,0,1,2,3,4,5,6,137,138,139,
+        140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,
+        57,58,59,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,
+        47,48,49,50,51,52,53,54,55,56,98,99,100,101,102,103,105,104,106,107,
+        108,109,110,111,18,19,20,21,22,23,24,25,26,27,28,29,61,62,63,64,
+        65,66,67,68,69,70,80,81,82,83,84,85,86,87,88,89,127,128,130,131,
+        132,129,133,134,135,136,60,
+    ]
+    private enum Style { case original, joined, bowl, playoff, music, rose, title }
+    private static let venues: [String:(Int,Style)] = [
+        "68 Ventures Bowl":(427,.bowl),
+        "Alamo Bowl":(430,.bowl),
+        "Arizona Bowl":(431,.original),
+        "Armed Forces Bowl":(432,.original),
+        "Army vs Navy (neutral-site rivalry)":(479,.original),
+        "Army-Navy Game":(479,.original),
+        "Atlantic Coast Conference Championship Game":(429,.joined),
+        "Bahamas Bowl":(433,.original),
+        "Big 12 Conference Championship Game":(434,.joined),
+        "Big Ten Conference Championship Game":(435,.joined),
+        "Birmingham Bowl":(436,.original),
+        "Boca Raton Bowl":(437,.original),
+        "Cactus Bowl":(438,.bowl),
+        "Camellia Bowl":(478,.original),
+        "Celebration Bowl":(439,.joined),
+        "Cheez-It Bowl":(440,.bowl),
+        "Citrus Bowl":(440,.bowl),
+        "College Football Playoff National Championship":(461,.title),
+        "Cotton Bowl Classic":(441,.playoff),
+        "Cure Bowl":(442,.original),
+        "Duke's Mayo Bowl":(443,.bowl),
+        "Famous Idaho Potato Bowl":(469,.original),
+        "Fenway Bowl":(444,.bowl),
+        "Fiesta Bowl":(445,.playoff),
+        "First Responder Bowl":(446,.bowl),
+        "Florida vs Georgia (neutral-site rivalry)":(480,.original),
+        "Frisco Bowl":(447,.bowl),
+        "Frisco Football Classic":(447,.bowl),
+        "Gasparilla Bowl":(448,.original),
+        "Gator Bowl":(449,.original),
+        "Guaranteed Rate Bowl":(438,.bowl),
+        "Hawaii Bowl":(450,.original),
+        "Holiday Bowl":(451,.original),
+        "Independence Bowl":(452,.original),
+        "LA Bowl":(453,.original),
+        "Las Vegas Bowl":(454,.original),
+        "LendingTree Bowl":(455,.bowl),
+        "Liberty Bowl":(456,.original),
+        "Mid-American Conference Championship Game":(457,.joined),
+        "Military Bowl":(458,.bowl),
+        "Music City Bowl":(459,.music),
+        "Myrtle Beach Bowl":(460,.original),
+        "Neutral Site":(500,.joined),
+        "New Mexico Bowl":(462,.original),
+        "New Orleans Bowl":(463,.bowl),
+        "Oklahoma vs Texas (Red River Rivalry)":(481,.original),
+        "Orange Bowl":(464,.playoff),
+        "Peach Bowl":(465,.playoff),
+        "Pinstripe Bowl":(466,.bowl),
+        "Poinsettia Bowl":(467,.bowl),
+        "Pop-Tarts Bowl":(468,.bowl),
+        "Puerto Rico Bowl":(472,.original),
+        "Quick Lane Bowl":(470,.bowl),
+        "ReliaQuest Bowl":(471,.bowl),
+        "Rose Bowl Game":(473,.rose),
+        "Southeastern Conference Championship Game":(474,.joined),
+        "Sugar Bowl":(475,.playoff),
+        "Sun Bowl":(477,.bowl),
+        "Texas Bowl":(476,.bowl),
+    ]
+    private static let locations: [Int] = [
+        0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,
+        1,1,1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,3,3,3,
+        3,3,3,3,3,3,3,3,3,3,3,3,4,4,4,4,4,4,4,4,
+        4,4,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,
+        5,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,
+        6,6,6,6,6,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,
+        7,7,7,7,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,
+        8,8,8,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,
+        10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,
+        10,10,10,10,10,10,10,10,10,10,10,10,11,11,11,11,11,11,11,11,
+        11,11,11,11,11,11,11,11,11,11,12,12,12,12,12,12,12,12,12,12,
+        12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,12,13,13,13,13,
+        13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,
+        13,13,13,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,14,
+        14,14,14,14,14,14,14,14,15,15,15,15,15,15,15,15,15,15,15,15,
+        15,15,15,15,15,15,15,15,15,15,15,15,15,15,16,16,16,16,16,16,
+        16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+        16,16,16,17,17,17,17,17,17,17,17,17,17,17,17,17,17,17,17,17,
+        17,17,17,17,17,17,17,17,17,18,18,18,18,18,18,18,18,18,18,18,
+        18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,18,
+        19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,19,
+        19,19,19,19,19,19,19,19,19,19,20,20,20,20,20,20,20,20,20,20,
+        20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,
+        21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,
+        21,21,21,21,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        21,22,22,22,22,22,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,22,22,22,22,22,22,22,22,
+        22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,
+        22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,
+        22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,
+        22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,
+        22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,
+        22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,22,
+        22,22,22,-1,-1,-1,22,22,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,22,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,22,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,22,-1,22,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,22,
+    ]
+    private static let rain = 482, snow = 483
+    private static func data(_ n: Int) -> Data? {
+        guard locations.indices.contains(n), locations[n] >= 0 else { return nil }
+        let file = String(format:"Field%02d",locations[n])
+        guard let url = Bundle.main.url(forResource:file,withExtension:"npf"),
+              let fileData = try? Data(contentsOf:url,options:.mappedIfSafe),
+              let key = fileData.range(of:Data("\n\(n) ".utf8)) else { return nil }
+        let start = key.upperBound
+        let end = fileData[start...].firstIndex(of:10) ?? fileData.endIndex
+        return Data(base64Encoded:fileData.subdata(in:start..<end))
+    }
+    private static func image(_ n: Int) -> UIImage? {
+        guard let bytes = data(n) else { return nil }
+        return UIImage(data:bytes,scale:1)
+    }
+    static func campus(_ team: School) -> Int {
+        if team.high { return team.state == "SC" && team.name.localizedCaseInsensitiveContains("Byrnes") ? 502:501 }
+        return campuses.indices.contains(team.id-32) ? campuses[team.id-32]:500
+    }
+    static func selection(_ venue: School, title: String?, home: School, away: School, rivalry: Bool) -> String? {
+        if let title { return title }
+        if rivalry && !venue.high {
+            switch (min(home.id,away.id),max(home.id,away.id)) {
+            case (50,96): return "Army vs Navy (neutral-site rivalry)"
+            case (61,64): return "Oklahoma vs Texas (Red River Rivalry)"
+            case (141,142): return "Florida vs Georgia (neutral-site rivalry)"
+            default: break
+            }
+        }
+        return nil
+    }
+    // Recolor only the exact placeholder colors. Working in straight sRGB
+    // avoids changing other tones in helmet, sign and end-zone artwork.
+    static func replace(_ source: UIImage, colors: [Int:Int]) -> UIImage {
+        guard let cg = source.cgImage else { return source }
+        let w = cg.width, h = cg.height
+        let mode = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+                                      space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:mode),
+              let rgba = context.data?.assumingMemoryBound(to:UInt8.self) else { return source }
+        context.interpolationQuality = .none
+        context.draw(cg,in:box(0,0,CGFloat(w),CGFloat(h)))
+        for p in stride(from:0,to:w*h*4,by:4) where rgba[p+3] == 255 {
+            let value = Int(rgba[p])*65536+Int(rgba[p+1])*256+Int(rgba[p+2])
+            guard let rgb = colors[value] else { continue }
+            rgba[p] = UInt8((rgb>>16)&255); rgba[p+1] = UInt8((rgb>>8)&255); rgba[p+2] = UInt8(rgb&255)
+        }
+        return context.makeImage().map { UIImage(cgImage:$0) } ?? source
+    }
+    private static func lettering(_ school: School, _ x: CGFloat, _ direction: CGFloat,
+                                  playoff: Bool, context: CGContext) {
+        guard let logo = image(1000+school.id) else { return }
+        let length: CGFloat = playoff ? 143:163
+        let width = min(40,logo.size.height)
+        context.saveGState()
+        context.translateBy(x:x,y:118)
+        context.rotate(by:direction * .pi/2)
+        logo.draw(in:box(-length/2-(playoff ? direction*10:0),-width/2,length,width))
+        if playoff, let mark = image(503) {
+            mark.draw(in:box(direction*73-8,-12,16,24))
+        }
+        context.restoreGState()
+    }
+    static func field(_ venue: School, title: String?, home: School, away: School,
+                      weather: Int, rivalry: Bool) -> SKTexture? {
+        let name = selection(venue,title:title,home:home,away:away,rivalry:rivalry)
+        let (id,style) = name.flatMap { venues[$0] } ?? (campus(venue),Style.original)
+        guard var base = image(id) ?? image(500) else { return nil }
+        let joined = style == .joined
+        let custom = style != .original && !joined
+        let playoff = style == .title || style == .playoff || style == .rose
+        let colors = [0x17c823:style == .title ? 0:home.color,0xba07aa:style == .title ? 0:away.color]
+        if custom && style != .music { base = replace(base,colors:colors) }
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let surface = UIGraphicsImageRenderer(size:bounds.size,format:format).image { ctx in
+            let c = ctx.cgContext
+            c.setShouldAntialias(false); c.interpolationQuality = .none
+            base.draw(in:bounds)
+            if joined {
+                for (x,school) in [(CGFloat(51),home),(CGFloat(1152),away)] {
+                    let rect = box(x,33,100,169)
+                    if let crop = image(campus(school))?.cgImage?.cropping(to:rect) {
+                        UIImage(cgImage:crop).draw(in:rect)
+                    }
+                }
+            } else if style == .music, let art = image(504) {
+                for (x,school) in [(CGFloat(0),home),(CGFloat(650),away)] {
+                    if let part = art.cgImage?.cropping(to:box(x,0,650,237)) {
+                        let colors = [0xff00ff:school.color,0x00ff00:school.trim]
+                        replace(UIImage(cgImage:part),colors:colors).draw(at:CGPoint(x:x,y:0))
+                    }
+                }
+            } else if custom {
+                if style == .rose, let art = image(505) {
+                    replace(art,colors:colors).draw(in:bounds)
+                }
+                lettering(home,102,-1,playoff:playoff,context:c)
+                lettering(away,1203,1,playoff:playoff,context:c)
+            }
+            if weather == 1 || weather == 2 {
+                image(weather == 1 ? rain:snow)?.draw(in:bounds)
+            }
+        }
+        let texture = SKTexture(image:surface); texture.filteringMode = .nearest
+        return texture
+    }
+
+    #if DEBUG
+    static let validated: Bool = {
+        precondition(campuses.count == 427 && Set(campuses).count == 427)
+        precondition(campus(Campus.team(35)) == 178 && campus(Campus.team(141)) == 285)
+        // Saint Francis and the generic site both list _basic.png, but only
+        // the campus takes the standalone Saint Francis design.
+        precondition(venues.count == 59 && venues["Neutral Site"]?.0 == 500)
+        precondition(campus(Campus.team(229)) == 363)
+        // Validate every image through the iOS decoder without retaining an
+        // entire season of stadiums. Do this only once in the simulator suite.
+        for n in locations.indices where locations[n] >= 0 {
+            autoreleasepool {
+                guard let img = image(n) else { preconditionFailure("Missing field resource \(n)") }
+                if n <= 502 { precondition(img.size == bounds.size) }
+            }
+        }
+        return true
+    }()
+    #endif
+    // The source atlas entries retain their original frame dimensions.
+    static let crew = UIImage(data:Data(base64Encoded:"""
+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
+""",options:.ignoreUnknownCharacters)!)!
+}
+
+// The 2600 × 540 game room uses two units per artwork pixel. Render one
+// transparent lighting layer per palette step, below the players and HUD.
+private struct StadiumLight: Equatable {
+    let weather: Int, week: Int, overcast: Bool
+    var noon = 0, amber = 0, dusk = 0, night = 0
+
+    init(slot: Int, weather: Int, week: Int, quarter: Int, seconds: Int, duration: Int) {
+        // Dusk carries its overcast layer into the second half.
+        // Only a kickoff at night skips that layer in the reference.
+        overcast = slot != 4 && (weather == 1 || weather == 2)
+        self.weather = weather
+        self.week = bound(week,1,12)
+        let left = Double(bound(seconds,0,duration))/Double(max(1,duration))
+        let step = Int(((1-left)*4).rounded())
+        switch slot {
+        case 2: // An afternoon kickoff starts at noon and ends at dusk.
+            switch quarter {
+            case 1: noon = 4
+            case 2: noon = 4-step; amber = step
+            case 3: amber = 4
+            case 4: amber = 4-step; dusk = step
+            default: dusk = 4
+            }
+        case 3:
+            let fade = quarter == 1 ? 0:(quarter == 2 ? step:4)
+            dusk = 4-fade; night = fade
+        case 4: night = 4
+        default: noon = 4
+        }
+        if weather == 1 || weather == 2 { noon = 0; amber = 0 }
+    }
+
+    func texture() -> SKTexture {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size:CGSize(width:1300,height:270),format:format).image { output in
+            let c = output.cgContext
+            c.setShouldAntialias(false)
+            var mix = 1.0, step = 0.02
+            func snap(_ x: Double,_ unit: Int = 2) -> Int {
+                Int(floor(x/Double(unit)+0.5))*unit
+            }
+            func fill(_ x: Int,_ y: Int,_ w: Int,_ h: Int,_ rgb: Int,_ alpha: Double) {
+                let a = floor(mix*alpha/step+0.5)*step
+                guard a > 0, w > 0, h > 0 else { return }
+                c.setFillColor(FieldArt.color(rgb).withAlphaComponent(CGFloat(a)).cgColor)
+                c.fill(box(CGFloat(x)/2,CGFloat(y)/2,CGFloat(w)/2,CGFloat(h)/2))
+            }
+            func band(_ low: Int,_ high: Int,_ a: Double,_ b: Double,_ color: Int) {
+                let count = max(1,(high-low+4)/8)
+                var y = snap(Double(low))
+                for i in 1...count {
+                    let next = snap(Double(low)+Double((high-low)*i)/Double(count))
+                    fill(0,y,2600,next-y,color,a+(b-a)*(Double(i)-0.5)/Double(count))
+                    y = next
+                }
+            }
+            func roof(_ base: Double,_ amp: Double,_ press: Double,_ a: Double,_ rgb: Int) {
+                for x in stride(from:0,to:2600,by:8) {
+                    let u = Double(x+4-1300)/1300
+                    let d = snap(base+amp*(1-u*u)+(abs(x+4-1300) < 240 ? press:0),8)
+                    fill(x,66,8,d,rgb,a)
+                    fill(x,66+d,8,4,rgb,a*0.45)
+                }
+            }
+            func edges(_ alpha: Double) {
+                for i in 0..<4 {
+                    let a = alpha*Double(4-i)/4
+                    fill(0,24*i,2600,24,0x10183a,a)
+                    fill(0,516-24*i,2600,24,0x10183a,a)
+                }
+            }
+            func lamps(_ a: Double) {
+                for x in stride(from:200,to:2600,by:440) {
+                    for ring in 0..<3 {
+                        let ry = 46-ring*13
+                        for y in stride(from:0,to:4+ry,by:4) {
+                            let dy = Double(y-2)/Double(ry)
+                            let r = snap(Double(120-ring*36)*sqrt(max(0,1-dy*dy)),4)
+                            fill(x-r,y,r*2,4,0xfff6df,a)
+                        }
+                    }
+                }
+            }
+            if weather == 1 { fill(0,0,2600,540,0x32465a,0.16) }
+            if noon > 0 {
+                mix = Double(noon)/4
+                band(0,66,0.22,0.14,0x20307a)
+                band(132,470,0.09,0.17,0x8ccc1e)
+                band(470,600,0.13,0.13,0x8ccc1e)
+                let t = Double(week-1)/11
+                roof(46+26*t,18+8*t,10+2*t,0.22+0.02*t,0x1c2650)
+                edges(0.10)
+            }
+            step = 0.04
+            if amber > 0 {
+                mix = Double(amber)/4
+                band(0,66,0.28,0.24,0xff7a1a)
+                band(66,132,0.20,0.20,0xff9a30)
+                band(132,470,0.16,0.16,0xffa83a)
+                band(470,600,0.16,0.16,0xff9a30)
+                roof(120,56,20,0.34,0x2a2050)
+            }
+            if dusk > 0 {
+                mix = Double(dusk)/4
+                band(0,66,0.76,0.68,0x24143e)
+                band(66,140,0.60,0.30,0x331a52)
+                band(140,470,0.24,0.24,0x331a52)
+                band(132,470,0.10,0.10,0xff8a5a)
+                band(470,600,0.30,0.66,0x24143e)
+                lamps(0.10)
+            }
+            if night > 0 {
+                mix = Double(night)/4; step = 0.08
+                let navy = 0x06122a
+                band(0,66,0.93,0.88,navy)
+                band(66,140,0.85,0.52,navy)
+                band(140,175,0.52,0.2,navy)
+                band(175,440,0.2,0.2,navy)
+                band(440,600,0.24,0.85,navy)
+                for i in 0..<13 {
+                    let x = snap(100*Double(i)/13)
+                    let w = snap(100*Double(i+1)/13)-x
+                    let a = 0.05+0.57*(Double(i)+0.5)/13
+                    fill(2500+x,175,w,265,navy,a)
+                    fill(100-x-w,175,w,265,navy,a)
+                }
+                band(150,455,0.06,0.06,0xf0d79a)
+                lamps(0.11)
+            }
+            mix = 1; step = 0.04
+            if overcast && weather == 1 {
+                band(0,66,0.30,0.22,0x2a3658)
+                band(66,132,0.18,0.18,0x2e5a26)
+                band(132,470,0.16,0.24,0x2e5a26)
+                band(470,600,0.18,0.18,0x2e5a26)
+                band(0,600,0.08,0.08,0x7a8696)
+                edges(0.14)
+            } else if overcast && weather == 2 {
+                band(0,66,0.28,0.20,0x3a4a78)
+                band(66,600,0.16,0.16,0x7a9ad0)
+                edges(0.08)
+            }
+        }
+        let texture = SKTexture(image:image)
+        texture.filteringMode = .nearest
+        return texture
+    }
 }

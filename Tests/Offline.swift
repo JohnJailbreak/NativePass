@@ -451,6 +451,30 @@ enum OfflineChecks {
         keeper.touchDown(.zero); keeper.drag(Point(-50,0)); keeper.drag(.zero); keeper.lift(.zero); keeper.advance(2)
         var saved = Match(minutes:3); saved.series(25)
         precondition(saved.canStopClock(after:keeper))
+        var immediate = saved
+        immediate.quarter = 2; immediate.clock = 35
+        precondition(immediate.wantsTimeout(after:keeper))
+        precondition(immediate.callTimeout(1) && immediate.timeouts == [3,2])
+        immediate.resolve(keeper,cpuOffense:true,runoffSeconds:4,timeoutCalled:true)
+        precondition(immediate.timeouts == [3,2] && immediate.clock == 35-keeper.clockSeconds)
+        precondition(immediate.log.filter { $0.contains("TIMEOUT") }.count == 1)
+        var exhausted = saved
+        exhausted.timeouts[0] = 1
+        precondition(exhausted.callTimeout(0) && !exhausted.callTimeout(0) && !exhausted.callTimeout(-1))
+        exhausted.clock = 0
+        precondition(!exhausted.callTimeout(1))
+        var fourth = saved
+        fourth.downs = 4
+        precondition(!fourth.canStopClock(after:keeper))
+        fourth.line = Int(fourth.exactBall+keeper.exactGain)
+        precondition(fourth.canStopClock(after:keeper))
+        fourth.touchdown()
+        precondition(!fourth.callTimeout(0) && fourth.kickChoice == .extraPoint)
+        fourth.stage = .two
+        precondition(!fourth.callTimeout(1))
+        fourth.resolve(keeper)
+        precondition(fourth.stage == .receive && fourth.side == 1 && fourth.score == [6,0])
+        precondition(!fourth.callTimeout(1))
         var skipped = saved, lateStop = saved
         skipped.resolve(keeper,runoffSeconds:2)
         lateStop.resolve(keeper,stopClock:1,runoffSeconds:2)
@@ -695,7 +719,7 @@ enum OfflineChecks {
                 m.resolve(p)
                 precondition(m.side == side && m.stats[side].attempts == 0)
                 p.advance(5)
-                precondition(p.result == .pick && p.pickSix && !m.canStopClock(after:p))
+                precondition(p.result == .pick && p.pickSix && !m.canStopClock(after:p) && p.whistleDuration == 3)
                 let before = m
                 m.resolve(p)
                 let defense = 1-side

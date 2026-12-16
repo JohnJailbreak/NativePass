@@ -3,8 +3,42 @@ import SpriteKit
 import UniformTypeIdentifiers
 
 extension Desk {
+    // rm_options_exh has its own controls. Keep the full settings menu
+    // available on the title screen without crowding the exhibition room.
+    func exhibitionOptions() {
+        screen()
+        text("OPTIONS",box(70,4,340,26),16)
+        for x in [CGFloat(140),320] { photo(FieldArt.graphic("badge"),box(x,8,20,20)) }
+        let weather = bound(prefs.exhibitionWeather ?? 0,0,3)
+        let light = bound(prefs.exhibitionLight ?? 0,0,4)
+        let rows = ["WEATHER","DRIVE\nDIRECTION","KICKOFF\nRETURNS","QUARTERS","TIME OF\nDAY"]
+        let values = [
+            ["RANDOM","SUN","RAIN","SNOW"][weather],
+            ["RIGHT","LEFT","BOTH"][bound(prefs.scheme,0,2)],
+            prefs.returns ? "ON":"OFF",
+            String(prefs.minutes)+(prefs.minutes == 1 ? " MIN":" MINS"),
+            ["RANDOM","DAY","AFTERNOON","EVENING","NIGHT"][light]
+        ]
+        for i in rows.indices {
+            let y = CGFloat(47+41*i)
+            text(rows[i],box(88,y,132,32),8,white,nil,.right)
+            let b = key(values[i],box(232,y,72,32)) {
+                switch i {
+                case 0: self.prefs.exhibitionWeather = (weather+1)%4
+                case 1: self.prefs.scheme = (self.prefs.scheme+1)%3
+                case 2: self.prefs.returns.toggle()
+                case 3: self.prefs.minutes = self.prefs.minutes%3+1
+                default: self.prefs.exhibitionLight = (light+1)%5
+                }
+                self.savePrefs(); self.exhibitionOptions()
+            }
+            b.accessibilityLabel = rows[i].replacingOccurrences(of:"\n",with:" ")
+            b.accessibilityValue = values[i]
+        }
+        symbol("arrow.left",12,232) { self.exhibition() }
+    }
     func options(_ back: @escaping ()->Void) {
-        screen(); header("OPTIONS",back)
+        screen(); text("OPTIONS",box(22,4,436,24),15); symbol("arrow.left",8,3,back)
         let titles = ["QUARTER","DIFFICULTY","DEFENSE","PASS STYLE","DRAG TO RUN","KICK RETURNS","WEATHER","NAMES","REPLAYS","VIBRATION","GAME SPEED","HELP"]
         let yn = { (b: Bool) in b ? "ON":"OFF" }
         let values = ["\(prefs.minutes) MIN",["EASY","NORMAL","HARD","EXTREME"][prefs.difficulty],yn(prefs.defense),prefs.extended ? "EXTENDED":"ORIGINAL",yn(prefs.steer),yn(prefs.returns),["CLEAR","RAIN","SNOW","NIGHT"][prefs.weather],yn(prefs.labels),prefs.replayTitle,yn(prefs.vibration),prefs.slow ? "SLOW":"NORMAL","CONTROLS"]
@@ -293,7 +327,7 @@ extension Desk {
         }
         photo(FieldArt.graphic(art.ballKey),box(15,5,40,20),ball)
         symbol("xmark",10,232) { self.home(self.activeTab) }
-        symbol("wrench.fill",50,232) { self.options { self.exhibition() } }
+        symbol("wrench.fill",50,232) { self.exhibitionOptions() }
         let name = neutralName ?? venue.map { Campus.team($0).name } ?? "HOME"
         let city = highMode ? "GENERIC":(name.count>12 ? String(name.prefix(11))+".":name)
         let stadium = key("STADIUM\n"+city.uppercased(),box(191,232,103,31)) {
@@ -381,71 +415,88 @@ extension Desk {
     }
     func stadiumPicker(_ neutral: Bool) {
         screen(0x0b3069)
-        text(neutral ? "NEUTRAL SITE":"STADIUM",box(25,4,430,25),16)
-        let field = UITextField(frame:box(11,34,143,27))
-        field.font = pixel(8); field.textColor = .white
-        field.attributedPlaceholder = NSAttributedString(string:neutral ? "Search venues":"Search schools",attributes:[.foregroundColor:rgba(dim)])
+        let heading = text(neutral ? "NEUTRAL SITE":"STADIUM",box(12,3,456,32),21)
+        heading.layer.shadowColor = UIColor.black.cgColor
+        heading.layer.shadowOffset = CGSize(width:1,height:2)
+        heading.layer.shadowOpacity = 1; heading.layer.shadowRadius = 0
+        let field = UITextField(frame:box(-6,39,142,30))
+        field.font = pixel(10); field.textColor = .white; field.backgroundColor = rgba(0x0c3772)
+        field.layer.cornerRadius = 3
+        field.attributedPlaceholder = NSAttributedString(string:neutral ? "Search venues":"Search schools",attributes:[.foregroundColor:rgba(0xaac7ed)])
         field.autocorrectionType = .no; field.autocapitalizationType = .none
         field.leftView = UIView(frame:box(0,0,5,12)); field.leftViewMode = .always
         field.layer.borderColor = UIColor.white.cgColor; field.layer.borderWidth = 1.5
         field.clearButtonMode = .whileEditing; field.returnKeyType = .done
         field.addAction(UIAction { [weak field] _ in field?.resignFirstResponder() },for:.editingDidEndOnExit)
         board.addSubview(field)
-        let home = key("Home team",box(161,34,79,27),venue == nil ? 0x24699d:nil) {
-            self.venue = nil; self.stadiumID = 1; UserDefaults.standard.removeObject(forKey:"stadium")
-            self.stadiumPicker(false)
+        func highlight(_ button: Tile,_ selected: Bool) {
+            button.fill = selected ? white:0x0b3069
+            for case let label as UILabel in button.subviews { label.textColor = rgba(selected ? 0x0b3069:white) }
+            button.accessibilityTraits = selected ? [.button,.selected]:.button
+            button.setNeedsDisplay()
         }
-        key("Schools",box(246,34,67,27),neutral ? nil:0x24699d) { self.stadiumPicker(false) }
-        key("Neutral site",box(319,34,94,27),neutral ? 0x24699d:nil) { self.stadiumPicker(true) }
-        key("Done",box(419,34,50,27)) { self.exhibition() }
-        let desc = text("",box(11,65,458,16),7,dim)
-        let list = scroll(box(9,84,462,184),0)
+        let home = key("Home team",box(141,39,88,30),nil,9) {
+            self.venue = nil; self.stadiumID = 1; UserDefaults.standard.removeObject(forKey:"stadium")
+            self.exhibition()
+        }
+        highlight(home,venue == nil)
+        let schools = key("Schools",box(234,39,70,30),nil,9) { self.stadiumPicker(false) }
+        let sites = key("Neutral site",box(310,39,109,30),nil,9) { self.stadiumPicker(true) }
+        highlight(schools,!neutral); highlight(sites,neutral)
+        key("Done",box(424,39,62,30),nil,9) { self.exhibition() }
+        let desc = text("",box(-5,71,490,16),7,0xbdd9f8)
+        func hint(_ name: String?,_ site: Bool) -> String {
+            let stadium = name.map { "Playing at "+$0+(site ? " (neutral site).":".") } ?? "Playing at the home team's stadium (P2)."
+            return stadium + (neutral ? " Pick a neutral venue.":" Pick a school.")
+        }
+        desc.text = hint(neutralName ?? venue.map { Campus.team($0).name },neutralName != nil)
+        let list = scroll(box(-7,91,494,157),0)
         list.keyboardDismissMode = .onDrag
         var entries = [(Int,String)]()
-        if neutral { entries = Self.neutralNames.enumerated().map { (-$0.offset-1,$0.element) } }
-        else { entries = Campus.colleges.map { ($0.id,$0.name) }.sorted { $0.1 < $1.1 } }
-        var buttons = [Tile]()
-        func select(_ id: Int?) {
-            let name = self.neutralName ?? id.map { Campus.team($0).name }
-            let stadium = name.map { "Playing at "+$0+"." } ?? "Playing at the home team's stadium (P2)."
-            desc.text = stadium + (neutral ? " Pick a neutral venue.":" Pick a school.")
-            home.fill = id == nil ? 0x24699d:0x0b3069; home.setNeedsDisplay()
-            for (i,b) in buttons.enumerated() {
-                b.fill = id == entries[i].0 ? 0x24699d:0x0b3069
-                b.setNeedsDisplay()
+        if neutral {
+            // Change presentation order only. Negative IDs are persisted by
+            // the original array index on devices with existing selections.
+            entries = Self.neutralNames.enumerated().map { (-$0.offset-1,$0.element) }
+            if let i = entries.firstIndex(where:{ $0.1 == "Neutral Site" }) {
+                let generic = entries.remove(at:i)
+                entries.insert(generic,at:0)
             }
         }
-        let empty = text("No matching results",box(10,12,438,27),8,dim,list)
-        func filterVenues(_ query: String) {
+        else { entries = Campus.colleges.map { ($0.id,$0.name) }.sorted { $0.1 < $1.1 } }
+        var buttons = [Tile]()
+        let empty = text(neutral ? "No matching venues.":"No matching schools.",box(10,12,474,27),8,dim,list)
+        func filterVenues(_ raw: String) {
+            let query = raw.trimmingCharacters(in:.whitespacesAndNewlines)
             var n = 0
             for (i,b) in buttons.enumerated() {
                 b.isHidden = !query.isEmpty && !entries[i].1.localizedCaseInsensitiveContains(query)
                 if !b.isHidden {
-                    b.frame = box(4+CGFloat(n%3)*153,2+CGFloat(n/3)*35,147,29)
+                    b.frame = box(2+CGFloat(n%3)*165,2+CGFloat(n/3)*39,160,34)
                     n += 1
                 }
             }
-            list.contentOffset = .zero; list.contentSize = CGSize(width:460,height:CGFloat((n+2)/3)*35+4)
+            list.contentOffset = .zero; list.contentSize = CGSize(width:494,height:CGFloat((n+2)/3)*39+4)
             empty.isHidden = n != 0
         }
         for (id,name) in entries {
-            let b = key("",box(0,0,147,29),nil,8,list) { [weak self,weak list] in
+            let b = key("",box(0,0,160,34),nil,8,list) { [weak self,weak list] in
                 guard let self = self, let list = list else { return }
                 self.venue = id; self.stadiumID = 1
                 UserDefaults.standard.set(id,forKey:"stadium")
                 for case let button as Tile in list.subviews {
-                    button.fill = button.tag == id ? 0x24699d:0x0b3069; button.setNeedsDisplay()
+                    highlight(button,button.tag == id)
                 }
-                home.fill = 0x0b3069; home.setNeedsDisplay()
-                desc.text = "Playing at "+name+(neutral ? " (neutral site).":" Pick a school.")
+                highlight(home,false)
+                desc.text = hint(name,neutral)
             }
             b.tag = id; b.accessibilityLabel = name
-            if id > 0 { logo(id,box(4,4,21,21),b) }
-            let label = text(name,box(id>0 ? 29:5,2,id>0 ? 113:137,25),7,white,b,.left)
+            if id > 0 { logo(id,box(7,7,20,20),b) }
+            let label = text(name,box(id>0 ? 32:9,2,id>0 ? 122:142,30),8,white,b,.left)
             label.numberOfLines = 2
+            highlight(b,id == venue)
             buttons.append(b)
         }
         field.addAction(UIAction { [weak field] _ in filterVenues(field?.text ?? "") },for:.editingChanged)
-        select(venue); filterVenues("")
+        filterVenues("")
     }
 }

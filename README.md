@@ -1,4 +1,4 @@
-# NativePass 0.9
+# NativePass 0.10
 
 An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
 
@@ -6,7 +6,9 @@ An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIK
 
 ## Playing
 
-1. Open **Play → Exhibition** and pick teams, uniforms and a stadium. For short games, open the wrench and choose one-minute quarters. Use **Play → Practice** for a repeatable passing drill.
+The app includes 427 home fields across FBS, FCS and Division II, plus neutral venues, rivalry fields and rain and snow overlays. Stadium art loads from the app, so switching schools does not need an internet connection. Most high schools still share a field design. An afternoon kickoff starts in daylight and moves toward sunset during the game. An evening kickoff starts at dusk and reaches full night by halftime.
+
+1. Open **Play → Exhibition** and pick teams, uniforms and a stadium. Tap **Stadium** to search schools or neutral sites. **Home team** restores the stadium of player two. The exhibition wrench sets weather, drive direction, kickoff returns, quarter length and time of day. The main menu wrench still has the full settings list. Use **Play → Practice** for a repeatable passing drill.
 2. Tap **Kick Off** to simulate the opposing return or **Receive** to field a kick. With kick returns enabled, the returner tracks the ball automatically. Steer after the catch. Tap **Touchback** while still in your end zone to take the ball at the 25. The other team receives after halftime.
 3. Pull back against the direction of play and release to throw. When attacking left, drag down and right to lead an upper receiver. When attacking right, drag down and left. Tap with a second finger while aiming to change pass type. Slide back to the starting point and release to run with the quarterback. Tap the circled running back for a handoff.
 4. Runners advance automatically. Flick up or down to juke, back to stutter or toward the goal to dive. A forward flick into a single defender can start a truck. Direction follows the drive, so a left swipe dives when attacking left and slows you down when attacking right. With **Drag to run** on, keep a flick under 160 ms. Hold and drag to steer. On defense, choose **Call** and an optional disguise, tap a blue ring to snap, then drag to run. A released swipe keeps steering for about 0.62 seconds. Aim toward a ball carrier less than 9.25 yards away to track him for about 0.78 seconds. Tap **Switch** with another finger to cycle defenders. Double-tap to jump at a pass or dive at the ball carrier. Missed dives leave the defender on the ground. Tap a replay to skip it.
@@ -26,7 +28,9 @@ Watch the ball after a tip. It can stay in play for another catch or interceptio
 
 **Interceptions are live.** When your defense catches the ball, your player runs toward the opposite end zone. Swipe toward that goal to dive, back to hesitate, or across the field to cut. If you throw a pick, drag to pursue with the selected player, tap **Switch** to change tacklers and double-tap to dive. The red **INTERCEPTION!** message clears while the play continues. Either team can score on the return.
 
-After a tackle, tap the field to move on or let the players get up. **Stop Clock** requests a timeout when the clock would run after the play. Tap again to cancel before the next snap or replay. A timeout restores the time that ran off after the whistle. One- and two-minute quarters give each team two timeouts per half. Three-minute quarters give each team three.
+After a tackle, tap the field to move on or let the players get up. **Stop Clock** appears once an offensive runner has the ball and your team has a timeout. Tap it once to spend a timeout immediately. The play stays live. The button disappears, “Time Out!” appears on the field and the clock stops at the whistle. A call after an in-bounds tackle returns the seconds that ran off since the whistle. One- and two-minute quarters give each team two timeouts per half. Three-minute quarters give each team three.
+
+After a touchdown, choose **1 PT** to kick or **2 PT** to run another play. A successful two-point try shows **SCORED!!!** and the scorer’s name. When the opponent receives the kick, the game announces their field position and continues to defense. With replays enabled, tap to skip a replay.
 
 ## Roster and depth chart
 
