@@ -129,6 +129,7 @@ struct Match: Codable {
     // Optional for the existing save format. The direction is in stadium coordinates.
     var wind: Wind?
     var broadcast: Broadcast?
+    var pulse: StadiumPulse?
     // Stable defensive assignment within each team. Older saves have none.
     private var defenders: [Int:DefenderStats]?
     func defenderStats(_ slot: Int, team: Int) -> DefenderStats {
@@ -532,7 +533,7 @@ struct SpecialTeams {
     // A result resets phase age to zero. The camera and leg animation
     // must keep their last position through the whistle.
     var flightAge: Int { max(0,liveTicks-(punt ? 39:26)) }
-    var aimError = 0.0
+    var aimError = 0.0, crowdStrength = 0.0
     var guideLength: Double { punt ? 480:224 }
     var specialistSpeed = [2.97,2.97,2.56]
     var returnSpeed = 2.5
@@ -633,10 +634,10 @@ struct SpecialTeams {
         case .coverage, .done: return
         case .direction:
             let rate = punt ? min(12,max(4.3,12.7-0.83*skill)):min(9,max(3,9-skill/3-(5+level)/5))
-            aim += flip*rate
+            aim += flip*rate*(punt ? 1:1+0.35*crowdStrength)
             if abs(aim) > limit {
                 flip = -flip
-                if punt { aim = max(-limit,min(limit,aim)) }
+                if punt || crowdStrength > 0 { aim = max(-limit,min(limit,aim)) }
             }
         case .power:
             if punt { power = 55*(1-abs(Double(age%102)/51-1)) }
@@ -764,5 +765,223 @@ extension Match {
         change(result == .touchback ? 20:max(1,yard))
         if result == .touchdown { touchdown() }
         finishClock()
+    }
+}
+
+// stadium-pulse.js, default (Realism off) rules. The display continues to
+// settle after a snap. Aim and receiving penalties stay fixed until the next one.
+struct StadiumPulse: Codable {
+    let capacity: Double
+    private(set) var mood: Double
+    private(set) var surge = 0.0, hush = 0.0, alpha = 0.0, strength = 0.0
+    private(set) var saved = 0.0, wobble = 0.0, surgeFactor = 1.0
+    private(set) var pressure = false, setup = false, pending = false
+    private(set) var buzzed = false, buzz = false, linedUp = 0.0
+    private(set) var drive = 0.0, build = 0.0, cheer = 0.0
+    private var hold = 0.0, heldDrive = 0.0, tier = 0
+    private var shakeTime = 0.0, amplitude = 0.0, wasReady = false
+    private var kickDelay = 0.0, missedBy = -1
+    private var started = false
+    init(level: Int, rank: Int = 0) {
+        let bonus: Double
+        switch rank {
+        case 1...5: bonus = 3
+        case 6...10: bonus = 2.5
+        case 11...15: bonus = 2
+        case 16...25: bonus = 1.5
+        default: bonus = 0
+        }
+        capacity = min(100,max(25,12.5*(Double(level > 0 ? level:4)+bonus)))
+        mood = capacity/2
+    }
+
+    // rb_nil_initialize_prestige matches longer school names first.
+    private static let prestige: [String:Int] = [
+        "ohio state":99, "alabama":98, "georgia":98, "notre dame":96,
+        "michigan":96, "texas":96, "oklahoma":94, "penn state":94,
+        "southern california":93, "usc":93, "lsu":93, "clemson":94,
+        "oregon":92, "florida state":91, "florida":89, "auburn":88,
+        "tennessee":92, "texas a m":91, "nebraska":88, "wisconsin":85,
+        "miami":89, "washington":88, "ole miss":85, "mississippi state":70,
+        "south carolina":79, "south carolina state":69, "kentucky":73, "missouri":79,
+        "arkansas":76, "vanderbilt":63, "ucla":83, "michigan state":78,
+        "iowa":82, "minnesota":73, "northwestern":73, "illinois":74,
+        "indiana":82, "purdue":69, "maryland":74, "rutgers":67,
+        "arizona state":81, "arizona":73, "utah":85, "byu":84,
+        "colorado":76, "baylor":78, "tcu":80, "texas tech":82,
+        "oklahoma state":80, "kansas state":84, "kansas":70, "iowa state":80,
+        "west virginia":78, "cincinnati":77, "ucf":77, "houston":75,
+        "pittsburgh":80, "virginia tech":84, "virginia":68, "north carolina state":78,
+        "north carolina":79, "duke":72, "wake forest":70, "georgia tech":78,
+        "louisville":81, "syracuse":73, "boston college":70, "smu":82,
+        "california":72, "stanford":77, "memphis":84, "tulane":82,
+        "boise state":90, "fresno state":77, "san diego state":76, "unlv":77,
+        "washington state":78, "oregon state":76, "appalachian state":75, "james madison":83,
+        "liberty":79, "coastal carolina":74, "south florida":74, "florida atlantic":67,
+        "florida international":65, "north dakota state":92, "south dakota state":91, "montana state":89,
+        "montana":88, "south dakota":84, "delaware":79, "villanova":82,
+        "sacramento state":81, "uc davis":83, "youngstown state":78, "jackson state":78,
+        "florida a m":77, "alabama state":69, "alabama a m":63, "georgia southern":72,
+        "georgia state":65, "texas state":74, "texas southern":64, "tennessee state":67,
+        "tennessee tech":62, "missouri state":66, "southern mississippi":69,
+    ]
+    private static func baseline(_ team: School) -> Int {
+        let words = team.name.lowercased().split { !$0.isLetter && !$0.isNumber }
+        for count in (1...max(1,words.count)).reversed() {
+            if let value = prestige[words.prefix(count).joined(separator:" ")] { return value }
+        }
+        let base: Int
+        switch team.conference {
+        case "SEC","B1G": base = 78
+        case "ACC","B12": base = 72
+        case "AAC","P12": base = 67
+        case "IVY","PFL": base = 55
+        default: base = team.level == "FBS" ? 59:60
+        }
+        let academy = ["Army","Navy","Air Force"].contains(team.name)
+        return bound((academy ? 55:base)+team.offense+team.defense-10,20,100)
+    }
+    // Exhibition has no saved poll. Use the supplied starting points and
+    // conference bonuses without the random +/-2 or career reputation.
+    private static func startingPoll(_ level: String) -> [Int] {
+        func points(_ school: School) -> Int {
+            let sum = school.offense+school.defense
+            let base = sum > 16 ? 65+sum:sum*5
+            switch school.conference {
+            case "SEC": return base+20
+            case "B12","B1G","ACC": return base+13
+            case "MVFC": return base+19
+            case "BSKY": return base+17
+            default: return base+(school.id == 99 ? 12:0)
+            }
+        }
+        return Campus.colleges.filter { $0.level == level }.sorted {
+            let a = points($0), b = points($1)
+            return a == b ? $0.id < $1.id:a > b
+        }.prefix(25).map { $0.id }
+    }
+    static func stadium(home: School, away: School, season: Program?) -> Self {
+        func major(_ team: School) -> Bool {
+            ["SEC","ACC","Big Ten","Big 12","B1G","B12"].contains(team.conference) || team.name == "Notre Dame"
+        }
+        let ranks = season?.rankings ?? startingPoll(home.level)
+        let rank = (ranks.firstIndex(of:home.id) ?? 99)+1
+        let visitor = (ranks.firstIndex(of:away.id) ?? 99)+1
+        let fcs = home.level == "FCS"
+        var low = major(home) ? 2:1, high = fcs ? 3:(major(home) ? 8:5)
+        if fcs != (away.level == "FCS") || (!fcs && major(home) != major(away)) { low = 1; high = 2 }
+        else if home.name == "Nebraska" { return Self(level:8) }
+        else if ["UCLA","Miami","Miami (FL)"].contains(home.name) { low = 1; high = 4 }
+        let prestige = baseline(home)
+        var score = Double(low)+Double(high-low)*min(1,max(0,Double(prestige-35)/65))
+        if let season {
+            if season.school == home.id {
+                score -= min(2,max(0,Double(55-season.fans)/35))*1.45
+                score += min(1,max(0,Double(season.fans-80)/20))*0.35
+            }
+            let wins = season.wins[home.id,default:0], games = wins+season.losses[home.id,default:0]
+            if games >= 4 { score += (Double(wins)/Double(games)-0.5)*1.15 }
+        }
+        if min(rank,visitor) <= 25 { score += max(rank,visitor) <= 25 ? 1.35:0.8 }
+        let teams = Double(home.id)*12.9898+Double(away.id)*78.233
+        let date = Double(season?.week ?? 0)*37.719+Double(season?.year ?? 1)*3.117
+        let seed = abs(sin(teams+date))*43758.5453
+        score += (seed-floor(seed)-0.5)*0.55
+        return Self(level:bound(Int(score.rounded()),low,high),rank:season == nil ? 0:rank)
+    }
+    static func calm(skill: Double, age: Double, attitude: Double) -> Double {
+        let q = 0.5*unit((skill-1)/9)+0.3*unit((age-18)/4)+0.2*unit(attitude/20)
+        return max(0,q-0.4)
+    }
+    private static func unit(_ v: Double) -> Double { min(1,max(0,v)) }
+    var shown: Double { min(capacity,mood+surge*0.30*capacity*surgeFactor)*(1-0.65*hush) }
+    var noise: Double { Self.unit((shown-50)/50) }
+    var caption: String { setup && pressure && shown > 60.000000001 ? "LOUD":"CROWD" }
+    var fill: Int { shown <= 1 ? 0:max(1,Int((54*shown/100).rounded())) }
+    var track: Int { Int((54*capacity/100).rounded()) }
+    var color: Int { shown < 45 ? 0x4aa2d8:(shown < 75 ? 0xe08f2a:0xc82e2e) }
+    var bed: Double { ((0.2+0.5*pow(shown/100,2))*50).rounded()/50 }
+    var rumble: Double { setup && pressure && shown >= 75 ? 0.6:0 }
+    var shake: Double { shakeTime > 0 ? amplitude*shakeTime/0.38:0 }
+    mutating func add(_ delta: Double, erupt: Bool = false) {
+        mood = min(capacity,max(0,mood+delta))
+        if erupt && shown >= 60 {
+            shakeTime = 0.38; amplitude = 1.5+2*shown/100
+        }
+    }
+    mutating func sack(away: Bool) {
+        pending = away
+        add(away ? 14:-3,erupt:away)
+        if away { cheer = max(0.4,noise) }
+    }
+    mutating func gain(_ yards: Double, away: Bool) {
+        let next = yards >= 35 ? 2:(yards >= 15 ? 1:0)
+        if next > tier {
+            tier = next
+            if !away { add(tier == 2 ? 10:6,erupt:true) }
+            cheer = (away ? 0.45:1)*(tier == 2 ? 1:0.8)
+        }
+    }
+    mutating func change(from old: Match, to new: Match, kick: Bool = false, homeSide: Int = 1) {
+        let awaySide = 1-homeSide
+        let home = new.score[homeSide]-old.score[homeSide], away = new.score[awaySide]-old.score[awaySide]
+        if old.side != new.side { pending = false }
+        if home > 0 { add(home >= 6 ? 30:(home >= 3 ? 14:8),erupt:true) }
+        if away > 0 { add(away >= 6 ? -22:-10) }
+        if kick && !old.tryPlay {
+            if home == 3 && capacity >= 50 {
+                shakeTime = 0.7; amplitude = 1.5+2.5*capacity/100
+            } else if home == 0 && away == 0 {
+                missedBy = old.side == homeSide ? 1:0; kickDelay = 3.5
+            }
+        }
+        guard home == 0 && away == 0 && !kick && old.stage == .scrimmage else { return }
+        if old.side != new.side {
+            let takeaway = old.downs < 4
+            add(new.side == homeSide ? (takeaway ? 25:8):(takeaway ? -14:-3),erupt:new.side == homeSide && takeaway)
+        } else {
+            if new.side == awaySide && new.exactBall-old.exactBall >= 20 { add(-18); surge = 0 }
+            if old.downs == 3 && new.downs == 4 && new.side == awaySide { add(14,erupt:true) }
+            if new.downs == 1 && old.downs > 1 { add(new.side == homeSide ? 3:(old.downs >= 3 ? -12:-4)) }
+        }
+    }
+    mutating func tick(_ seconds: Double, away: Bool, down: Int, ready: Bool, calm: Double = 0,
+                       quarter: Int = 1, margin: Int = 0, kicking: Bool = false, goal: Bool = false) {
+        let dt = min(1,max(0,seconds)), frame = started ? min(0.1,dt):0
+        started = true; buzz = false; cheer = 0
+        shakeTime = max(0,shakeTime-dt)
+        let gap = abs(margin)
+        let rest = gap >= 21 ? 0.5:gap >= 14 ? 0.7:gap <= 7 && quarter >= 4 ? 1.3:gap <= 7 && quarter == 3 ? 1.15:1
+        surgeFactor = rest == 1.3 ? 1.25:rest
+        mood += (capacity*0.5*rest-mood)*dt*0.03
+        hush = Self.unit(hush+(!away && !kicking ? dt:-dt)/1.5)
+        pressure = away && (down >= 3 || pending)
+        setup = ready || goal
+        if ready && !wasReady { linedUp = 0; tier = 0; strength = 0 }
+        if !ready && wasReady {
+            saved = away ? shown:0
+            strength = Self.unit((saved-50)/50)*(kicking ? 1:1-Self.unit(calm))
+            if pressure && !kicking { hold = 5; heldDrive = drive }
+            buzzed = false; pending = false
+        }
+        wasReady = ready
+        let target = !away ? 0.0:goal ? 1:ready && !kicking ? (pressure ? 1:0.3):0
+        surge = min(surge+0.5*dt,max(target,surge-0.8*dt))
+        if missedBy >= 0 {
+            kickDelay -= dt
+            if kickDelay < 0 {
+                add(missedBy == 1 ? -8:18)
+                if missedBy == 0 && capacity >= 50 { shakeTime = 0.6; amplitude = 1.5+2.5*capacity/100 }
+                missedBy = -1
+            }
+        }
+        let visible = away && (!kicking || goal) && (ready ? shown:saved) > 60.000000001
+        alpha = Self.unit(alpha+(visible ? frame:-frame)/0.25)
+        wobble += ((pressure && ready && !kicking ? noise*(1-calm):0)-wobble)*min(1,frame*4)
+        if ready { linedUp += dt }
+        hold = max(0,hold-dt)
+        drive = target == 1 && noise > 0.15 ? 0.35+0.65*noise:heldDrive*pow(min(1,hold/3),1.6)
+        if ready { build = target == 1 ? min(1,linedUp/8):0 }
+        if ready && target == 1 && noise > 0.5 && !buzzed { buzz = true; buzzed = true }
     }
 }

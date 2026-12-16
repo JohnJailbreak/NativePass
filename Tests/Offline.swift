@@ -901,7 +901,74 @@ enum OfflineChecks {
         print("Tackle force, dive bounds, pursuit, catch reach, reaction and ricochet checks passed")
     }
 
+    static func checkPulseAndDive() throws {
+        var p = StadiumPulse(level:8)
+        for i in 0...240 {
+            p.tick(i == 0 ? 0:1.0/60,away:true,down:3,ready:i <= 120)
+            let v = i <= 120 ? 50+Double(i)*0.25:max(50,80-Double(i-120)*0.4)
+            precondition(abs(p.shown-v) < 1e-7)
+            let alpha = min(1,max(0,Double(i-40)/15))
+            precondition(abs(p.alpha-alpha) < 1e-7 && p.track == 54)
+            if alpha > 0 {
+                precondition(p.caption == (i <= 120 ? "LOUD":"CROWD"))
+                // At sample 100 the source accumulator is one ULP below
+                // 75. Its trace still has 40 amber pixels on that frame.
+                precondition(p.fill == (i == 100 ? 40:Int((54*v/100).rounded())))
+                precondition(p.color == (v >= 75 && i != 100 ? 0xc82e2e:0xe08f2a))
+            }
+            if i > 120 { precondition(abs(p.strength-0.6) < 1e-6) }
+        }
+        let elite = StadiumPulse.calm(skill:10,age:22,attitude:20)
+        precondition(abs(elite-0.6) < 1e-7)
+        var ordinary = StadiumPulse(level:8)
+        ordinary.tick(1,away:true,down:1,ready:true)
+        ordinary.tick(1,away:true,down:1,ready:true)
+        precondition(ordinary.shown == 59 && ordinary.alpha == 0)
+        ordinary.tick(0,away:true,down:1,ready:false,calm:elite)
+        precondition(abs(ordinary.strength-0.072) < 1e-7)
+        ordinary.sack(away:true)
+        ordinary.tick(1,away:true,down:2,ready:true)
+        precondition(ordinary.caption == "LOUD")
+        for _ in 0..<20 { ordinary.tick(0.1,away:false,down:3,ready:true) }
+        precondition(ordinary.alpha == 0 && ordinary.shown < 35 && ordinary.rumble == 0)
+        let tallahassee = StadiumPulse.stadium(home:Campus.team(35),away:Campus.team(141),season:nil)
+        precondition(tallahassee.track == 54)
+        let road = StadiumPulse.stadium(home:Campus.team(35),away:Campus.team(83),season:nil)
+        precondition(road.capacity == 25)
+        var swapped = StadiumPulse(level:8), league = Match(receive:0)
+        let previous = league; league.score[0] = 6
+        swapped.change(from:previous,to:league,homeSide:0)
+        precondition(swapped.mood == 80)
+        var home = Match(receive:1)
+        home.pulse = p
+        var after = home; after.score[1] = 6
+        p.change(from:home,to:after)
+        precondition(p.mood == 80 && p.shake > 0)
+        let encoded = try JSONEncoder().encode(home)
+        let decoded = try JSONDecoder().decode(Match.self,from:encoded)
+        precondition(decoded.pulse?.capacity == 100)
+        for direction in [-1.0,1.0] {
+            let runner = Runner(Point(900,200),facing:direction)
+            var db = Runner(Point(900-25*direction,201),facing:direction)
+            db.velocity = Point(direction*1.5,0.4)
+            let launch = DiveImpact.rearLaunch(db,runner:runner)!
+            precondition(abs(launch.x-2.85*direction)<1e-8 && abs(launch.y-0.68)<1e-8)
+            db.launchDive(launch)
+            let hit = DiveImpact(db,remaining:15)
+            precondition(hit.frame(0) == 1 && hit.frame(6) == 1 && hit.frame(7) == 2)
+            precondition(hit.offset(0) == .zero && hit.facing(-direction) == direction)
+            var v = db.velocity*0.75, d = Point.zero
+            for i in 1...60 {
+                v = v*0.94; d = d+v
+                precondition((hit.offset(i)-d).length < 1e-7)
+            }
+            db.pos.y += 5
+            precondition(DiveImpact.rearLaunch(db,runner:runner) == nil)
+        }
+        print("241 Stadium Pulse samples, composure, hush, sack, save and mirrored dive slide passed")
+    }
     static func main() throws {
+        try checkPulseAndDive()
         try decisionChecks(); collisionChecks()
         try interceptionChecks()
         try rotationChecks(); coverageUnitChecks()

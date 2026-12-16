@@ -2,12 +2,71 @@ import UIKit
 import SpriteKit
 import UniformTypeIdentifiers
 
+// Original small English bitmap font. Store a single line of glyph cells
+// including bearings and baseline so I, W, punctuation and spaces keep their advances.
+enum FieldType {
+    private static let atlas = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAskAAAAOCAYAAADdR4HIAAAFYklEQVR42u1d627rIAyGqe//yuxPM1Hiy4dtSLL6k460NkCM7zacrbbWSo9aazm+q7WWUkoZx4zjtTHIuBXPuTmz3++kRVrbyqMreH/n5zPy8b7fS3vK8N66nbJ5Ng8ttou8S4qrT5fZ02w5fex3+sGoPf2URCKRSCQSiUQi8YFMkhOJRCKRSCQSiUySE4lEIpFIJBIJGS/m++OSRi3l7z5Ve/9cSyl/n48xKLp7IB/rje/uv3+PPdHSrVn79Ufaxnd2NHM0XI6eJGo/KA8E3hTLc4KmEz+p7SDre+cD67v4DoDVJwvtxj22lfM1GUXpgOBnGrcuopvauoK+NOpZ75u0d1wtO6/9zfIQ4bF3DUA/CqI/ivxFnRNiGewfgueQ/szi04jYGeIPtTil0KzaqtX//wdwfP1P+wPzkBqhDz/BhLd3MDl9ZpS+tDdYKxue9cInHGXR1hmMkZyP7oV6tkMnNR5w/EDnabzV+F0HoOtz8wLpb4PBnL6T9AWwAZVnKO1eGa2aj8rKqgMoj5XgW1faHWoHszqwWnao/XGfV/IyMA6JemnZmzQW8buIf7gzKL2Jlpd3zA77TzxTL62xRuskiwkDlUBIzqK11qS5nIJbEhWJNi6YH4n6GCDGBP4K49N4wAXJVY64p0dLxjWeSc+urIS1Uw6hS8Xq012SiIRPtw65aoX9EwL1TU/QwvzujJwtdkvFRWn+MZzr+kn75fiBzJd0VZvPFVnc3NEfSrQjMp4Zg3byqTh59YkO1/m0zJdkVv7HaVC0zznpWU/TC12nM/KPzwevKIXjureIE+QUf3RmxNwTbVEJinDlZMZYW5TgZxMprXDQns8UOFLQsAZATXeo51rw4WhDxs4E3Bk+IoXIjG5YCxXP+t737yjyVtrdHYucuxT+KJ2a/7fEj2hSqbjoKVY4n8kl4lqiPhuzKL/F8VJbW6Md8W9IQeqJI1JxZOW5Zf4M35A4vEP/uYLQ62fQPMSbP1D8pJ6/rugwaE5BEjCSiEfRp1XoRhpcXfGIrjHi9CI6Kwh/pSQaccrUCYAnUZH2jSbfs8XEikRtortlsh9UxtZEe/Z4bEb3PJ3+Y75kd96THG8Si/AV0Y2rMHbCuEQ5OkGOOgVa3ezw2t1TirodBe8T8YRiNyJRlwpli/8S6OmL3d4/8r8nWbsnjDg27vpFG6BVDhZa0KR3JmE0dm6PzjEyDx3ncohRnbQ7OlXkfjvVSeGKIWKtyvyD+YvwDtG3lfdFdzrSK99r1WH0+N5Dn0e+0p3klXZL+Wzu/4BwQdTrd5+WOEXf97XKGL3Lrcl7hx+PsuOd8YizA3SfVKLovWtrsWFrPjirN3ey41ekg0SvW2hMQDqnlqsG6LFFX1FIV0yoZ11yvKxK1ipJrhPDKe54/CVdZ5C6D5brEKuvW3gSjVWd9B0JpJdHM89n6PXKiNPtKNl7fzvKyr0/Yf6uo16vHNHrfKuTMDSeWe0ZuYIWfTTuteWouO5ZN8KO0GtmHr5pdkjcI1f1Db3uhBS6XMdX2r+Wp2h7nI1l1iTZElyiEss6+jfuPZO0UfPCk1tH0lQtvO6/63loeYe2LmWbhvnI+qRcvOsjXV9J91AZKn9+ltzbxH3qiuh0FI8mdIvlwYwMLftbua6yr6qMqU4aT35JuS7hen+Q/UHzx59ROSHxI8rPOuc0q95G2rO2/sx8Kk4qxYjJ5oAk1GrLVdLDQDt25+GKH0B0gh0H6MNSG0b1BqCRG8vqAxWbt3WSE7KyW4pkq1ATW+QTXVBZg3HiS6AVqYkw3kbwtX4Jz8KTxQ1J6La4IjQKvtaOnybf/It7iUQikUgkEonEgF/l0volhYd8rAAAAABJRU5ErkJggg==")!)!.cgImage!
+    private static let widths = [4, 4, 9, 10, 8, 8, 8, 5, 6, 6, 10, 8, 5, 6, 4, 7, 8, 6, 8, 8, 8, 8, 8, 8, 8, 8, 4, 5, 7, 8, 7, 8, 10, 8, 8, 8, 8, 8, 8, 8, 8, 6, 8, 8, 8, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 8, 8, 8, 6, 7, 6, 8, 4, 5, 8, 8, 8, 8, 8, 7, 8, 8, 6, 8, 8, 6, 10, 8, 8, 8, 8, 8, 8, 7, 8, 8, 9, 8, 8, 8, 8, 4, 8, 9]
+    private static let starts = widths.reduce([0]) { $0+[$0.last!+$1] }
+
+    static func label(_ string: String, shadow: Bool = false) -> UIImageView {
+        let glyphs = string.unicodeScalars.map { (32...126).contains($0.value) ? Int($0.value)-32:31 }
+        let width = glyphs.reduce(0) { $0+widths[$1] }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width:CGFloat(max(1,width)),height:14)
+        let image = UIGraphicsImageRenderer(size:size,format:format).image { renderer in
+            renderer.cgContext.interpolationQuality = .none
+            var x: CGFloat = 0
+            for index in glyphs {
+                let w = CGFloat(widths[index])
+                if let glyph = atlas.cropping(to:box(CGFloat(starts[index]),0,w,14)) {
+                    UIImage(cgImage:glyph).draw(at:CGPoint(x:x,y:0))
+                }
+                x += w
+            }
+        }
+        let v = UIImageView(image:image)
+        v.isAccessibilityElement = true; v.accessibilityLabel = string
+        v.layer.magnificationFilter = .nearest; v.layer.minificationFilter = .nearest
+        if shadow {
+            v.layer.shadowColor = UIColor.black.cgColor; v.layer.shadowOpacity = 1
+            v.layer.shadowRadius = 0; v.layer.shadowOffset = CGSize(width:-1,height:1)
+        }
+        return v
+    }
+}
+
+private enum ExhibitionArt {
+    static let title = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAGkAAAATCAYAAACTOyOdAAAA1ElEQVR42u1ZQQ7DIAwj0/7/Ze+yXlBQY5JtTWdfKhUMTY1JEDbeADBYmFmauzN/BfdX8e5wH0O4PCRSAzwdOyJgXZtegbC9LZqYfcCy3Mp4vZicccPzzuPJSQ1gK+Ujq+Pok+G6liL67nIr4/XG2PlXqzY5qVNOEvIAAMb10Xwtkb6dX6ZtL1JASKQPuKnFdseUl3dxBytOpHA6nioc/rVwuKNb2FxTebyQkzodZpnEN6ufOXxWrDYmH5x9e1W8Z32YeeWkTk7SfdJ1uXJSA0ikBngBRhe2NW/npLsAAAAASUVORK5CYII=")!)!
+    static let buttons = ["iVBORw0KGgoAAAANSUhEUgAAAEoAAAAiCAYAAAD4d09GAAAAoUlEQVR42u3asQ3DIBRF0fcoPFA2ggUySxaAjTJQGtzEDrZ+YpeRfG8FojuC6mPt6r130ZptS1IC6XeLiSOk6XZHSNLr+VjXaX8IUmyRJCnnzJM7KIF0EgoCoIACCiiggCKggAIKKKCAAoqAAgoooIACioACCqg/ghrHyFdvtPA4AK21ohNk25sbVUpBJUCS3r9ZGKt/r7X2+R+1bChGkqQZ6a0qX/4GEdQAAAAASUVORK5CYII=","iVBORw0KGgoAAAANSUhEUgAAAEoAAAAiCAYAAAD4d09GAAAAg0lEQVR42u3asQ0CMRBFwb8OKIjGqIXGKIjEREirs08iIEHMi+wNR868ifTN6n2Yc04cDaaq+n1A2nc0qT64XG+Ekjwf9+VlDUhrO4uB5bNAgQIFChQoUAIFChQoUKBACRQoUKBAgRIoUKBA/RBU/0b+93YWlVjSOKtvtIzjQCtSkrwARUAdPtZFqXgAAAAASUVORK5CYII=","iVBORw0KGgoAAAANSUhEUgAAACEAAAAiCAYAAADRcLDBAAAAiUlEQVR42u3YsRGAIAwF0P8pHMiNYAFncQHYyIFssBIxR2u4834qOIq8S6oPYarWWuFUJAkAYRag78cRYFm3zwHnsbdzsI8eANsnAECM0XUNtsJswHAdQgghhBBCCCGEEEIIIcSvEX0884qB7MNPztl9CiT5mkRKyR3QUvmsKFhKef4n7ssMAABc+JgqX5DZI1IAAAAASUVORK5CYII=","iVBORw0KGgoAAAANSUhEUgAAACEAAAAiCAYAAADRcLDBAAAAbklEQVR42u3YsQ2AMBBD0fgKBmIxZmExBqI5CoR0hFBiUfyrkjR+itI4rTHn6FpkZtpCJdV9uAGjPNWDaV4+B+zb+riRcALecuIPDxMECBAgQIAAAQIECBAgbIhaz1w18NbK3YW4b+Yxqurur4EDbzYdPhQ1wN8AAAAASUVORK5CYII="].map { UIImage(data:Data(base64Encoded:$0)!)! }
+}
+
 extension Desk {
     // rm_options_exh has its own controls. Keep the full settings menu
     // available on the title screen without crowding the exhibition room.
     func exhibitionOptions() {
         screen()
-        text("OPTIONS",box(70,4,340,26),16)
+        photo(ExhibitionArt.title,box(187,7,105,19))
+        func button(_ x: CGFloat,_ y: CGFloat,_ label: String,_ action: @escaping ()->Void) -> UIButton {
+            let i = label.isEmpty ? 2:0
+            let art = ExhibitionArt.buttons[i]
+            let b = UIButton(type:.custom)
+            b.frame = CGRect(origin:CGPoint(x:x,y:y),size:art.size)
+            b.setBackgroundImage(art,for:.normal)
+            b.setBackgroundImage(ExhibitionArt.buttons[i+1],for:.highlighted)
+            b.addAction(UIAction { _ in Audio.shared.cue("click",0.18); action() },for:.touchUpInside)
+            board.addSubview(b)
+            if label.isEmpty {
+                photo(FieldArt.graphic("arrowL"),box(2,0,32,32),b)
+            } else {
+                let v = FieldType.label(label)
+                v.center = CGPoint(x:38,y:16)
+                v.isAccessibilityElement = false
+                b.addSubview(v)
+            }
+            return b
+        }
         for x in [CGFloat(140),320] { photo(FieldArt.graphic("badge"),box(x,8,20,20)) }
         let weather = bound(prefs.exhibitionWeather ?? 0,0,3)
         let light = bound(prefs.exhibitionLight ?? 0,0,4)
@@ -20,9 +79,15 @@ extension Desk {
             ["RANDOM","DAY","AFTERNOON","EVENING","NIGHT"][light]
         ]
         for i in rows.indices {
-            let y = CGFloat(47+41*i)
-            text(rows[i],box(88,y,132,32),8,white,nil,.right)
-            let b = key(values[i],box(232,y,72,32)) {
+            let x: CGFloat = i < 2 ? 230:231
+            let y = CGFloat([46,88,128,170,212][i])
+            let lines = rows[i].components(separatedBy:"\n")
+            for (j,line) in lines.enumerated() {
+                let v = FieldType.label(line)
+                v.frame.origin = CGPoint(x:x-10-v.bounds.width,y:y+16+CGFloat(j*14-lines.count*7))
+                board.addSubview(v)
+            }
+            let b = button(x,y,values[i]) {
                 switch i {
                 case 0: self.prefs.exhibitionWeather = (weather+1)%4
                 case 1: self.prefs.scheme = (self.prefs.scheme+1)%3
@@ -35,7 +100,7 @@ extension Desk {
             b.accessibilityLabel = rows[i].replacingOccurrences(of:"\n",with:" ")
             b.accessibilityValue = values[i]
         }
-        symbol("arrow.left",12,232) { self.exhibition() }
+        button(10,232,"") { self.exhibition() }.accessibilityLabel = "arrow.left"
     }
     func options(_ back: @escaping ()->Void) {
         screen(); text("OPTIONS",box(22,4,436,24),15); symbol("arrow.left",8,3,back)
@@ -68,7 +133,11 @@ extension Desk {
             self.prefs.scheme = (self.prefs.scheme+1)%3
             self.savePrefs(); self.options(back)
         }
-        text("SETTINGS SAVE ON THIS DEVICE",box(241,223,212,24),7,dim)
+        text("STADIUM PULSE",box(241,223,110,24),8,white,nil,.left)
+        key(yn(prefs.stadiumPulse != false),box(356,223,93,24),blue) {
+            self.prefs.stadiumPulse = self.prefs.stadiumPulse == false
+            self.savePrefs(); self.options(back)
+        }
     }
     func guide(_ page: Int,_ back: (() -> Void)? = nil) {
         let topics = ["PASSING","RUNNING","BEFORE THE SNAP","COVERAGES","AFTER THE SNAP","KICKING","DYNASTY","QB CAREER"]

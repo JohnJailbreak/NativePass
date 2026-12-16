@@ -33,6 +33,7 @@ struct Preferences: Codable {
     var exhibitionLight: Int?
     var cameraZoom: Bool?
     var dynamicReplay: Bool?
+    var stadiumPulse: Bool?
     var replayTitle: String { !replay ? "OFF" : (dynamicReplay == true ? "DYNAMIC":"EVERY\nPLAY") }
     mutating func cycleReplay() {
         if !replay { replay = true; dynamicReplay = true }
@@ -136,6 +137,7 @@ final class Tile: UIButton {
 }
 
 final class Desk: UIViewController, UIDocumentPickerDelegate {
+    let pulseMeter = PulseMeter()
     let board = Overlay(frame:box(0,0,480,270))
     let pitch = SKView(frame:box(0,0,480,270))
     let scene = FieldScene(size:CGSize(width:480,height:270))
@@ -203,6 +205,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         present(a,animated:true)
     }
     func screen(_ color: Int = navy,field: Bool = false) {
+        clearPulse()
         timer?.invalidate(); timer = nil; playing = false; kickView?.removeFromSuperview(); kickView = nil
         board.subviews.filter { $0 !== pitch }.forEach { $0.removeFromSuperview() }
         playerLabel = nil; clockButton = nil; lastCarrier = nil
