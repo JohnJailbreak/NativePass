@@ -19,6 +19,9 @@ final class FieldScene: SKScene, ObservableObject {
     @Published var concept = 0
     private(set) var live = false
     private var model = PassingDrill()
+    var pulseFrame: ((Double, PassingDrill) -> (strength: Double, wobble: Double))?
+    private var routeNoise = 0.0, routeTime = 0.0
+    private var lastLunge = -1
     private var attempts = 0
     private var catches = 0
     private var lastTime: TimeInterval?
@@ -146,6 +149,7 @@ final class FieldScene: SKScene, ObservableObject {
 
     private func begin() {
         turf.childNode(withName:"timeout")?.removeFromParent()
+        routeNoise = 0; routeTime = 0; lastLunge = -1
         frames = contest ? [model] : []; kickHeard = false
         taps = TouchSequence()
         finalFrame = nil
@@ -407,6 +411,18 @@ final class FieldScene: SKScene, ObservableObject {
         for (i,route) in model.routes.enumerated() {
             var points = route.points
             if i == 4 && contest { points[1] = model.takeoff }
+            // Wobble a copy in room coordinates. Catch targets and route
+            // reads continue to use the unmodified receiver paths.
+            if routeNoise >= 0.03 && points.count > 1 {
+                let k = routeNoise, t = routeTime
+                let seed = Double(i+1)*1.37, speed = 2.2+3.5*k
+                for j in points.indices {
+                    let n = Double(j), u = n/Double(points.count-1)
+                    let amp = 7*k*(0.25+0.75*u)
+                    let x = sin(t*speed+n*1.9+seed)*(0.7+0.3*sin(t*7.3+n))
+                    points[j] = points[j]+Point(x,-cos(t*speed*1.27+n*2.6+seed))*amp
+                }
+            }
             guard points.count > 1, let first = points.first, let last = points.last else { continue }
             let path = CGMutablePath()
             path.move(to: first.cg)
@@ -496,6 +512,14 @@ final class FieldScene: SKScene, ObservableObject {
             pan(reset:replayIndex == 0,delta:dt*0.78); render()
             return
         }
+        if let pulseFrame {
+            let pulse = pulseFrame(dt,model)
+            model.crowdStrength = pulse.strength
+            if !defending && model.phase == .ready && (routeNoise >= 0.03 || pulse.wobble >= 0.03) {
+                routeNoise = pulse.wobble; routeTime = currentTime
+                drawRoutes()
+            }
+        }
         if model.phase == .dead || model.phase == .ready {
             idle += dt
             if contest && (model.phase == .ready || idle < 2.5 || model.result == .touchdown || model.pickSix) {
@@ -507,6 +531,10 @@ final class FieldScene: SKScene, ObservableObject {
         if contest && preSnap { preSnap = false }
         let wasPicked = model.interceptor != nil
         model.advance(dt * timeScale)
+        if model.diveLaunch != lastLunge {
+            lastLunge = model.diveLaunch
+            Audio.shared.cue("lunge",0.47,rate:1.5)
+        }
         if contest && !wasPicked && model.interceptor != nil {
             // A held stick, throwing finger or jump tap must never count
             // as the first cut or dive after ownership changes.
@@ -542,8 +570,17 @@ final class FieldScene: SKScene, ObservableObject {
         n.position = p.cg
         n.zRotation = 0
         n.zPosition = 10 - CGFloat(p.y / 100)
-        shadows[index].position = p.cg
-        shadows[index].isHidden = false
+        let shadow = shadows[index]
+        shadow.position = p.cg; shadow.isHidden = false
+        if key.hasPrefix("dive") || key.hasPrefix("falling") {
+            shadow.setScale(1); shadow.texture = n.texture
+            shadow.size = n.size; shadow.anchorPoint = n.anchorPoint
+            shadow.color = .black; shadow.colorBlendFactor = 1
+            shadow.alpha = 0.2; shadow.xScale = n.xScale; shadow.yScale = -0.6
+        } else if shadow.texture != nil {
+            shadow.texture = nil; shadow.setScale(1); shadow.size = CGSize(width:20,height:5)
+            shadow.anchorPoint = CGPoint(x:0.5,y:0.5); shadow.alpha = 0.3
+        }
     }
 
     func takeTouchback() {
@@ -557,9 +594,28 @@ final class FieldScene: SKScene, ObservableObject {
         if replaying { return max(0,Int(replayTime*60)-model.ticks) }
         return Int(min(3,idle)*60)
     }
+    private func showTackler(_ index: Int, _ runner: Runner, age: Int, away: Bool = true, bulky: Bool = false) {
+        guard let hit = model.impact else {
+            showFall(index,runner.pos,age:age,ball:false,facing:runner.facing,away:away)
+            return
+        }
+        let p = runner.pos+hit.offset(age), direction = hit.facing(runner.facing)
+        let fromLaunch = age+hit.launchAge
+        if fromLaunch < 43 {
+            showPlayer(index,p,bulky ? "dive_bulky":"dive",frame:hit.frame(age),facing:direction,away:away)
+        } else {
+            showFall(index,p,age:fromLaunch-3,ball:false,facing:direction,away:away)
+        }
+    }
+    private func showFallenCarrier(_ index: Int, _ runner: Runner, age: Int, away: Bool) {
+        let shift = model.impact?.offset(age) ?? .zero
+        let facing = model.impact?.facing(runner.facing) ?? runner.facing
+        showFall(index,runner.pos+shift,age:age,ball:model.spill == nil,facing:facing,away:away)
+    }
+    private var alternateBall: Bool { art.ballIndex == 1 || art.ballIndex == 4 }
     private func showFall(_ i: Int, _ p: Point, age: Int, ball: Bool, facing: Double, away: Bool = true) {
         let base = age < 40 ? "falling":(age < 70 ? "getup":"stand")
-        let key = base + (ball ? "_ball":"")
+        let key = base + (ball ? (age < 40 && alternateBall ? "_ball2":"_ball"):"")
         let frame = age < 40 ? max(0,age)/20:(age < 70 ? (age-40)/15:0)
         showPlayer(i,p,key,frame:frame,facing:facing,away:away)
     }
@@ -578,12 +634,12 @@ final class FieldScene: SKScene, ObservableObject {
             let frame = moving ? runner.runFrame+age/6:max(0,age-46)/30
             showPlayer(index,end,pose,frame:frame,facing:direction,away:away)
         } else if down && (model.returnTackler != nil || model.tackler != nil || model.spill != nil || model.result == .sack) {
-            showFall(index,pos,age:age,ball:model.spill == nil,facing:facing,away:away)
+            showFallenCarrier(index,runner,age:age,away:away)
         } else if model.diving || (down && !model.outOfBounds) {
             if down && age >= 21 {
                 showPlayer(index,pos,age < 51 ? "getup_ball":"stand_ball",frame:min(1,(age-21)/15),facing:facing,away:away)
             } else {
-                showPlayer(index,pos,"dive_ball",frame:down ? 2:model.diveFrame,facing:facing,away:away)
+                showPlayer(index,pos,alternateBall ? "dive_ball2":"dive_ball",frame:down ? 2:model.diveFrame,facing:facing,away:away)
             }
         } else if let contact = model.wrap {
             showPlayer(index,pos,"wrestle",frame:contact.age/15,facing:facing,away:away)
@@ -621,7 +677,7 @@ final class FieldScene: SKScene, ObservableObject {
         if !dead && !replaying { ring(0,runner.pos,0xffffff,32,0.68) }
         if dead, let i = model.tackler, i < 10 {
             let r = model.coverage[i]
-            showFall(11+i,r.pos,age:recoveryTicks,ball:false,facing:r.facing)
+            showTackler(11+i,r,age:recoveryTicks)
         }
         star.isHidden = dead || replaying
         star.position = (runner.pos+Point(0,40)).cg
@@ -689,11 +745,11 @@ final class FieldScene: SKScene, ObservableObject {
             let r = model.pursuer(k), motion = model.chaseMotion[k]
             let bulky = k >= 6 ? "_bulky":""
             if dead && model.returnTackler == k {
-                showFall(index,r.pos,age:settle,ball:false,facing:r.facing,away:false)
+                showTackler(index,r,age:settle,away:false,bulky:k >= 6)
             } else if motion.down > 0 {
                 showFall(index,r.pos,age:70-motion.down+settle,ball:false,facing:r.facing,away:false)
             } else if motion.dive > 0 {
-                showPlayer(index,r.pos,"dive",frame:min(2,(23-motion.dive)*8/60),facing:r.facing)
+                showPlayer(index,r.pos,"dive"+bulky,frame:min(2,(23-motion.dive)*8/60),facing:r.facing)
             } else if model.escorts.values.contains(k) && !dead {
                 showPlayer(index,r.pos,"wrestle"+bulky,frame:t/15,facing:r.facing)
             } else {
@@ -713,7 +769,7 @@ final class FieldScene: SKScene, ObservableObject {
             let set = model.passerSet
             showPlayer(0,qb,set ? "qb_aim":"qb_walk",frame:set ? art.ballIndex : t/10)
         } else if model.result == .sack {
-            showFall(0,qb,age:settle,ball:true,facing:1,away:false)
+            showFallenCarrier(0,model.qb,age:settle,away:false)
         } else if spilled {
             showPlayer(0,qb,"run",frame:model.qb.runFrame,facing:model.qb.facing)
         } else {
@@ -746,7 +802,7 @@ final class FieldScene: SKScene, ObservableObject {
             } else if (model.wrap?.slot == i || model.blocked(i) || (model.escorts[i] != nil && !dead)) && !spilled {
                 showPlayer(n,db.pos,"wrestle",frame:t/15,facing:-1,away:true)
             } else if (dead || spilled) && i == model.tackler {
-                showFall(n,db.pos,age:fallAge,ball:false,facing:db.facing)
+                showTackler(n,db,age:fallAge)
             } else if motion.down > 0 {
                 let remaining = motion.down-settle
                 if motion.missedDive && remaining > 30 {
@@ -1259,6 +1315,10 @@ final class FieldScene: SKScene, ObservableObject {
         football.isHidden = k.phase == .returning; ballShadow.isHidden = football.isHidden
     }
     #if DEBUG
+    func inspectRecovery(ticks: Int) {
+        idle = Double(ticks)/60
+        render()
+    }
     func validateSprites() {
         precondition(VenueArt.validated)
         for n in players where !n.isHidden {
