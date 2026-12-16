@@ -453,7 +453,15 @@ extension Desk {
         let list = scroll(box(-7,91,494,157),0)
         list.keyboardDismissMode = .onDrag
         var entries = [(Int,String)]()
-        if neutral { entries = Self.neutralNames.enumerated().map { (-$0.offset-1,$0.element) } }
+        if neutral {
+            // Change presentation order only. Negative IDs are persisted by
+            // the original array index on devices with existing selections.
+            entries = Self.neutralNames.enumerated().map { (-$0.offset-1,$0.element) }
+            if let i = entries.firstIndex(where:{ $0.1 == "Neutral Site" }) {
+                let generic = entries.remove(at:i)
+                entries.insert(generic,at:0)
+            }
+        }
         else { entries = Campus.colleges.map { ($0.id,$0.name) }.sorted { $0.1 < $1.1 } }
         var buttons = [Tile]()
         let empty = text(neutral ? "No matching venues.":"No matching schools.",box(10,12,474,27),8,dim,list)
