@@ -985,3 +985,205 @@ struct StadiumPulse: Codable {
         if ready && target == 1 && noise > 0.5 && !buzzed { buzz = true; buzzed = true }
     }
 }
+
+// MARK: - Local diagnostics
+// Shared by the release app and the standalone offline tests. Producers pass
+// only numeric values, booleans, enum cases and compile-time labels. Never pass
+// display names, save contents, user-entered text, paths or error descriptions.
+final class GameDiagnostics: @unchecked Sendable {
+    static let shared = GameDiagnostics(directory:FileManager.default
+        .urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+        .appendingPathComponent("Diagnostics",isDirectory:true))
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "test"
+    static let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "local"
+    static func number(_ n: Double) -> String { String(format:"%.3f",n) }
+
+    private let queue = DispatchQueue(label:"NativePass.diagnostics",qos:.utility)
+    private let directory: URL
+    private let limit: Int
+    private let start = ProcessInfo.processInfo.systemUptime
+    private let utc: ISO8601DateFormatter
+    // All mutable state, including file access, is confined to queue.
+    private var sequence = 0, plays = 0, errors = 0, slowFrames = 0
+    private var bytes = 0, writeFailures = 0, fallback = Data()
+    private var handle: FileHandle?
+    private var context = ""
+    private var lastResult = ""
+    private var session = ""
+
+    init(directory: URL, bytesPerFile: Int = 512 * 1024) {
+        self.directory = directory
+        limit = max(2048,bytesPerFile)
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        utc = f
+        session = f.string(from:Date())
+        event("SESSION","version=\(Self.version) build=\(Self.build)")
+    }
+
+    func event(_ tag: StaticString, _ fields: String = "") {
+        let date = Date(), uptime = ProcessInfo.processInfo.systemUptime
+        queue.async {
+            let name = String(describing:tag)
+            let value = String(fields.prefix(1024)).components(separatedBy:.newlines).joined(separator:" ")
+            if name == "DEVICE" { self.context = value }
+            if name == "PLAY" { self.plays += 1 }
+            if name == "ERROR" { self.errors += 1 }
+            if name == "FRAME_GAP" { self.slowFrames += 1 }
+            if name == "RESOLVE" || name == "FINAL" { self.lastResult = value }
+            self.sequence += 1
+            let prefix = "\(self.utc.string(from:date)) +\(Self.number(uptime-self.start)) #\(self.sequence) p\(self.plays)"
+            let data = Data("\(prefix) \(name) \(value)\n".utf8)
+            do {
+                if self.writeFailures > 0 {
+                    self.remember(data)
+                    return
+                }
+                try self.append(data)
+            } catch {
+                self.writeFailures += 1
+                self.closeFile()
+                self.remember(data)
+            }
+        }
+    }
+
+    func failure(_ operation: StaticString, _ error: Error) {
+        event("ERROR","operation=\(operation) code=\((error as NSError).code)")
+    }
+
+    private func file(_ i: Int) -> URL { directory.appendingPathComponent("events-\(i).log") }
+    private func closeFile() {
+        try? handle?.close()
+        handle = nil
+    }
+    private func remember(_ data: Data) {
+        fallback.append(data)
+        if fallback.count > limit {
+            fallback = Data(fallback.suffix(limit).drop(while:{ $0 != 10 }).dropFirst())
+        }
+    }
+    private func append(_ data: Data) throws {
+        let fm = FileManager.default
+        if handle == nil {
+            var folder = directory
+            try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+            #if os(iOS)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+            #endif
+            if fm.fileExists(atPath:file(0).path) {
+                let out = try FileHandle(forWritingTo:file(0))
+                bytes = Int(try out.seekToEnd())
+                handle = out
+                // Isolate any partial final record left by an interrupted write.
+                if bytes > 0 && bytes < limit {
+                    try out.write(contentsOf:Data([10]))
+                    bytes += 1
+                }
+            }
+        }
+        if bytes + data.count > limit {
+            closeFile()
+            if fm.fileExists(atPath:file(2).path) { try fm.removeItem(at:file(2)) }
+            for i in [1,0] where fm.fileExists(atPath:file(i).path) {
+                try fm.moveItem(at:file(i),to:file(i+1))
+            }
+            bytes = 0
+        }
+        if handle == nil {
+            try Data().write(to:file(0),options:.withoutOverwriting)
+            handle = try FileHandle(forWritingTo:file(0))
+        }
+        try handle?.write(contentsOf:data)
+        bytes += data.count
+    }
+
+    func flush() {
+        queue.sync {
+            do { try handle?.synchronize() }
+            catch { writeFailures += 1; closeFile() }
+        }
+    }
+
+    func summary() -> (events:Int, plays:Int, errors:Int, slow:Int, memoryOnly:Bool) {
+        queue.sync { (sequence,plays,errors,slowFrames,writeFailures > 0) }
+    }
+    func clear() throws {
+        try queue.sync {
+            closeFile()
+            for i in 0...2 where FileManager.default.fileExists(atPath:file(i).path) {
+                try FileManager.default.removeItem(at:file(i))
+            }
+            bytes = 0; fallback = Data(); writeFailures = 0
+            sequence = 0; plays = 0; errors = 0; slowFrames = 0; lastResult = ""
+            session = utc.string(from:Date())
+        }
+        event("SESSION","version=\(Self.version) build=\(Self.build) cleared=true")
+    }
+
+    // Snapshot after all earlier appends. Called from the menu, never during a frame.
+    func export(to folder: URL) throws -> URL {
+        try queue.sync {
+            let now = Date()
+            let report = """
+            NativePass debug log v1 | \(Self.version) (\(Self.build)) | \(utc.string(from:now))
+            Current session since \(session) | events=\(sequence) plays=\(plays) errors=\(errors) gapsOver50ms=\(slowFrames)
+            \(context)
+            Last resolved state | \(lastResult.isEmpty ? "none this session":lastResult)
+            Disk failures=\(writeFailures) | retained log follows oldest first, possibly starting mid-play.
+            UTC | +seconds since launch | #event | p=field sequence | event | key=value
+            SESSION resets counters. Field coordinates are attack-relative, 20 units/yard along x.
+            tick=60 Hz simulation | score and timeouts in team order | clock in seconds | slot -9=none, -1=QB.
+            Search for ERROR, FRAME_GAP, INPUT, STATE, CONTACT, PULSE, KICK, TIMEOUT, RESOLVE or FINAL.
+
+            """
+            var data = Data(report.utf8)
+            for i in [2,1,0] where FileManager.default.fileExists(atPath:file(i).path) {
+                data.append(try Data(contentsOf:file(i)))
+                if data.last != 10 { data.append(10) }
+            }
+            data.append(fallback)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let stamp = utc.string(from:now).replacingOccurrences(of:":",with:"-")
+            let url = folder.appendingPathComponent("NativePass-Debug-\(stamp).txt")
+            try data.write(to:url,options:.atomic)
+            return url
+        }
+    }
+}
+
+extension Point {
+    var debugPair: String { "\(GameDiagnostics.number(x)),\(GameDiagnostics.number(y))" }
+}
+
+extension Match {
+    var diagnosticState: String {
+        "stage=\(stage.rawValue) q=\(quarter) clock=\(clock) side=\(side) score=\(score[0])-\(score[1]) " +
+        "down=\(downs) need=\(distance) yard=\(GameDiagnostics.number(exactBall)) hash=\(GameDiagnostics.number(hashOffset ?? 0)) " +
+        "timeouts=\(timeouts[0]),\(timeouts[1]) otHalf=\(otHalf)"
+    }
+}
+
+extension PassingDrill {
+    var diagnosticState: String {
+        let ball = ballSpot
+        var info = "tick=\(ticks) phase=\(phase) ball=\(ball.debugPair) qb=\(qb.pos.debugPair) " +
+            "carrier=\(carrier ?? -9) selected=\(defender ?? -9) pick=\(interceptor ?? -9) " +
+            "tips=\(deflections.count) crowd=\(GameDiagnostics.number(crowdStrength))"
+        if let i = defender, coverage.indices.contains(i) { info += " userPos=\(coverage[i].pos.debugPair)" }
+        if interceptor == nil, let i = coverage.indices.min(by:{ (coverage[$0].pos-ball).length < (coverage[$1].pos-ball).length }) {
+            info += " nearest=\(i) gap=\(GameDiagnostics.number((coverage[i].pos-ball).length))"
+        }
+        if let f = flight, phase == .inFlight {
+            info += " z=\(GameDiagnostics.number(f.height)) heading=\(f.heading.debugPair) speed=\(GameDiagnostics.number(f.speed))"
+        }
+        if phase == .running { info += " drive=\(drive.debugPair) dive=\(diving) truck=\(truck) stutter=\(stutter)" }
+        if let result {
+            info += " result=\(result) gain=\(GameDiagnostics.number(exactGain)) tackler=\(tackler ?? -9)"
+            info += " returnTackler=\(returnTackler ?? -9) pickSix=\(pickSix) crowdDrop=\(crowdDrop)"
+        }
+        return info
+    }
+}

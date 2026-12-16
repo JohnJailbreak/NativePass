@@ -208,6 +208,7 @@ final class PulseMeter: UIView {
 
 extension Desk {
     func clearPulse() {
+        pulseTraceKey = -1
         scene.pulseFrame = nil
         pitch.transform = .identity
         board.layer.sublayerTransform = CATransform3DIdentity
@@ -227,6 +228,17 @@ extension Desk {
         let reduce = UIAccessibility.isReduceMotionEnabled
         let power = ProcessInfo.processInfo.isLowPowerModeEnabled
         let amount = CGFloat(reduce ? 0:(p.shake > 0 ? p.shake*(power ? 0.5:1):p.rumble))
+        // Report changes at visible thresholds, not every animation frame.
+        let key = (p.alpha > 0 ? 1:0) + (p.caption == "LOUD" ? 2:0) + (amount > 0.05 ? 4:0)
+            + (p.pressure ? 8:0) + 16*(p.fill/5) + (p.setup ? 256:0)
+        if key != pulseTraceKey || p.buzz {
+            pulseTraceKey = key
+            let f = GameDiagnostics.number
+            GameDiagnostics.shared.event("PULSE","label=\(p.caption) shown=\(f(p.shown)) cap=\(f(p.capacity)) " +
+                "fill=\(p.fill) rgb=\(String(p.color,radix:16)) alpha=\(f(p.alpha)) strength=\(f(p.strength)) " +
+                "pressure=\(p.pressure) noise=\(f(p.noise)) wobble=\(f(p.wobble)) shake=\(f(Double(amount))) " +
+                "buzz=\(p.buzz && prefs.vibration && Audio.shared.enabled) bed=\(f(p.bed)) audio=\(Audio.shared.enabled)")
+        }
         if amount > 0.05 {
             let x = CGFloat.random(in:-amount...amount), y = CGFloat.random(in:-amount...amount)
             let scale = max(1,board.transform.a)
@@ -269,6 +281,7 @@ extension Desk {
     }
 
     private func conversionAnnouncement(_ team: Int, made: Bool) {
+        GameDiagnostics.shared.event("CONVERSION","team=\(team) made=\(made) \(match.diagnosticState)")
         stagePage(1300)
         banner(made ? "Scored!":"Missed!",Commentary.color(Campus.team(teams[team]),home:team == stadiumID))
         let proceed = { [weak self] in
@@ -371,6 +384,11 @@ extension Desk {
         scene.stadium(Campus.team(id),weather:weather,neutral:neutral,visitors:Campus.team(teams[0]),
                       lighting:light,homeTeam:Campus.team(home),kit:kits[stadiumID],
                       rivalry:!highMode && (linked || venue == nil),week:linked ? program.week:1)
+        recordEnvironment()
+        GameDiagnostics.shared.event("MATCH","teams=\(teams[0]),\(teams[1]) kits=\(kits[0]),\(kits[1]) home=\(stadiumID) venue=\(id) " +
+            "humans=\(humans[0]),\(humans[1]) linked=\(linked) resume=\(resume != nil) sim=\(sim) " +
+            "weather=\(weather) light=\(light) wind=\(match.wind?.speed ?? 0),\(match.wind?.direction ?? 0) " +
+            "pulseCap=\(match.pulse?.capacity ?? 0) \(match.diagnosticState)")
         if sim || !humans.contains(true) { simulateAll() }
         else { advance() }
     }
@@ -384,6 +402,7 @@ extension Desk {
         let previous = match
         match.simulateSnap(attack:bound((a.offense+line)/2+bonus,1,10),defense:(d.defense+shell)/2)
         reactToPlay(previous)
+        GameDiagnostics.shared.event("RESOLVE","sim=true from=\(previous.stage.rawValue) sideBefore=\(side) \(match.diagnosticState)")
     }
     func simulateAll() {
         for _ in 0..<500 {
@@ -417,6 +436,7 @@ extension Desk {
         let school = Campus.team(teams[team])
         let message = (last.map { $0+" kicks off for " } ?? "Kickoff by ")+school.name
         match.simulateKickoff(kicker:humans[team] ? kicker?.traits:nil)
+        GameDiagnostics.shared.event("RESOLVE","kickoff=true afterTry=\(afterTry) \(match.diagnosticState)")
         if linked { save(match) }
         let next = match.side
         func announce(_ caption: String, _ x: Double, _ color: Int, next action: @escaping ()->Void) {
@@ -580,6 +600,8 @@ extension Desk {
         passed = false; stopAtWhistle = false
         scene.leftward = leftward
         scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context)
+        GameDiagnostics.shared.event("LINEUP","side=\(side) edge=\(edge) coverage=\(pattern) disguise=\(disguise) " +
+            "arm=\(ratings[1]) accuracy=\(ratings[0]) speed=\(pace) \(match.diagnosticState)")
         liveHUD()
     }
     // Compact 640 x 56 layout seen in the phone recording. Keep the
@@ -730,6 +752,7 @@ extension Desk {
 
     private func takeTimeout(_ team: Int) {
         guard !stopAtWhistle, !scene.replaying, match.callTimeout(team) else { return }
+        GameDiagnostics.shared.event("TIMEOUT","team=\(team) tick=\(scene.result.ticks) elapsed=\(scene.elapsed) \(match.diagnosticState)")
         stopAtWhistle = true
         clockButton?.removeFromSuperview(); clockButton = nil
         board.viewWithTag(840+10*team+match.timeouts[team])?.alpha = 0.24
@@ -755,6 +778,7 @@ extension Desk {
         b.accessibilityLabel = "Stop Clock"
         b.accessibilityValue = String(match.timeouts[side])
         clockButton = b
+        GameDiagnostics.shared.event("CLOCK","showStop team=\(side) tick=\(scene.result.ticks) left=\(match.clock-scene.elapsed)")
     }
     private var clockInset: CGFloat {
         let inset = max(view.safeAreaInsets.left,view.safeAreaInsets.right)/max(0.01,board.transform.a)
@@ -1005,6 +1029,7 @@ extension Desk {
         let whistle = max(0,match.clock-p.clockSeconds)
         let start = CACurrentMediaTime()-held
         let duration = p.whistleDuration
+        GameDiagnostics.shared.event("WHISTLE","clock=\(whistle) running=\(running) duration=\(duration) held=\(held) \(p.diagnosticState)")
         var taken = 0
         var resolved = false
         let updateClock: () -> Void = { [weak self] in
@@ -1028,6 +1053,8 @@ extension Desk {
             let previous = self.match
             self.match.resolve(p,cpuOffense:!self.humans[side],runoffSeconds:taken,timeoutCalled:self.stopAtWhistle)
             self.reactToPlay(previous)
+            GameDiagnostics.shared.event("RESOLVE","from=\(previous.stage.rawValue) sideBefore=\(side) runoff=\(taken) " +
+                "timeout=\(self.stopAtWhistle) heldMs=\(Int((CACurrentMediaTime()-start)*1000)) \(self.match.diagnosticState)")
             if wasTry && self.match.stage == .receive && self.match.quarter == quarter {
                 self.calls = 3
                 if self.linked { self.save(self.match) }
@@ -1083,6 +1110,7 @@ extension Desk {
         }
     }
     private func resumePausedGame() {
+        GameDiagnostics.shared.event("RESUME","message=\(resumeMessage != nil) tick=\(scene.result.ticks)")
         if let next = resumeMessage {
             resumeMessage = nil
             next()
@@ -1093,6 +1121,7 @@ extension Desk {
     }
 
     func pausePage() {
+        GameDiagnostics.shared.event("PAUSE","playing=\(playing) replay=\(scene.replaying) tick=\(scene.result.ticks) \(match.diagnosticState)")
         if playing { Audio.shared.cue("timeout",0.35) }
         scene.pauseGame()
         screen(navy,field:true)
@@ -1191,6 +1220,7 @@ extension Desk {
         if !punt, let wind = match.wind { state.wind = wind; state.leftward = leftward }
         stagePage(state.line)
         kickState = state
+        GameDiagnostics.shared.event("KICK","start punt=\(punt) cpu=\(cpu) left=\(leftward) wind=\(state.wind.speed),\(state.wind.direction) \(match.diagnosticState)")
         if !cpu && !punt {
             windPanel(kicking:true)
             let pat = match.stage == .conversion
@@ -1217,7 +1247,10 @@ extension Desk {
     private func stepKick() {
         guard var k = kickState, let layer = kickView else { return }
         let now = CACurrentMediaTime()
-        if now-meterStart > 0.2 { meterStart = now-1/60 }
+        if now-meterStart > 0.2 {
+            GameDiagnostics.shared.event("KICK","meterReset gapMs=\(GameDiagnostics.number((now-meterStart)*1000))")
+            meterStart = now-1/60
+        }
         let frames = Int((now-meterStart)*60)
         guard frames > 0 else { return }
         meterStart += Double(frames)/60
@@ -1232,6 +1265,10 @@ extension Desk {
         for _ in 0..<frames {
             let old = k.phase
             k.tick(scatter:Double.random(in:-1...1))
+            if old != k.phase {
+                GameDiagnostics.shared.event("KICK","tick=\(k.ticks) phase=\(k.phase) power=\(k.power) aim=\(k.aim) " +
+                    "ball=\(k.ball.debugPair) pressure=\(k.crowdStrength) result=\(k.outcome.map { String(describing:$0) } ?? "-")")
+            }
             if old == .snap && k.phase == .flight { Audio.shared.cue("kick",0.8) }
         }
         kickState = k; scene.specialFrame(k); layer.setNeedsDisplay()
@@ -1251,6 +1288,7 @@ extension Desk {
             let previous = self.match
             self.match.resolveKick(k); self.kickState = nil
             self.reactToPlay(previous,goal:!k.punt)
+            GameDiagnostics.shared.event("RESOLVE","kick=true sideBefore=\(side) \(self.match.diagnosticState)")
             self.possession(side,quarter)
         }
         continueArea(finish)
@@ -1324,6 +1362,7 @@ extension Desk {
         }
     }
     func finalScore() {
+        GameDiagnostics.shared.event("FINAL",match.diagnosticState)
         Audio.shared.cue("success")
         if linked { save(match) }
         boxScore(true)
@@ -1413,6 +1452,12 @@ extension Desk {
                 b?.sendActions(for:.touchUpInside)
             }
             grab("01-title"); self.home(); grab("02-home")
+            tap("EXTRAS"); grab("69-extras"); tap("Export Debug Log"); grab("70-debug-log")
+            let cancelled = try! self.prepareDebugLog(), cancelledFile = self.logFile!
+            precondition(FileManager.default.fileExists(atPath:cancelledFile.path))
+            self.documentPickerWasCancelled(cancelled)
+            precondition(self.logPicker == nil && !FileManager.default.fileExists(atPath:cancelledFile.path))
+            tap("arrow.left"); tap("HOME")
             self.exhibition(true); self.ballKind = 2; self.exhibition(); grab("03-matchup")
             tap("wrench.fill"); grab("47-exhibition-options")
             tap("WEATHER"); tap("TIME OF DAY")
@@ -1811,6 +1856,14 @@ extension Desk {
                                             self.advance(); grab("19-half")
                                             precondition(self.match.kickChoice == .goal && !self.playing)
                                             self.practice(); self.home()
+                                            let picker = try! self.prepareDebugLog(), file = self.logFile!
+                                            let report = try! String(contentsOf:file,encoding:.utf8)
+                                            for marker in [" DEVICE "," OPTIONS "," MATCH "," PLAY "," STATE "," WHISTLE "," RESOLVE "," CONTACT "," REPLAY "," KICK "] {
+                                                precondition(report.contains(marker),"Missing diagnostic event "+marker)
+                                            }
+                                            self.documentPicker(picker,didPickDocumentsAt:[file])
+                                            precondition(self.logFile == nil && !FileManager.default.fileExists(atPath:file.path))
+                                            self.home(3); tap("Export Debug Log"); grab("71-after-game")
                                             try! Data("screens passed".utf8).write(to:root.appendingPathComponent("smoke-ok.txt"))
                                         }
                                     }
@@ -1892,6 +1945,9 @@ final class KickLayer: UIView {
         guard let desk = host, let touch = touches.first, finger == nil else { return }
         let p = desk.scene.kickPoint(touch.location(in:self))
         finger = touch; origin = p; desk.kickState?.tap(p)
+        if let k = desk.kickState {
+            GameDiagnostics.shared.event("INPUT","kick tick=\(k.ticks) phase=\(k.phase) power=\(k.power) aim=\(k.aim) selected=\(k.selected)")
+        }
         setNeedsDisplay()
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

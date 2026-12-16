@@ -208,6 +208,71 @@ extension Desk {
         if manage { text("NATIVEPASS JSON  ·  IMPORT INTO AN EMPTY SLOT",box(51,231,421,30),8,dim) }
         else { key("SAVES & BACKUPS",box(149,231,185,29)) { self.slotPage(senior,true) } }
     }
+    func debugLogPage() {
+        screen(); header("EXPORT DEBUG LOG") { self.home(3) }
+        let stats = GameDiagnostics.shared.summary()
+        frame("THIS SESSION",box(18,43,444,67))
+        let counts = [stats.events,stats.plays,stats.slow,stats.errors]
+        for (i,label) in ["EVENTS","PLAYS","GAPS > 50 MS","ERRORS"].enumerated() {
+            let x = CGFloat(20+i*110)
+            text(String(counts[i]),box(x,56,110,24),14,gold)
+            text(label,box(x,81,110,16),8,white)
+        }
+        let status = stats.memoryOnly ? "STORAGE ERROR · SAVE BEFORE QUITTING":"RECENT SESSIONS · SAVED ON THIS DEVICE"
+        text(status,box(12,121,456,18),9,stats.memoryOnly ? gold:dim)
+        text("Plays, controls, frame timing, settings and device details",box(10,145,460,15),8)
+        text("No player names or save files. Nothing is sent automatically.",box(10,164,460,15),8)
+        key("SAVE TO FILES",box(124,192,232,34),gold,11) { self.exportDebugLog() }
+        key("CLEAR LOG",box(350,235,112,26),muted,8) {
+            self.notify("CLEAR DEBUG LOG?","Remove all local log history and restart the counters? Your saves and exported files will stay intact.","Clear") {
+                do {
+                    try GameDiagnostics.shared.clear()
+                    self.removeLogCopy()
+                    self.recordEnvironment()
+                    self.debugLogPage()
+                } catch {
+                    GameDiagnostics.shared.failure("log.clear",error)
+                    self.notify("CLEAR FAILED","Some log files could not be removed.")
+                }
+            }
+        }
+        text("NATIVEPASS \(GameDiagnostics.version) · BUILD \(GameDiagnostics.build)",box(46,238,298,19),8,dim)
+    }
+    private var logFolder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("NativePassLogExport",isDirectory:true)
+    }
+    func removeLogCopy() {
+        if FileManager.default.fileExists(atPath:logFolder.path) {
+            do { try FileManager.default.removeItem(at:logFolder) }
+            catch { GameDiagnostics.shared.failure("log.cleanup",error) }
+        }
+        logPicker = nil
+        logFile = nil
+    }
+    func prepareDebugLog() throws -> UIDocumentPickerViewController {
+        removeLogCopy()
+        GameDiagnostics.shared.event("EXPORT","format=txt")
+        let file = try GameDiagnostics.shared.export(to:logFolder)
+        let picker = UIDocumentPickerViewController(forExporting:[file],asCopy:true)
+        picker.delegate = self
+        logPicker = picker
+        logFile = file
+        return picker
+    }
+    func exportDebugLog() {
+        guard presentedViewController == nil, logPicker == nil else { return }
+        do { present(try prepareDebugLog(),animated:true) }
+        catch {
+            GameDiagnostics.shared.failure("log.export",error)
+            notify("EXPORT FAILED","Check free space on this device and try saving the log again.")
+        }
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if controller === logPicker {
+            GameDiagnostics.shared.event("EXPORT","cancelled")
+            removeLogCopy()
+        }
+    }
     func exportSave(_ i: Int) {
         let u = Storage.url(i)
         let picker = UIDocumentPickerViewController(forExporting:[u],asCopy:true)
@@ -218,11 +283,16 @@ extension Desk {
         picker.delegate = self; present(picker,animated:true)
     }
     func documentPicker(_ controller: UIDocumentPickerViewController,didPickDocumentsAt urls: [URL]) {
+        if controller === logPicker {
+            GameDiagnostics.shared.event("EXPORT","copies=\(urls.count)")
+            removeLogCopy()
+            return
+        }
         guard let url = urls.first, slots[importIndex] == nil else { return }
         do {
             let slot = try Storage.decode(Data(contentsOf:url),career:importCareer)
             try Storage.write(slot,importIndex); slots[importIndex] = slot; slotPage(importCareer,true)
-        } catch { notify("IMPORT FAILED","Choose a NativePass JSON save for the selected mode.") }
+        } catch { GameDiagnostics.shared.failure("save.import",error); notify("IMPORT FAILED","Choose a NativePass JSON save for the selected mode.") }
     }
     func openSlot(_ i: Int) {
         current = i; prefs.slot = i; savePrefs()

@@ -967,7 +967,56 @@ enum OfflineChecks {
         }
         print("241 Stadium Pulse samples, composure, hush, sack, save and mirrored dive slide passed")
     }
+    static func diagnosticsChecks() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let history = root.appendingPathComponent("history")
+        let exports = root.appendingPathComponent("exports")
+        func read(_ log: GameDiagnostics) throws -> String {
+            let file = try log.export(to:exports)
+            precondition(file.pathExtension == "txt")
+            return try String(contentsOf:file,encoding:.utf8)
+        }
+        do {
+            let log = GameDiagnostics(directory:history,bytesPerFile:2048)
+            for i in 0..<250 { log.event("INPUT","sample=\(i) direction=-1") }
+            log.event("PLAY",PassingDrill().diagnosticState)
+            log.event("RESOLVE",Match().diagnosticState)
+            log.event("FRAME_GAP","rawMs=180\ncontinuation")
+            log.failure("slot.read",NSError(domain:"secret",code:123,userInfo:[NSFilePathErrorKey:"/secret-save.json"]))
+            log.flush()
+            let report = try read(log)
+            precondition(!report.contains("sample=0 ") && report.contains("sample=249 "))
+            precondition(!report.contains("secret") && report.contains("operation=slot.read code=123"))
+            precondition(report.contains("rawMs=180 continuation") && report.contains("stage=receive"))
+            let stats = log.summary()
+            precondition(stats.events == 255 && stats.plays == 1 && stats.slow == 1 && stats.errors == 1 && !stats.memoryOnly)
+            let files = try fm.contentsOfDirectory(at:history,includingPropertiesForKeys:nil)
+            precondition(files.count == 3)
+            for file in files {
+                let data = try Data(contentsOf:file)
+                precondition(data.count <= 2048)
+            }
+        }
+        let next = GameDiagnostics(directory:history,bytesPerFile:2048)
+        next.event("SCREEN","name=home")
+        let historyText = try read(next)
+        precondition(historyText.range(of:"operation=slot.read")!.upperBound < historyText.range(of:"name=home")!.lowerBound)
+        try next.clear()
+        let empty = try read(next)
+        precondition(!empty.contains("operation=slot.read") && !empty.contains("name=home") && empty.contains("cleared=true"))
+        let blocked = root.appendingPathComponent("regular-file")
+        try Data().write(to:blocked)
+        let memory = GameDiagnostics(directory:blocked,bytesPerFile:2048)
+        for i in 0..<120 { memory.event("INPUT","sequence=\(i)") }
+        let rescue = try read(memory)
+        precondition(memory.summary().memoryOnly && rescue.contains("sequence=119") && !rescue.contains("sequence=0\n"))
+        do { _ = try memory.export(to:blocked); preconditionFailure("invalid destination accepted") } catch {}
+        print("Diagnostics export, rotation, relaunch, clear, privacy and storage failure passed")
+    }
     static func main() throws {
+        try diagnosticsChecks()
         try checkPulseAndDive()
         try decisionChecks(); collisionChecks()
         try interceptionChecks()

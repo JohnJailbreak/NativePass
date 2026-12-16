@@ -26,6 +26,48 @@ final class FieldScene: SKScene, ObservableObject {
     private var catches = 0
     private var lastTime: TimeInterval?
     private var idle = 0.0
+    private var loggedPhase: PassingDrill.Phase?
+    private var loggedTick = -15, loggedTips = 0, loggedPick: Int?
+    private var frameCount = 0, gapCount = 0
+    private var frameTotal = 0.0, worstGap = 0.0
+    private var inputBegan = 0.0, inputStart = Point.zero
+    private func traceFrame(_ delta: Double, applied: Double) {
+        guard delta > 0, timeScale > 0 else { return }
+        frameCount += 1; frameTotal += delta; worstGap = max(worstGap,delta)
+        if delta > 0.05 {
+            gapCount += 1
+            GameDiagnostics.shared.event("FRAME_GAP","tick=\(model.ticks) phase=\(model.phase) replay=\(replaying) " +
+                "rawMs=\(GameDiagnostics.number(delta*1000)) appliedMs=\(GameDiagnostics.number(applied*1000))")
+        }
+        if frameTotal >= 3 { tracePerformance() }
+    }
+    private func tracePerformance() {
+        guard frameCount > 0 else { return }
+        GameDiagnostics.shared.event("PERF","frames=\(frameCount) fps=\(GameDiagnostics.number(Double(frameCount)/frameTotal)) " +
+            "worstMs=\(GameDiagnostics.number(worstGap*1000)) over50ms=\(gapCount) replay=\(replaying) speed=\(timeScale)")
+        frameCount = 0; frameTotal = 0; worstGap = 0; gapCount = 0
+    }
+    // At most four periodic state samples per simulated second. Phase changes,
+    // launches, tips, interceptions and contact get their own immediate record.
+    private func traceState() {
+        let changed = loggedPhase != model.phase || loggedTips != model.deflections.count || loggedPick != model.interceptor
+        guard changed || model.ticks-loggedTick >= 15 else { return }
+        loggedTick = model.ticks; loggedPhase = model.phase
+        loggedTips = model.deflections.count; loggedPick = model.interceptor
+        GameDiagnostics.shared.event("STATE",model.diagnosticState +
+            " chaser=\(model.chaser ?? -9) camera=\(cameraOrigin.debugPair) zoom=\(GameDiagnostics.number(zoom))")
+        if let hit = model.impact, changed {
+            GameDiagnostics.shared.event("CONTACT","type=dive tick=\(model.ticks) age=\(hit.launchAge) " +
+                "velocity=\(hit.velocity.debugPair) tackler=\(model.tackler ?? -9) returnTackler=\(model.returnTackler ?? -9)")
+        } else if model.phase == .dead && (model.tackler != nil || model.returnTackler != nil) {
+            GameDiagnostics.shared.event("CONTACT","type=body tick=\(model.ticks) tackler=\(model.tackler ?? -9) returnTackler=\(model.returnTackler ?? -9)")
+        }
+    }
+    private func trackTouch(_ touch: UITouch) {
+        mainTouch = touch
+        inputBegan = touch.timestamp; inputStart = input(touch)
+        GameDiagnostics.shared.event("INPUT","begin tick=\(model.ticks) phase=\(model.phase) chasing=\(chasing) selected=\(model.defender ?? -9)")
+    }
     private weak var mainTouch: UITouch?
     private weak var modeTouch: UITouch?
     private var steerOrigin: Point?
@@ -148,6 +190,10 @@ final class FieldScene: SKScene, ObservableObject {
     }
 
     private func begin() {
+        tracePerformance()
+        loggedPhase = nil; loggedTick = -15; loggedTips = 0; loggedPick = nil
+        GameDiagnostics.shared.event("PLAY","contest=\(contest) defense=\(defending) left=\(leftward) steer=\(steerEnabled) " +
+            "concept=\(model.concept) formation=\(model.formation) scheme=\(model.scheme) kickoff=\(model.returning) cpuRun=\(defending && cpuRun)")
         turf.childNode(withName:"timeout")?.removeFromParent()
         routeNoise = 0; routeTime = 0; lastLunge = -1
         frames = contest ? [model] : []; kickHeard = false
@@ -158,22 +204,31 @@ final class FieldScene: SKScene, ObservableObject {
         lastTime = nil; idle = 0; elapsed = 0
         preSnap = model.phase == .ready
         endPlay = false
-        drawRoutes(); pan(reset:true,delta:0); render()
+        drawRoutes(); pan(reset:true,delta:0); render(); traceState()
     }
     private var chasing: Bool { model.interceptor == nil ? defending : !defending }
     func switchPlayer() {
         guard chasing, !replaying, screen == .playing else { return }
         taps = TouchSequence()
+        let old = model.chaser ?? model.defender ?? -9
         model.switchPlayer(now:CACurrentMediaTime())
+        GameDiagnostics.shared.event("INPUT","switch tick=\(model.ticks) from=\(old) to=\(model.chaser ?? model.defender ?? -9)")
     }
-    func tackle() { model.tackle() }
+    func tackle() {
+        model.tackle()
+        GameDiagnostics.shared.event("INPUT","tackle tick=\(model.ticks) diving=\(model.tackling) jumping=\(model.jumping)")
+    }
     func replay() {
         guard endPlay && !frames.isEmpty else { return }
+        tracePerformance()
+        GameDiagnostics.shared.event("REPLAY","start frames=\(frames.count) ticks=\(model.ticks)")
         replayTime = 0; replayIndex = 0
         lastTime = nil
         replaying = true
     }
     func stopReplay() {
+        tracePerformance()
+        GameDiagnostics.shared.event("REPLAY","stop index=\(replayIndex) tick=\(model.ticks)")
         if let finalFrame = finalFrame { model = finalFrame }
         replaying = false
         pan(reset:true,delta:0); render()
@@ -387,6 +442,7 @@ final class FieldScene: SKScene, ObservableObject {
         mainTouch = nil
         modeTouch = nil
         steerOrigin = nil
+        tracePerformance()
         screen = .paused
     }
 
@@ -499,7 +555,9 @@ final class FieldScene: SKScene, ObservableObject {
 
     override func update(_ currentTime: TimeInterval) {
         guard screen == .playing else { return }
-        let dt = max(0, min(currentTime - (lastTime ?? currentTime), 0.12))
+        let raw = currentTime - (lastTime ?? currentTime)
+        let dt = max(0,min(raw,0.12))
+        traceFrame(raw,applied:dt)
         lastTime = currentTime
         if replaying {
             replayTime += dt * 0.78
@@ -531,8 +589,10 @@ final class FieldScene: SKScene, ObservableObject {
         if contest && preSnap { preSnap = false }
         let wasPicked = model.interceptor != nil
         model.advance(dt * timeScale)
+        traceState()
         if model.diveLaunch != lastLunge {
             lastLunge = model.diveLaunch
+            GameDiagnostics.shared.event("LUNGE","tick=\(model.ticks) launch=\(lastLunge) ball=\(model.ballSpot.debugPair)")
             Audio.shared.cue("lunge",0.47,rate:1.5)
         }
         if contest && !wasPicked && model.interceptor != nil {
@@ -551,6 +611,7 @@ final class FieldScene: SKScene, ObservableObject {
             if model.phase == .dead { finalFrame = model; endPlay = true }
         }
         if model.phase == .dead {
+            tracePerformance()
             attempts += 1
             if let i = model.carrier, i >= 0 { catches += 1 }
             mainTouch = nil
@@ -945,7 +1006,7 @@ final class FieldScene: SKScene, ObservableObject {
                 gestureScale = zoom
                 let spot = input(touch)*gestureScale
                 let viewPoint = Point(touch.location(in:view))
-                if model.phase != .ready && taps.paired(touch.timestamp,at:viewPoint) { model.tackle() }
+                if model.phase != .ready && taps.paired(touch.timestamp,at:viewPoint) { tackle() }
                 if mainTouch != nil { continue }
                 if model.phase == .ready {
                     let field = Point(touch.location(in:turf))
@@ -957,7 +1018,7 @@ final class FieldScene: SKScene, ObservableObject {
                     _ = taps.paired(touch.timestamp,at:viewPoint)
                 }
                 floated = false
-                mainTouch = touch; steerOrigin = spot
+                trackTouch(touch); steerOrigin = spot
                 continue
             }
             if model.phase == .dead {
@@ -974,10 +1035,10 @@ final class FieldScene: SKScene, ObservableObject {
                     runnerStart = spot*gestureScale; runnerTime = touch.timestamp
                     startingHeading = model.drive
                     travel = 0; floated = false
-                    mainTouch = touch
+                    trackTouch(touch)
                     steerOrigin = runnerStart
                 } else if model.phase == .ready {
-                    mainTouch = touch
+                    trackTouch(touch)
                     model.touchDown(spot)
                 }
             } else if modeTouch == nil && model.phase != .running {
@@ -1009,20 +1070,29 @@ final class FieldScene: SKScene, ObservableObject {
         guard screen == .playing else { return }
         if let secondary = modeTouch, touches.contains(secondary) {
             modeTouch = nil
-            if let primary = mainTouch, !touches.contains(primary) { model.secondFinger() }
+            if let primary = mainTouch, !touches.contains(primary) {
+                model.secondFinger()
+                GameDiagnostics.shared.event("INPUT","passMode=\(model.mode) tick=\(model.ticks)")
+            }
         }
         if let touch = mainTouch, touches.contains(touch) {
+            let action = chasing ? "defense":(steerOrigin == nil ? "pass":"runner")
+            let delta = input(touch)-inputStart
+            let duration = touch.timestamp-inputBegan
             if chasing {
                 if let origin = steerOrigin {
                     let offset = input(touch)*gestureScale-origin
                     model.releaseControl(offset,floated:floated || offset.length > SkillMove.stickRadius)
+                    GameDiagnostics.shared.event("STICK","offset=\(offset.debugPair) floated=\(floated) coastTicks=\(model.coast)")
                 }
             }
             else if steerOrigin == nil { model.lift(input(touch)) }
             else if contest {
                 let flick = input(touch)*gestureScale-runnerStart
                 let seconds = touch.timestamp-runnerTime
-                if SkillMove.flick(flick.length,seconds,steering:steerEnabled) {
+                let cut = SkillMove.flick(flick.length,seconds,steering:steerEnabled)
+                GameDiagnostics.shared.event("STICK","flick=\(flick.debugPair) travel=\(GameDiagnostics.number(travel)) qualifies=\(cut)")
+                if cut {
                     model.moveRunner(flick,restore:startingHeading)
                 } else if steerEnabled && seconds < 0.16 {
                     if max(travel,flick.length) >= 12 {
@@ -1030,6 +1100,9 @@ final class FieldScene: SKScene, ObservableObject {
                     } else if taps.paired(touch.timestamp) { model.moveRunner(Point(model.interceptor == nil ? 1:-1,0)) }
                 }
             }
+            GameDiagnostics.shared.event("INPUT","release=\(action) durationMs=\(GameDiagnostics.number(duration*1000)) " +
+                "relative=\(delta.debugPair) mode=\(model.mode) \(model.diagnosticState)")
+            if model.phase == .inFlight { GameDiagnostics.shared.event("PASS","landing=\(model.landing.debugPair)") }
             mainTouch = nil
             modeTouch = nil
             steerOrigin = nil
@@ -1040,6 +1113,7 @@ final class FieldScene: SKScene, ObservableObject {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         if let secondary = modeTouch, touches.contains(secondary) { modeTouch = nil }
         guard let touch = mainTouch, touches.contains(touch) else { return }
+        GameDiagnostics.shared.event("INPUT","cancel tick=\(model.ticks) phase=\(model.phase)")
         mainTouch = nil
         modeTouch = nil
         steerOrigin = nil
