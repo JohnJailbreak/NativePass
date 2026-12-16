@@ -850,9 +850,21 @@ enum OfflineChecks {
         var wrap = Wrap(slot:6,limit:6,force:2)
         for _ in 1...3 { precondition(!wrap.advance()) }
         precondition(wrap.advance() && wrap.slot == 6)
-        precondition(ContactRating.diveHits(Point(15,9.9),speed:1))
-        precondition(!ContactRating.diveHits(Point(15,10),speed:1))
-        precondition(!ContactRating.diveHits(Point(15,0),speed:0.1))
+        // Off-center masks reach farther head-on than from behind.
+        for sign in [-1.0,1.0] {
+            let body = Runner(Point(1200,240),facing:sign)
+            func hit(_ x: Double, _ y: Double = 0, _ pose: ContactRating.Pose = .run,
+                     speed: Double = 1, behind: Bool = false) -> Bool {
+                var db = Runner(body.pos+Point(sign*x,y),facing:sign)
+                db.launchDive(Point((behind ? sign : -sign)*speed,0))
+                return ContactRating.diveHits(db,carrier:body,pose:pose)
+            }
+            precondition(hit(27) && !hit(28) && hit(-23,behind:true) && !hit(-24,behind:true))
+            precondition(hit(27.49) && !hit(27.51))
+            precondition(hit(15,-9.9) && !hit(15,-10) && hit(15,5) && !hit(15,6))
+            precondition(!hit(15,speed:0.1) && !hit(15,0,.catchHigh) && hit(15,8,.catchHigh))
+            precondition(hit(29,0,.aim) && !hit(29,0,.walk))
+        }
         let lb = ContactRating("MLB",5,5), db = ContactRating("DB",5,5)
         precondition(abs(lb.force/db.force-1.5625) < 1e-8)
         precondition(ContactRating("WR",5,5).reach == 2.5 && ContactRating("TE",5,5).reach == 5)
