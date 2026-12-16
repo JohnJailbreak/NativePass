@@ -1342,7 +1342,7 @@ private enum VenueArt {
         "Military Bowl":(458,.bowl),
         "Music City Bowl":(459,.music),
         "Myrtle Beach Bowl":(460,.original),
-        "Neutral Site":(363,.joined),
+        "Neutral Site":(500,.joined),
         "New Mexico Bowl":(462,.original),
         "New Orleans Bowl":(463,.bowl),
         "Oklahoma vs Texas (Red River Rivalry)":(481,.original),
@@ -1538,7 +1538,10 @@ private enum VenueArt {
     static let validated: Bool = {
         precondition(campuses.count == 427 && Set(campuses).count == 427)
         precondition(campus(Campus.team(35)) == 178 && campus(Campus.team(141)) == 285)
+        // Saint Francis and the generic site both list _basic.png, but only
+        // the campus takes the standalone Saint Francis design.
         precondition(venues.count == 59 && venues["Neutral Site"]?.0 == 500)
+        precondition(campus(Campus.team(229)) == 363)
         // Validate every image through the iOS decoder without retaining an
         // entire season of stadiums. Do this only once in the simulator suite.
         for n in locations.indices where locations[n] >= 0 {
