@@ -1629,17 +1629,18 @@ extension Desk {
                     c.cgContext.interpolationQuality = .none
                     Commentary.plate(.black).draw(in:box(0,0,CGFloat(width),18))
                 }
-                var alpha = [UInt8](repeating:0,count:width*18)
-                alpha.withUnsafeMutableBytes { bytes in
-                    let ctx = CGContext(data:bytes.baseAddress,width:width,height:18,bitsPerComponent:8,bytesPerRow:width,
-                                        space:nil,bitmapInfo:CGImageAlphaInfo.alphaOnly.rawValue)!
+                let flags = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+                var pixels = [UInt8](repeating:0,count:width*18*4)
+                pixels.withUnsafeMutableBytes { bytes in
+                    let ctx = CGContext(data:bytes.baseAddress,width:width,height:18,bitsPerComponent:8,bytesPerRow:4*width,
+                                        space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:flags)!
                     ctx.draw(image.cgImage!,in:box(0,0,CGFloat(width),18))
                 }
                 for y in 0..<18 {
                     for x in 0..<width {
                         let u = min(x,width-1-x), v = min(y,17-y)
                         let expected = u+v < 2 ? 0 : (min(u,v) < 2 || u+v == 4 ? 255:220)
-                        precondition(abs(Int(alpha[y*width+x])-expected) <= 1, "Commentary cap or tint mismatch")
+                        precondition(abs(Int(pixels[(y*width+x)*4+3])-expected) <= 1, "Commentary cap or tint mismatch")
                     }
                 }
             }

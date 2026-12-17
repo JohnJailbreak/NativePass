@@ -11,7 +11,7 @@ Browse the artwork behind the offline game. All images here open outside Xcode. 
 | [Home fields](Fields) | All 427 schools in [FBS](Fields/FBS), [FCS](Fields/FCS) and [Division II](Fields/D2). Use the [field index](Fields/index.tsv) for the team ID, exact dimensions and reference pixel hash. |
 | [Rivalries](Fields/Rivalries) · [Neutral and postseason](Fields/Neutral%20and%20Postseason) · [Shared](Fields/Shared) | Special venues, high school and bowl art. [Rain](Fields/rain_overlay.png) and [snow](Fields/snow_overlay.png) are separate layers. |
 | [Logos](Logos) | 435 source PNGs, six additional [WebP originals](Logos/WebP) with [decoded PNGs](Logos/Decoded), the [college sheet](Logos/College%20marks.png) and [end zones](Logos/End%20zones). |
-| [Uniforms](Uniforms) · [Helmets](Helmets) | 2,986 college combinations and 54,316 high school combinations. Open the [Florida State strip](Uniforms/FBS/35-Florida-State.png) to see how the variants are arranged. |
+| [Uniforms](Uniforms) · [Helmets](Helmets) · [Overlay assignments](Helmets/helmet.csv) | 2,986 college combinations and 54,316 high school combinations. Open the [Florida State strip](Uniforms/FBS/35-Florida-State.png) to see how the variants are arranged. |
 | [Sprite frames](Sprites) · [Original sheets](Atlases) | 1,324 frames across 408 named sprites. [Frame data](Atlases/frames.json) records the original rectangles, offsets and origins. Six other atlas entries are in [Other](Atlases/Other). |
 | [Interface](Interface) · [Scoreboards](Scoreboards) · [Crowd](Crowd) | Menu art, field controls, score graphics and crowd layers. |
 | [Type](Type) · [Audio](Audio) | Fonts, lettering and 25 Ogg audio files. |
