@@ -102,6 +102,10 @@ extension Desk {
             text(player.position,box(4,3,20,11),8,white,card,.left)
             photo(RosterArt.year(player.year),box(5,14,14,11),card)
             photo(RosterArt.mood(player.mood),box(50,3,11,11),card)
+            if player.kickReturner == true {
+                photo(RosterArt.returnBadge,box(41,2,7,8),card)
+                card.accessibilityHint = "Designated kick returner"
+            }
             panel(box(1,39,62,2),white,1,card).isUserInteractionEnabled = false
             text(String(player.surname.prefix(7)),box(3,42,58,12),8,white,card)
             photo(RosterArt.stars(player.rating,0xffff00),box(12,56,41,9),card)
@@ -142,7 +146,34 @@ extension Desk {
             player(i,side,season,more)
         }
         screen()
-        let heading = text(p.position+" - "+p.name.uppercased(),box(14,5,452,22),16)
+        let showKR = canEdit && p.canReturn
+        let heading = text(p.position+" - "+p.name.uppercased(),showKR ? box(59,5,362,22):box(14,5,452,22),16)
+        if showKR {
+            let tag = UIButton(frame:box(32,0,32,32))
+            let selected = p.kickReturner == true
+            tag.accessibilityLabel = "Kick returner"
+            tag.accessibilityValue = selected ? "On":"Off"
+            tag.accessibilityHint = "Use this player for kickoff and punt returns"
+            tag.isEnabled = p.eligible || selected
+            tag.alpha = tag.isEnabled ? 1:0.5
+            let art = RosterArt.returnTags[selected ? 1:0]
+            photo(art,box(9,0,15,art.size.height),tag)
+            tag.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                Audio.shared.cue("click",0.18)
+                let enabled: Bool
+                if season {
+                    enabled = DepthChart.toggleReturner(&self.program.roster,at:i)
+                    self.save()
+                } else { enabled = DepthChart.toggleReturner(&self.rosters[side],at:i) }
+                if enabled && !self.prefs.returns {
+                    self.prefs.returns = true
+                    self.savePrefs()
+                }
+                self.player(i,side,season,more)
+            },for:.touchUpInside)
+            board.addSubview(tag)
+        }
         heading.shadowColor = .black; heading.shadowOffset = CGSize(width:-2,height:2)
         symbol("arrow.left",8,232) { self.rosterPage(side,season,offset/10) }
         for d in [-1,1] {
@@ -450,6 +481,12 @@ extension Desk {
 // co_year, attitude, condition, star_rating_cb and star_rating_cbn.
 // The data table has no face IDs. Select a stable variant per name.
 enum RosterArt {
+    // spr_tag_kr (both states) and spr_hof_s frame 1, at native scale.
+    static let returnTags = [
+        UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAA8AAAAMCAYAAAC9QufkAAAAYUlEQVR4nNXR0Q2AMAgE0DvjVI6A89YRWOv8am0UmvDpfdGQRwilJB3XiWrcGraymvJTvGcNtzbq7KAhdmsgyf7OfuSz9hsCAEnOm4Q4gqsBA69gNoCS1BsrOKebpyhGkm4x3iu/XHo+FwAAAABJRU5ErkJggg==")!)!,
+        UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAA8AAAAUCAYAAABSx2cSAAAAi0lEQVR4nOWSXQ7EIAiEmU1P5RHwvHgErzX7ZJcUtPWtyU5igj8fkBGQZGlVdtXV5LNNOb0E7moh7mrnelS5q4k3sbQqpdWQ4LgDfRfX81A5qzCrnLadPcyEPxyS8FVD3rCZJync1QQAxn5mamj7CoqIAMDteGbgKsEJr8BZApDkuFiBXoP5BZsiyS849FMbbMuAxgAAAABJRU5ErkJggg==")!)!
+    ]
+    static let returnBadge = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAcAAAAICAYAAAA1BOUGAAAAP0lEQVR4nK2KwRHAIAzDbMZihDBvGCFrqS+uHO0TvXySDdDn0ElFqn3sxqVYkf+xImXb+8EAkmTbSy73jgOAB7RMHFC/SMR8AAAAAElFTkSuQmCC")!)!
     static let atlas = UIImage(data:Data(base64Encoded:"""
         iVBORw0KGgoAAAANSUhEUgAAAYAAAAF0CAYAAAAqxO6wAABtM0lEQVR42u29e3QUx502/LTAsYVjgbhjDMgSNkZCeAGRBQsRy+dYCD
         YmuzFI+MsLKOZFhMR5DbbMEbbDJl5ftERB5F1n+ZA2iUDrtYXZZGNnbS5fVl4jgdZIEIMlDFjibm66WCJBwbGp7w9Ntap7+jpT1T2a
