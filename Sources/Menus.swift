@@ -163,7 +163,7 @@ extension Desk {
         text("OWEN C (TFM)  ·  CREATOR & PROJECT LEAD\nKEE WHI  ·  DEVELOPER\nTFM AND JJ  ·  SCOREBOARDS\nRBC 27 FIELD AND COMMUNITY ROSTER TEAMS",box(30,48,420,72),9)
         frame("RETRO BOWL COLLEGE",box(22,144,436,71))
         text("NEW STAR GAMES  ·  SIMON READ\nART BY @PIXELNFL  ·  MUSIC BY HEATLEY BROS\nFIVE ACES PUBLISHING AND JOHN HOLDEN",box(30,151,420,57),9)
-        text("NATIVEPASS 0.5  ·  UNOFFICIAL SWIFT PORT",box(54,234,412,24),8,gold)
+        text("HEISMAN 27 \(GameDiagnostics.version)  ·  UNOFFICIAL SWIFT PORT",box(54,234,412,24),8,gold)
     }
     func trophies() {
         screen(); header("TROPHY ROOM") { self.home(3) }
@@ -194,7 +194,7 @@ extension Desk {
                 if p != nil {
                     key("EXPORT",box(310,y,76,26)) { self.exportSave(i) }
                     key("RESET",box(393,y,67,26),0x983134) {
-                        self.notify("Reset slot \(i+1)?","This erases this NativePass save on this device.","Reset") {
+                        self.notify("Reset slot \(i+1)?","This erases this save on this device.","Reset") {
                             do {
                                 try FileManager.default.removeItem(at:Storage.url(i)); self.slots[i] = nil; self.slotPage(senior,true)
                             } catch { self.notify("RESET FAILED",error.localizedDescription) }
@@ -205,7 +205,7 @@ extension Desk {
                 }
             }
         }
-        if manage { text("NATIVEPASS JSON  ·  IMPORT INTO AN EMPTY SLOT",box(51,231,421,30),8,dim) }
+        if manage { text("HEISMAN 27 JSON  ·  IMPORT INTO AN EMPTY SLOT",box(51,231,421,30),8,dim) }
         else { key("SAVES & BACKUPS",box(149,231,185,29)) { self.slotPage(senior,true) } }
     }
     func debugLogPage() {
@@ -236,7 +236,7 @@ extension Desk {
                 }
             }
         }
-        text("NATIVEPASS \(GameDiagnostics.version) · BUILD \(GameDiagnostics.build)",box(46,238,298,19),8,dim)
+        text("HEISMAN 27 \(GameDiagnostics.version) · BUILD \(GameDiagnostics.build)",box(46,238,298,19),8,dim)
     }
     private var logFolder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("NativePassLogExport",isDirectory:true)
@@ -292,7 +292,7 @@ extension Desk {
         do {
             let slot = try Storage.decode(Data(contentsOf:url),career:importCareer)
             try Storage.write(slot,importIndex); slots[importIndex] = slot; slotPage(importCareer,true)
-        } catch { GameDiagnostics.shared.failure("save.import",error); notify("IMPORT FAILED","Choose a NativePass JSON save for the selected mode.") }
+        } catch { GameDiagnostics.shared.failure("save.import",error); notify("IMPORT FAILED","Choose a Heisman 27 or NativePass JSON save for the selected mode.") }
     }
     func openSlot(_ i: Int) {
         current = i; prefs.slot = i; savePrefs()

@@ -1166,7 +1166,47 @@ enum OfflineChecks {
         }
         print("Both sidelines, fractional first downs, airborne end-zone punts and halftime passed")
     }
+    static func scrambleChecks() {
+        for flipped in [false,true] {
+            for hz in [30,60,120] {
+                var p = PassingDrill(live:true,yard:32,contest:true,formation:2,flipped:flipped,fraction:0.24)
+                p.select(2)
+                p.snapCPU(run:false)
+                p.control(Point(-32,0))
+                for _ in 0..<(hz*75/60) { p.advance(1/Double(hz)) }
+                p.drag(Point(300,140))
+                p.lift(Point(300,140))
+                precondition(p.carrier == -1 && p.phase == .running)
+                for loss in [5.86,4.549,7.083,0.001] {
+                    precondition(p.stoppedRun(at:p.scrimmage-20*loss,tackled:true) == .sack)
+                }
+                precondition(p.stoppedRun(at:p.scrimmage,tackled:true) == .keeper)
+                precondition(p.stoppedRun(at:p.scrimmage+1,tackled:true) == .keeper)
+                precondition(p.stoppedRun(at:p.scrimmage-20,tackled:false) == .keeper)
+                // Resume forward motion after dropping deep into the pocket.
+                p.steer(Point(32,0))
+                for _ in 0..<(hz*12) where p.phase != .dead { p.advance(1/Double(hz)) }
+                precondition(p.tackler != nil)
+                // A loose ball can bounce beyond the line before the recovery.
+                // Only test the tackle spot when it actually ends the play.
+                if p.spill != nil {
+                    precondition(p.result == .fumble || p.result == .recovered)
+                    continue
+                }
+                precondition(p.exactGain < 0 && p.result == .sack && p.whistleDuration == 2.5)
+                var game = Match()
+                game.series(32)
+                let team = game.side
+                game.resolve(p,cpuOffense:true)
+                precondition(game.stats[team].sacks == 1 && game.stats[team].sackYards == p.gained)
+                precondition(game.stats[team].carries == 0 && game.stats[team].qbRush == 0)
+                precondition(game.defenderStats(p.tackler!,team:1-team).sacks == 1)
+            }
+        }
+        print("Scramble sacks, fractional spots, QB carries and defender credit passed at 30/60/120 Hz")
+    }
     static func main() throws {
+        scrambleChecks()
         try checkReturns()
         try diagnosticsChecks()
         try checkPulseAndDive()

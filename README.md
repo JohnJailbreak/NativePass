@@ -1,8 +1,45 @@
-# NativePass 0.12.1
+<p align="center">
+  <img src="Sources/AppAssets.xcassets/AppIcon.appiconset/AppIcon.png" width="136" alt="Heisman 27 sideline icon">
+</p>
 
-An unofficial, in-progress native iOS adaptation of the offline RBC 27 game. UIKit draws the menus and SpriteKit runs the field. The app bundles the game data it uses. It can run offline.
+<h1 align="center">Heisman 27</h1>
+<p align="center"><strong>College football in pixels. Play both sides of the ball, offline.</strong><br>
+An unofficial Swift adaptation of RBC 27 for iPhone and iPad. In active development.</p>
 
-[Download the latest unsigned IPA](https://github.com/JohnJailbreak/NativePass/releases/latest) · [Build history](https://github.com/JohnJailbreak/NativePass/actions) · [Port status and source map](PORTING.md)
+<p align="center">
+  <a href="https://github.com/JohnJailbreak/NativePass/releases/latest"><img alt="Download the most recent unsigned build" src="https://img.shields.io/github/v/release/JohnJailbreak/NativePass?label=unsigned%20IPA&amp;color=217650"></a>
+  <a href="https://github.com/JohnJailbreak/NativePass/actions/workflows/ios.yml"><img alt="iOS build and tests" src="https://github.com/JohnJailbreak/NativePass/actions/workflows/ios.yml/badge.svg?branch=main"></a>
+  <img alt="iOS 16 and later" src="https://img.shields.io/badge/iOS-16%2B-25364b">
+</p>
+
+<p align="center"><a href="https://github.com/JohnJailbreak/NativePass/releases/latest"><b>Download for iOS</b></a> · <a href="#playing">Controls</a> · <a href="Sources/inspirational%20assets">Art gallery</a> · <a href="PORTING.md">Port status</a> · <a href="RELEASE.md">What's new</a></p>
+
+<p align="center">
+  <a href="Docs/Defense.png"><img src="Docs/Defense.png" alt="Texas at Florida State, with Cover 1 selected at midfield" width="49%"></a>
+  <a href="Docs/Kickoff.png"><img src="Docs/Kickoff.png" alt="Florida at Florida State, kicking off in the snow" width="49%"></a>
+</p>
+
+## Pick a game
+
+| Mode | Where to start |
+| --- | --- |
+| **Exhibition** | Choose two schools, pick uniforms and set the weather. Call plays, throw, return kicks and switch defenders. |
+| **Dynasty** | Recruit, edit the depth chart and play or simulate a season in FBS, FCS or Division II. |
+| **QB Career demo** | Take a high school senior through Signing Day. |
+
+Heisman 27 runs natively in landscape with UIKit and SpriteKit. The fields, rosters and game logic live on the device. Player movement, coverage, contact, audio and some screens still differ from RBC 27. Online head-to-head is outside the project scope.
+
+## Install or update
+
+1. Download the **unsigned IPA** from the [latest release](https://github.com/JohnJailbreak/NativePass/releases/latest). The source ZIP contains the project files.
+2. Sign the IPA for your device with your usual sideloading tool, then install on iOS 16 or newer.
+3. Updating from **NativePass**? Export your saves under **Extras → Saves & Backups** first. Install over the existing copy with the same signing identity and bundle ID. The new name and icon use the existing save format.
+
+## Explore the artwork
+
+[![Florida State home field, one of 427 college venues](Sources/inspirational%20assets/Fields/FBS/ACC/Florida%20State.png)](Sources/inspirational%20assets/Fields)
+
+Browse [427 home fields](Sources/inspirational%20assets/Fields), [school marks](Sources/inspirational%20assets/Logos), [uniform colors and previews](Sources/inspirational%20assets/Uniforms) and [individual sprite frames](Sources/inspirational%20assets/Sprites). The [gallery guide](Sources/inspirational%20assets) explains pixel checks and credits. The gallery stays outside the app bundle.
 
 ## Playing
 
@@ -46,9 +83,13 @@ Open **Roster** for a human team in Exhibition or from the season hub. Use the a
 
 **Bench** gives the next eligible teammate at that position the spot. Tap **Benched** to reverse it. **Swap** lets you choose a teammate at the same position. A missing starter gets a generic backup. The active lineup drives both team ratings and the individual movement, pursuit and blocking calculations. In Dynasty, active players earn XP from their game stats, training intensity and facilities. Season receiving totals follow individual players through swaps. Earlier saves retain anonymous receiving totals in Other / Prior. Spend 25 XP with **+** to improve a bar up to its limit.
 
-**Extras → Saves & Backups** exports NativePass JSON. Import into an empty slot of the same mode. The website uses a different save format.
+**Extras → Saves & Backups** exports JSON compatible with NativePass saves. Import into an empty slot of the same mode. The website uses a different save format.
 
-## Export a debug log
+## Troubleshooting
+
+<details>
+<summary>Export a debug log and read a play timeline</summary>
+
 
 Open **Extras → Export Debug Log → Save to Files**. Choose a location in Files. The app writes a timestamped text report you can read on Windows. The Credits button is still on Home and Play.
 
@@ -65,6 +106,8 @@ The four counters cover this session. Plays counts field setups, including pract
 | Did a save or import fail? | `SAVE` and `ERROR` for the operation and numeric code |
 
 Recording runs locally in release builds. Three rotating files retain up to 1.5 MiB on disk. If writing fails, the latest events stay in memory until you clear the log or close the app. Reports include timestamps, device display and OS details, settings, team IDs, match events and relative game gestures. They omit player and coach names, typed text, file paths, device identifiers and save contents. Nothing uploads automatically. Review the report before sharing it.
+
+</details>
 
 ## Building from Windows
 

@@ -2314,7 +2314,7 @@ struct PassingDrill {
             }
             outOfBounds = pos.y < 72 || pos.y > 408
             if landingDive || pos.y < 72 || pos.y > 408 || tackled || pos.x < 110 || runAge >= (contested ? 1200 : (live ? 300 : 66)) {
-                end(handoff || carrier == -1 ? .keeper : .complete, at: pos)
+                end(stoppedRun(at:pos.x, tackled:tackled), at:pos)
             }
             return
         }
@@ -2705,6 +2705,16 @@ struct PassingDrill {
         }
     }
 
+    // The ball-down event tests the holder and the unrounded spot even
+    // after the QB has tucked the ball. Both drive directions use +x here.
+    // Fumbles, touchdowns and interceptions resolve before this path.
+    func stoppedRun(at x: Double, tackled: Bool) -> Outcome {
+        if carrier == -1 && !handoff && !returning && tackled && !outOfBounds && x < scrimmage {
+            return .sack
+        }
+        return handoff || carrier == -1 ? .keeper : .complete
+    }
+
     private mutating func end(_ outcome: Outcome, at pos: Point? = nil) {
         wrap = nil
         phase = .dead
@@ -2721,6 +2731,21 @@ struct PassingDrill {
 
 #if DEBUG
 extension PassingDrill {
+    static func scrambleSack() -> PassingDrill {
+        var play = PassingDrill(live:true,yard:32,contest:true,formation:2)
+        play.select(2)
+        play.snapCPU(run:false)
+        play.advance(0.8)
+        play.tuck(Point(1,0))
+        play.runAge = 18
+        play.coverage[2] = Runner(play.qb.pos+Point(8,0),facing:-1)
+        let spot = play.ballSpot
+        let hit = play.contact(at:spot)
+        precondition(hit && play.carrier == -1 && spot.x < play.scrimmage)
+        play.end(play.stoppedRun(at:spot.x,tackled:hit),at:spot)
+        return play
+    }
+
     // Deterministic simulator fixture. Use the same bounds, impact, whistle
     // and replay data as a live play with a diving defender at the runner's heels.
     static func trailingHit() -> PassingDrill {
