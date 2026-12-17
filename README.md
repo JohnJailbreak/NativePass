@@ -15,7 +15,7 @@ An unofficial Swift adaptation of RBC 27 for iPhone and iPad. In active developm
 <p align="center"><a href="https://github.com/JohnJailbreak/NativePass/releases/latest"><b>Download for iOS</b></a> · <a href="#playing">Controls</a> · <a href="Sources/inspirational%20assets">Art gallery</a> · <a href="PORTING.md">Port status</a> · <a href="RELEASE.md">What's new</a></p>
 
 <p align="center">
-  <a href="Docs/Defense.png"><img src="Docs/Defense.png" alt="Texas at Florida State, lining up in Cover 3" width="49%"></a>
+  <a href="Docs/Defense.png"><img src="Docs/Defense.png" alt="Texas at Florida State, with Cover 1 selected at midfield" width="49%"></a>
   <a href="Docs/Kickoff.png"><img src="Docs/Kickoff.png" alt="Florida at Florida State, kicking off in the snow" width="49%"></a>
 </p>
 
