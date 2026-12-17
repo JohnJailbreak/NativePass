@@ -1186,13 +1186,14 @@ enum OfflineChecks {
                 // Resume forward motion after dropping deep into the pocket.
                 p.steer(Point(32,0))
                 for _ in 0..<(hz*12) where p.phase != .dead { p.advance(1/Double(hz)) }
-                precondition(p.tackler != nil && p.exactGain < 0)
-                // A live fumble takes precedence and resolves independently.
+                precondition(p.tackler != nil)
+                // A loose ball can bounce beyond the line before the recovery.
+                // Only test the tackle spot when it actually ends the play.
                 if p.spill != nil {
                     precondition(p.result == .fumble || p.result == .recovered)
                     continue
                 }
-                precondition(p.result == .sack && p.whistleDuration == 2.5)
+                precondition(p.exactGain < 0 && p.result == .sack && p.whistleDuration == 2.5)
                 var game = Match()
                 game.series(32)
                 let team = game.side
