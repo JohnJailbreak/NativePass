@@ -1,15 +1,17 @@
-name: NativePass iOS
+name: Heisman 27 iOS
 on:
   workflow_dispatch:
   push:
-    branches: [main, native-offline, field-parity]
+    branches: [main, native-offline, field-parity, heisman-27]
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,7 +45,7 @@ jobs:
           app="$RUNNER_TEMP/Smoke/Build/Products/Debug-iphonesimulator/NativePass.app"
           bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
           xcrun simctl list runtimes
-          device=$(xcrun simctl list -j devices available | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(i["udid"] for k in sorted(d,key=lambda x:("iOS-18-" not in x,x)) if "iOS-" in k for i in d[k] if i["name"].startswith("iPhone")))')
+          device=$(xcrun simctl list -j devices available | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(min((i["name"]!="iPhone 13", "iOS-18-" not in k, i["name"]!="iPhone 16", k, i["name"], i["udid"]) for k in d if "iOS-" in k for i in d[k] if i["name"].startswith("iPhone"))[-1])')
           xcrun simctl list devices available | grep "$device"
           echo "Booting $device"
           xcrun simctl bootstatus "$device" -b
@@ -60,7 +62,7 @@ jobs:
           tail -50 "$RUNNER_TEMP/stderr.log" || true
           mkdir -p "$RUNNER_TEMP/screens"
           cp "$dir"/*.png "$RUNNER_TEMP/screens/" || true
-          for shot in 03-matchup 10-field 11-defense 12-punt 13-fg 14-aim 15-coverage 16-decision 20-kickoff 21-flight 22-return 23-result 24-handoff 25-fumble 26-dive 27-miss 28-jump 29-replay; do
+          for shot in 03-matchup 10-field 11-defense 12-punt 13-fg 14-aim 15-coverage 16-decision 20-kickoff 21-flight 22-return 23-result 24-handoff 25-fumble 26-dive 27-miss 28-jump 29-replay 45-sack 66-scored 80-turnover 81-long-kickoff 82-scramble-sack; do
             if ! test -f "$dir/$shot.png"; then continue; fi
             echo "::group::Preview $shot"
             sips -Z 880 -s format jpeg -s formatOptions 75 "$dir/$shot.png" --out "$RUNNER_TEMP/preview.jpg"
@@ -73,43 +75,32 @@ jobs:
         if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v6
         with:
-          name: NativePass-simulator
+          name: Heisman-27-simulator
           path: ${{ runner.temp }}/screens
           retention-days: 7
       - name: Package unsigned app
+        id: package
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/NativePass.app"
           test -x "$app/NativePass"
-          # Create the loose icon set from the same cover the app displays.
-          python3 - "$app" <<'PY'
-          import base64, pathlib, plistlib, re, subprocess, sys, tempfile, zlib
-          app = pathlib.Path(sys.argv[1])
-          table = pathlib.Path("Sources/CollegeData.swift").read_text()
-          raw = re.search(r'let cover = unpack\(\d+, """(.*?)"""', table, re.S)[1]
-          with tempfile.TemporaryDirectory() as temp:
-              cover = pathlib.Path(temp) / "Cover.png"
-              cover.write_bytes(zlib.decompress(base64.b64decode(raw), -15))
-              icons = {"AppIcon60@2x":120, "AppIcon60@3x":180, "AppIcon76@2x~ipad":152, "AppIcon83.5@2x~ipad":167}
-              for name, size in icons.items():
-                  output = app / (name + ".png")
-                  subprocess.run(["sips", "-z", str(size), str(size), str(cover), "--out", str(output)], check=True)
-                  assert output.read_bytes().startswith(b"\x89PNG")
-          info = app / "Info.plist"
-          plist = plistlib.loads(info.read_bytes())
-          plist["CFBundleIcons"] = {"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60"]}}
-          plist["CFBundleIcons~ipad"] = {"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon76","AppIcon83.5"]}}
-          info.write_bytes(plistlib.dumps(plist, fmt=plistlib.FMT_BINARY))
-          PY
+          test -s "$app/Assets.car"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = 'Heisman 27'
+          plutil -extract CFBundleIcons.CFBundlePrimaryIcon xml1 -o - "$app/Info.plist"
+          echo "version=$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" >> "$GITHUB_OUTPUT"
+          if find "$app" \( -iname 'inspirational assets' -o -name '*.tsv' -o -name '*.ogg' \) | grep .; then
+            echo 'Unexpected reference files in app bundle'
+            exit 1
+          fi
           plutil -lint "$app/Info.plist"
           mkdir -p Payload
           ditto "$app" Payload/NativePass.app
-          ditto -c -k --keepParent Payload NativePass-unsigned.ipa
-          unzip -tq NativePass-unsigned.ipa
+          ditto -c -k --keepParent Payload Heisman-27-unsigned.ipa
+          unzip -tq Heisman-27-unsigned.ipa
       - uses: actions/upload-artifact@v6
         with:
-          name: NativePass-unsigned
-          path: NativePass-unsigned.ipa
+          name: Heisman-27-unsigned
+          path: Heisman-27-unsigned.ipa
           if-no-files-found: error
 
   release:
@@ -121,16 +112,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            RELEASE.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v7
         with:
-          name: NativePass-unsigned
+          name: Heisman-27-unsigned
           path: dist
       - name: Publish the tested IPA
         env:
+          VERSION: ${{ needs.build.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ipa=dist/NativePass-unsigned.ipa
+          ipa=dist/Heisman-27-unsigned.ipa
           test -s "$ipa"
           unzip -tq "$ipa"
           unzip -Z1 "$ipa" | grep -Fx 'Payload/NativePass.app/NativePass'
@@ -140,8 +138,17 @@ jobs:
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
           if [[ "$head_sha" != "$GITHUB_SHA" ]]; then latest=false; fi
           sha256=$(sha256sum "$ipa" | cut -d' ' -f1)
-          printf 'Unsigned iOS build. Sign the IPA for your device before installing.\n\nCommit %s\n\nSHA-256 %s\n' "$GITHUB_SHA" "$sha256" > notes.md
+          {
+            printf '**[Download Heisman 27 for iOS](%s/%s/releases/download/%s/Heisman-27-unsigned.ipa)** · iOS 16+ · Landscape\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag"
+            echo 'Sign the unsigned IPA for your device. To keep an existing save, update in place with the same signing identity and bundle ID.'
+            echo
+            if grep -Fxq "## $VERSION" RELEASE.md; then
+              awk -v heading="## $VERSION" '/^## /{active=($0==heading); next} active' RELEASE.md
+            fi
+            printf '\n[Controls and setup](https://github.com/JohnJailbreak/NativePass#playing) · [Development notes](https://github.com/JohnJailbreak/NativePass/blob/%s/PORTING.md)\n\n' "$GITHUB_SHA"
+            printf '<details><summary>Build %s · Verify download</summary>\n\nCommit `%s`\n\nSHA-256 `%s`\n\n</details>\n' "$build" "$GITHUB_SHA" "$sha256"
+          } > notes.md
           gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "NativePass build $build" \
+            --target "$GITHUB_SHA" --title "Heisman 27 v$VERSION · Build $build" \
             --notes-file notes.md --latest="$latest"
-          echo "[Download NativePass-unsigned.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/NativePass-unsigned.ipa)" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Download Heisman-27-unsigned.ipa]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/Heisman-27-unsigned.ipa)" >> "$GITHUB_STEP_SUMMARY"
