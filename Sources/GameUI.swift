@@ -866,10 +866,9 @@ extension Desk {
             mood = lineup[selected].mood
         } else if play.returning {
             let unit = DepthChart(rosters[side])
-            guard let slot = unit.kickoffSlots.first else { return }
-            let carrier = unit.starters[slot]
+            guard let carrier = unit.returnUnit.first else { return }
             name = carrier.name; mood = carrier.mood
-            if let i = DepthChart.receiverSlots.firstIndex(of:slot) {
+            if let i = unit.receivers.firstIndex(where:{ $0.id == carrier.id }) {
                 detail = "\(stats.catches[i]) REC \(stats.receiving[i]) YDS \(stats.scores[i]) TD"
             } else { detail = carrier.position }
         } else if let i = play.carrier, i >= 0 {
@@ -1658,6 +1657,20 @@ extension Desk {
             grab("38-bench"); tap("BENCHED")
             precondition(DepthChart(self.rosters[0]).starterIndices[0] == 0)
             tap("arrow.left"); tap("Previous page"); tap("Next page")
+            let oldReturns = self.prefs.returns
+            self.prefs.returns = true
+            let back = self.rosters[0].first { $0.position == "RB" && $0.eligible }!
+            tap("RB "+back.name); grab("77-kr-off")
+            tap("Kick returner"); grab("78-kr-on")
+            precondition(DepthChart(self.rosters[0]).puntReturner?.id == back.id)
+            tap("arrow.left"); grab("79-kr-roster")
+            tap("RB "+back.name); tap("BENCH")
+            precondition(DepthChart(self.rosters[0]).chosenReturner == nil)
+            tap("BENCHED")
+            precondition(DepthChart(self.rosters[0]).returnUnit.first?.id == back.id)
+            tap("Kick returner")
+            precondition(!self.rosters[0].contains { $0.kickReturner == true })
+            self.prefs.returns = oldReturns
             self.recruits(); grab("08-recruiting")
             self.office(); self.statsPage(); self.league(); self.schedulePage()
             self.program = Program(school:10001,name:"Test")
