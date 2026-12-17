@@ -1205,7 +1205,90 @@ enum OfflineChecks {
         }
         print("Scramble sacks, fractional spots, QB carries and defender credit passed at 30/60/120 Hz")
     }
+    static func passingChecks() throws {
+        for gain in [7,10,11,14,30] {
+            var match = Match(minutes:1,receive:1)
+            match.simulateKickoff(kicker:[9,9],seconds:3)
+            let cards = match.kickoffCards("Florida State",returnGain:gain)
+            precondition(cards == ["Florida State deep in their own half",
+                gain > 10 ? "That's a good return":"It's a short return","Florida State in their own half"])
+            let saved = try JSONDecoder().decode(Match.self,from:JSONEncoder().encode(match))
+            precondition(saved.side == 1 && saved.clock == 57 && saved.ball == 7+gain && saved.line == 17+gain)
+        }
+        var m = Match()
+        precondition(m.kickoffCards("Florida",returnGain:14).isEmpty)
+        m.series(40)
+        precondition(m.kickoffCards("Florida",returnGain:14) == ["Florida has it in midfield"] && m.ball == 40)
+        m.series(19)
+        precondition(m.kickoffCards("Florida",returnGain:nil).count == 1 && m.ball == 19)
+
+        // Four first breaks from the same left hash, plus an out near the boundary.
+        for (name,x,y) in [("curl",1484,245),("dig1",1404,310),("post",1615,292),
+                           ("streak",1615,340),("out1",1508,275)] {
+            let spot = Point(1500,name == "out1" ? 380:340)
+            let route = Route(points:[Point(1300,340),spot],continuesDownfield:name=="post" || name=="streak",name:name)
+            var ext = RouteExtension(), receiver = Runner(spot)
+            ext.steer(&receiver,route:route,tick:1,slot:0,formation:2,line:1300,qb:Point(1250,240),
+                      defenders:[],acceleration:0.14)
+            precondition(ext.target == Point(Double(x),Double(y)))
+            let first = ext.target
+            for tick in 2...450 {
+                ext.steer(&receiver,route:route,tick:tick,slot:0,formation:2,line:1300,qb:Point(1250,240),
+                          defenders:[],acceleration:0.14)
+                precondition((98...382).contains(ext.target!.y) && (1318...2485).contains(ext.target!.x))
+            }
+            precondition(ext.target != first && (route.continuesDownfield || ext.phase >= 3))
+        }
+        var r = Runner(Point(12,0))
+        r.velocity = Point(1,0)
+        precondition(!CatchWindow.canLeap(r,skill:4,ball:r.pos,marker:.zero))
+        r.pos.x = 11
+        precondition(CatchWindow.canLeap(r,skill:4,ball:Point(70,0),marker:.zero))
+        precondition(!CatchWindow.canLeap(r,skill:3,ball:Point(70,0),marker:.zero))
+        precondition(!CatchWindow.canLeap(r,skill:4,ball:Point(71,0),marker:.zero))
+        precondition(!CatchWindow.canLeap(r,skill:9,ball:Point(11,0),marker:nil))
+        for leaping in [true,false] {
+            let height = leaping ? 60.0:30
+            precondition(CatchWindow.inReach(height:height,leaping:leaping))
+            precondition(!CatchWindow.inReach(height:height+1,leaping:leaping))
+        }
+        for hz in [30,60,120] {
+            for mode in 0...2 {
+                var p = PassingDrill(live:true,extended:true,yard:32,contest:true,scheme:4,formation:2)
+                p.touchDown(.zero); p.drag(Point(-50,0))
+                for _ in 0..<mode { p.secondFinger() }
+                p.advance(0.4)
+                let point = Point(mode == 2 ? -36:-24,-28)
+                p.drag(point); p.lift(point,errorOverride:0)
+                for _ in 0..<(hz*3) where p.phase == .inFlight { p.advance(1/Double(hz)) }
+                precondition(p.carrier == 1 && p.catchHigh == (mode == 2))
+                precondition(p.carryPose == (mode == 2 ? .catchHigh:.run))
+                if mode == 0 { precondition(p.flight!.height > 19 && p.receivers[1].velocity.length > 0.1) }
+            }
+        }
+
+        let offense = DepthChart(Campus.roster(141)), defense = DepthChart(Campus.roster(35))
+        var medians = [Int]()
+        for level in 0...3 {
+            var sample = [Int]()
+            for n in 0..<120 {
+                let scheme = [1,2,3,2,1,0][(n/10)%6]
+                var p = PassingDrill(concept:n%103,live:true,yard:32,contest:true,difficulty:level,scheme:scheme,formation:n%10)
+                p.dress(offense:offense,defense:defense,cpuOffense:false,cpuDefense:true,difficulty:level)
+                p.touchDown(.zero); p.drag(Point(-55,0))
+                p.advance(10)
+                precondition(p.result == .sack && p.tackler != nil)
+                sample.append(p.ticks)
+            }
+            let median = sample.sorted()[60]
+            precondition(abs(median-[281,222,153,126][level]) < 18)
+            medians.append(median)
+        }
+        precondition(medians == medians.sorted(by:>))
+        print("Kickoff cards, extended routes, stride and high catches passed. Held QB medians in ticks",medians)
+    }
     static func main() throws {
+        try passingChecks()
         scrambleChecks()
         try checkReturns()
         try diagnosticsChecks()
