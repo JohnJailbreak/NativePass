@@ -383,10 +383,9 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             label.attributedText = NSAttributedString(string:label.text ?? "",attributes:[.kern:kern])
         }
         photo(cover,box(85,36,40,40))
-        text("TFM'S",box(0,19,480,12),8,0xe8c86a)
-        spaced(text("RETRO BOWL",box(135,32,270,30),24,white,nil,.left),3)
-        spaced(text("COLLEGE",box(135,60,132,21),15,white,nil,.left),2)
-        spaced(text("27",box(271,60,38,21),15,gold),2)
+        spaced(text("HEISMAN",box(135,30,188,32),24,white,nil,.left),3)
+        spaced(text("27",box(324,30,58,32),24,gold),3)
+        spaced(text("COLLEGE FOOTBALL",box(135,62,255,18),12,white,nil,.left),2)
         turf(box(0,100,480,64),board)
         let title = text("TAP TO START",box(16,100,448,64),26)
         spaced(title,2)
@@ -406,15 +405,15 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             key(s,box(54+CGFloat(i)*130,198,112,26),[0xc94f4c,0x4752c4,0xb59e65][i]) { self.community(i) }
         }
         text("SUPPORT THE GAME · JOIN THE COMMUNITY · PLAY OFFLINE",box(8,238,464,14),8,dim)
-        text("NATIVEPASS · \(GameDiagnostics.version)",box(270,255,204,12),8,dim,nil,.right)
+        text("HEISMAN 27 · \(GameDiagnostics.version)",box(270,255,204,12),8,dim,nil,.right)
     }
     func home(_ tab: Int = 0) {
         linked = false; drill = false; activeTab = tab
         let s = slots[current]?.program
         screen(s?.team.color ?? navy)
         panel(box(0,0,480,40),0,0.26)
-        photo(cover,box(12,8,24,24)); text("RBC",box(42,7,54,26),16)
-        text("27",box(101,7,34,26),16,gold)
+        photo(cover,box(12,8,24,24)); text("HEISMAN",box(42,7,101,26),14)
+        text("27",box(145,7,32,26),14,gold)
         let xs: [CGFloat] = [196,264,328,404,474]
         for (i,label) in ["HOME","PLAY","ONLINE","EXTRAS"].enumerated() {
             let b = key(label,box(xs[i],9,xs[i+1]-xs[i]-6,22),i==tab ? 0x999da5:nil) { self.home(i) }
@@ -524,7 +523,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             frame("COMMUNITY",box(244,144,222,80))
             key("KO-FI",box(256,160,198,26)) { self.community(0) }
             key("DISCORD",box(256,192,198,26)) { self.community(1) }
-            text("NATIVEPASS · \(GameDiagnostics.version)",box(236,245,193,14),8,dim,nil,.right)
+            text("HEISMAN 27 · \(GameDiagnostics.version)",box(236,245,193,14),8,dim,nil,.right)
         }
     }
 }
