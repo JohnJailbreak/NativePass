@@ -49,6 +49,8 @@ struct Athlete: Codable, Identifiable {
     var energy = 100, morale = 78, gpa = 30, xp = 0, injury = 0
     // Optional fields keep pre-0.7 dynasty and senior saves readable.
     var benched: Bool?
+    var kickReturner: Bool?
+    var canReturn: Bool { ["WR","RB","DB","S"].contains(position) }
     var upgrades: Int?
     var seasonReceiving: ReceivingLine?
     mutating func spendXP(_ index: Int) {
@@ -92,6 +94,17 @@ struct Athlete: Codable, Identifiable {
 // Keep the saved order intact. A teammate can fill only one position,
 // and only a reserve of the same position can fill an open place.
 struct DepthChart {
+    let chosenReturner: Athlete?
+    // A designated reserve can return kicks without changing the starting lineup.
+    @discardableResult
+    static func toggleReturner(_ roster: inout [Athlete],at index: Int) -> Bool {
+        guard roster.indices.contains(index) else { return false }
+        let select = roster[index].kickReturner != true
+        guard !select || (roster[index].canReturn && roster[index].eligible) else { return false }
+        for i in roster.indices { roster[i].kickReturner = nil }
+        if select { roster[index].kickReturner = true }
+        return select
+    }
     let starterIndices: [Int?]
     let starters: [Athlete]
     let cards: [Int]
@@ -100,6 +113,7 @@ struct DepthChart {
     var receivers: [Athlete] { Self.receiverSlots.map { starters[$0] } }
     var coverage: [Athlete] { Self.coverageSlots.map { starters[$0] } }
     init(_ roster: [Athlete]) {
+        chosenReturner = roster.first { $0.kickReturner == true && $0.eligible && $0.canReturn }
         var available = roster.indices.filter { roster[$0].eligible }
         let slots: [Int?] = Campus.positions.map { pos in
             guard let j = available.firstIndex(where:{ roster[$0].position == pos }) else { return nil }

@@ -1083,6 +1083,89 @@ enum OfflineChecks {
         precondition(punt.outcome == .tackled && punt.dive == 0)
         print("Checked possession boundaries, saved rotation and punt return motion")
     }
+    static func returnSelection() throws {
+        var team = Campus.roster(141)
+        let before = try JSONEncoder().encode(team)
+        precondition(!String(decoding:before,as:UTF8.self).contains("kickReturner"))
+        team = try JSONDecoder().decode([Athlete].self,from:before)
+        let rb = team.firstIndex { $0.position == "RB" }!
+        let wr = team.firstIndex { $0.position == "WR" }!
+        let safety = team.firstIndex { $0.position == "S" }!
+        let qb = team.firstIndex { $0.position == "QB" }!
+        for i in team.indices { team[i].traits = [4,4,3,6] }
+        team[rb].traits = [6,7,9,8]; team[wr].traits = [8,4,9,8]
+        let auto = DepthChart(team)
+        precondition(auto.returnUnit.first?.id == team[wr].id && auto.puntReturner?.id == team[rb].id)
+        precondition(!DepthChart.toggleReturner(&team,at:qb))
+        precondition(DepthChart.toggleReturner(&team,at:wr))
+        precondition(DepthChart.toggleReturner(&team,at:safety))
+        precondition(team.filter { $0.kickReturner == true }.count == 1)
+        let chosen = team[safety].id
+        let saved = try JSONEncoder().encode(team)
+        team = try JSONDecoder().decode([Athlete].self,from:saved)
+        let selected = DepthChart(team)
+        let unit = selected.returnUnit
+        precondition(unit.first?.id == chosen && selected.puntReturner?.id == chosen)
+        precondition(Set(unit.map { $0.id }).count == unit.count)
+        var live = PassingDrill(live:true,yard:25,contest:true)
+        live.dressKickoff(selected,auto)
+        let acceleration = 0.062 + 0.0058*3
+        precondition(live.returnAcceleration == acceleration)
+        var flight = SpecialTeams(punt:true,yard:20,skill:8,strength:7,difficulty:1,cpu:true)
+        flight.assignKickers(auto,selected)
+        for _ in 0..<300 where flight.phase != .returning { flight.tick() }
+        flight.tick()
+        precondition(flight.phase == .returning && abs(flight.carrier.velocity.x+acceleration*0.94) < 1e-8)
+        for penalty in 0...2 {
+            var limited = team
+            if penalty == 0 { limited[safety].benched = true }
+            if penalty == 1 { limited[safety].injury = 1 }
+            if penalty == 2 { limited[safety].gpa = 19 }
+            let fallback = DepthChart(limited)
+            precondition(fallback.returnUnit.first?.id == team[wr].id && fallback.puntReturner?.id == team[rb].id)
+        }
+        team.append(Athlete(name:"Reserve",position:"RB",year:1,traits:[1,1,1,1],ceiling:[4,4,4,4]))
+        let end = team.count-1
+        precondition(DepthChart.toggleReturner(&team,at:end))
+        let id = team[end].id
+        precondition(DepthChart(team).returnUnit.first?.id == id && DepthChart(team).starters[1].id != id)
+        team.swapAt(rb,end)
+        precondition(DepthChart(team).puntReturner?.id == id)
+        precondition(!DepthChart.toggleReturner(&team,at:rb) && DepthChart(team).chosenReturner == nil)
+        print("Shared kick and punt returner, role tie breaks, reserves, swaps, eligibility and old saves passed")
+    }
+    static func sidelinePunts() {
+        for sign in [-1.0,1.0] {
+            for spot in [27,47,83] {
+                var k = SpecialTeams(punt:true,yard:spot,skill:10,strength:10,difficulty:1)
+                k.tap(k.coverage[0]); k.aim = -sign*(spot == 47 ? 99:225); k.tap(); k.power = 55; k.tap()
+                var previous = k.ball
+                for _ in 0..<310 where k.phase != .done {
+                    previous = k.ball; k.tick()
+                }
+                precondition(abs(previous.y-240) <= 168 && abs(k.ball.y-240) >= 168)
+                precondition(k.outcome == .out && k.height > 1 && k.ball.x == k.ball.x.rounded())
+                precondition(k.velocity.length == 0 && k.vertical == 0)
+                let end = k.ball, elapsed = k.liveTicks
+                k.tick(); precondition(k.liveTicks == elapsed && (k.ball-end).length == 0)
+                var game = Match(receive:0)
+                game.series(spot); game.downs = 4; game.resolveKick(k)
+                precondition(game.side == 1 && game.downs == 1 && game.hashOffset == sign*60)
+                precondition(game.stats[0].punts == 1 && game.score == [0,0])
+                if spot >= 47 {
+                    precondition(end.x > 2300 && game.exactBall == 1 && game.exactLine == 11)
+                } else {
+                    let yards = (2300-end.x)/20
+                    precondition(yards != yards.rounded() && game.exactBall == yards && game.exactLine == yards+10)
+                }
+                var halftime = Match(receive:1)
+                halftime.series(spot); halftime.quarter = 2; halftime.clock = 1
+                halftime.resolveKick(k)
+                precondition(halftime.stage == .receive && halftime.quarter == 3 && halftime.hashOffset == nil)
+            }
+        }
+        print("Both sidelines, fractional first downs, airborne end-zone punts and halftime passed")
+    }
     static func main() throws {
         try checkReturns()
         try diagnosticsChecks()
@@ -1093,6 +1176,7 @@ enum OfflineChecks {
         try gameplayChecks(); exhibition()
         liveChecks()
         checkBallSkills(); specialTeams(); try kickoffChecks()
+        try returnSelection(); sidelinePunts()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {
             let source = CGImageSourceCreateWithData(data as CFData,nil)!
