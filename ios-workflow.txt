@@ -8,8 +8,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 20
+    runs-on: macos-15-intel
+    timeout-minutes: 25
     outputs:
       version: ${{ steps.package.outputs.version }}
     steps:
@@ -35,7 +35,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - name: Exercise the native screens in an iPhone simulator
         if: github.ref != 'refs/heads/main'
-        timeout-minutes: 11
+        timeout-minutes: 16
         run: |
           set -euo pipefail
           echo "Building the simulator app"
@@ -54,7 +54,7 @@ jobs:
           echo "Launching the offline smoke checks"
           xcrun simctl launch --stdout="$RUNNER_TEMP/stdout.log" --stderr="$RUNNER_TEMP/stderr.log" "$device" "$bundle" -OfflineSmoke
           dir=$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents
-          for attempt in {1..100}; do
+          for attempt in {1..160}; do
             if test -f "$dir/smoke-ok.txt"; then break; fi
             sleep 1
           done
