@@ -1,6 +1,6 @@
 # NativePass porting notes
 
-**Current release** — [0.12.0, build 50.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-50.1). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [0.12.1, build 52.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-52.1). This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -135,11 +135,15 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 
 ## Session log
 
-### December 16, 2026 · NativePass 0.12.1 · bundle 14
+### December 16, 2026 · NativePass 0.12.1 · build 52.1 · bundle 14
 
 - Resumed on main `46e4247` after verifying build 50.1. Added the supplied KR tag at (32, 0) on RB, WR, DB and safety profiles in Exhibition and Dynasty. Tapping a second player transfers both roles. Tapping the same tag clears it. Picking one enables kick returns in the existing shared preferences. The profile is available immediately without the original tutorial gate. QB Career has no selector.
 - An optional player flag travels with the athlete through swaps and Dynasty saves. The receiver ribbon, kickoff acceleration, star count and punt acceleration use the same pick. Benching, injury or academic ineligibility temporarily restores automatic selection. Exhibition edits last for the active roster. Keep the selected returner out of duplicate assignments. The other specialists and AI coverage are still approximate.
 - Untouched airborne punts stop on the first step strictly outside the boundary. Use the rounded room coordinate and the 1–99 clamp even beyond the goal line. In-bounds touchbacks still go to the 20. Preserve fractional marks and the return hash for the new series. Test both sidelines from the 27, 47 and a synthetic 83, including halftime and a second tick after the whistle. This does not change the live kickoff gesture or fix all punt collisions.
+- Local Swift tests covered both returners, old rosters, swaps, reserves, eligibility, first downs and the two sideline outcomes. Repeated the 3,416-punt sweep and all 427 kickoff pairs. A separate sweep across two teams, 11 spots, three hashes, nine aim angles and four strengths gave 996 catches, 76 touchbacks and 1,304 airborne sideline exits. Of those exits, eight were beyond the goal and 1,284 kept a fractional spot. These scripted cases do not estimate game frequencies. Separately, all 3,416 eligible player selections across 427 college rosters produced the same designated athlete on both returns. The build 50.1 model wrote a synthetic 24-player Dynasty and a third-down save at the 14.25. The updated model decoded and re-encoded identical JSON values, then preserved a new selection on another reload. No personal saves were used.
+- [Run 51](https://github.com/JohnJailbreak/NativePass/actions/runs/49973852337) at [c71baf3](https://github.com/JohnJailbreak/NativePass/commit/c71baf3ffc7b1f7173de75dbdba3ca10ed584b36) passed gameplay, seasons, device compilation and the iPhone 16 Pro simulator suite. The job produced 79 screenshots. Inspected KR off, KR on and the roster marker along with return and LOUD screens. The simulator exercised selection, temporary benching, restoration and clearing. The LOUD hold remains synthetic. The cause of the reported physical-device relaunch is still unconfirmed.
+- [PR 12](https://github.com/JohnJailbreak/NativePass/pull/12) merged at [ed072d2](https://github.com/JohnJailbreak/NativePass/commit/ed072d2b3bbbaa2116192036e286d277e66deb32). [Run 52](https://github.com/JohnJailbreak/NativePass/actions/runs/49975028596) repeated the model suites and device build on main, then published [build 52.1](https://github.com/JohnJailbreak/NativePass/releases/tag/build-52.1). Verified the downloaded unsigned arm64 IPA, version 0.12.1 (14), 16,581,910 bytes, SHA-256 `aa1569dc729094b669b84b83655aa35802a65a4a7c3e23079dafe03783ea71e0`. Its 30 unpacked files matched the tested release configuration byte for byte. All 484 field images matched the reference RGBA data and 59 venue checks passed.
+- Next, try a slow and fast KR with identical gestures in both directions on iPhone 13 with iOS 17.0. Compare punt pursuit, collisions, camera tracking, transition timing and the LOUD interruption case from the 0.12.0 notes. Confirm the KR tag with long names and a restored Dynasty. The supplied footage does not show finger contacts. First-use explanation, individual coverage assignments, physical swipe feel and pixel parity are still open.
 
 ### December 16, 2026 · NativePass 0.12.0 · build 50.1 · bundle 13
 
