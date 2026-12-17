@@ -1243,7 +1243,7 @@ final class GameDiagnostics: @unchecked Sendable {
         try queue.sync {
             let now = Date()
             let report = """
-            NativePass debug log v1 | \(Self.version) (\(Self.build)) | \(utc.string(from:now))
+            Heisman 27 debug log v1 | \(Self.version) (\(Self.build)) | \(utc.string(from:now))
             Current session since \(session) | events=\(sequence) plays=\(plays) errors=\(errors) gapsOver50ms=\(slowFrames)
             \(context)
             Last resolved state | \(lastResult.isEmpty ? "none this session":lastResult)
@@ -1262,7 +1262,7 @@ final class GameDiagnostics: @unchecked Sendable {
             data.append(fallback)
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             let stamp = utc.string(from:now).replacingOccurrences(of:":",with:"-")
-            let url = folder.appendingPathComponent("NativePass-Debug-\(stamp).txt")
+            let url = folder.appendingPathComponent("Heisman-27-Debug-\(stamp).txt")
             try data.write(to:url,options:.atomic)
             return url
         }

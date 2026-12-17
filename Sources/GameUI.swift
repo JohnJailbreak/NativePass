@@ -182,6 +182,12 @@ private enum MessageArt {
 // pixels have alpha 220/255. Tint with the selected end-zone palette.
 private enum Commentary {
     static let backing = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASUlEQVR42u2TsREAIAgDE1Zh/5GcBRvxkEqxJVWKfLonVszM8BCSBACpwJFhgsclr16kAB9bwWf6oA/ygT5we8uqTG6kRDUrOk/bqBcao6QpkQAAAABJRU5ErkJggg==")!)!
+    // The 16×16 sprite has 3 px caps on every side. Keep these in sprite
+    // units before the board transform, including the translucent inner step.
+    static func plate(_ tint: UIColor) -> UIImage {
+        backing.withTintColor(tint,renderingMode:.alwaysOriginal)
+            .resizableImage(withCapInsets:UIEdgeInsets(top:3,left:3,bottom:3,right:3),resizingMode:.stretch)
+    }
     private static let endZones: [Int:Int] = [
         32:0xbc9b6a, 33:0xf56600, 34:0x003087, 35:0xceb888,
         36:0xb3a369, 37:0xad0000, 38:0x005030, 39:0xcc0000,
@@ -1012,7 +1018,7 @@ extension Desk {
     func banner(_ caption: String,_ color: Int = 0) {
         let label = FieldType.label(caption,shadow:true)
         let w = min(CGFloat(440),label.bounds.width+16)
-        let banner = UIImageView(image:Commentary.backing.withTintColor(rgba(color),renderingMode:.alwaysOriginal))
+        let banner = UIImageView(image:Commentary.plate(rgba(color)))
         banner.frame = box(240-w/2,127,w,17.6)
         banner.layer.magnificationFilter = .nearest; banner.layer.minificationFilter = .nearest
         board.addSubview(banner)
@@ -1614,6 +1620,29 @@ extension Desk {
                 precondition(b?.isEnabled == true,"Missing "+label)
                 b?.sendActions(for:.touchUpInside)
             }
+            precondition(Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String == "Heisman 27")
+            precondition(Bundle.main.object(forInfoDictionaryKey:"CFBundleIcons") != nil)
+            for width in [68,156,213] {
+                let f = UIGraphicsImageRendererFormat()
+                f.scale = 1
+                let image = UIGraphicsImageRenderer(size:CGSize(width:CGFloat(width),height:18),format:f).image { c in
+                    c.cgContext.interpolationQuality = .none
+                    Commentary.plate(.black).draw(in:box(0,0,CGFloat(width),18))
+                }
+                var alpha = [UInt8](repeating:0,count:width*18)
+                alpha.withUnsafeMutableBytes { bytes in
+                    let ctx = CGContext(data:bytes.baseAddress,width:width,height:18,bitsPerComponent:8,bytesPerRow:width,
+                                        space:nil,bitmapInfo:CGImageAlphaInfo.alphaOnly.rawValue)!
+                    ctx.draw(image.cgImage!,in:box(0,0,CGFloat(width),18))
+                }
+                for y in 0..<18 {
+                    for x in 0..<width {
+                        let u = min(x,width-1-x), v = min(y,17-y)
+                        let expected = u+v < 2 ? 0 : (min(u,v) < 2 || u+v == 4 ? 255:220)
+                        precondition(abs(Int(alpha[y*width+x])-expected) <= 1, "Commentary cap or tint mismatch")
+                    }
+                }
+            }
             grab("01-title"); self.home(); grab("02-home")
             tap("EXTRAS"); grab("69-extras"); tap("Export Debug Log"); grab("70-debug-log")
             let cancelled = try! self.prepareDebugLog(), cancelledFile = self.logFile!
@@ -1696,6 +1725,12 @@ extension Desk {
                         self.banner("Scored!",Commentary.color(Campus.team(35),home:true))
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
                             grab("66-scored")
+                            self.stagePage(1300)
+                            self.banner("Florida turn it over")
+                            grab("80-turnover")
+                            self.stagePage(1300)
+                            self.banner("Durkin kicks off for Florida",0x0021a5)
+                            grab("81-long-kickoff")
                             self.scene.play(PassingDrill(live:true,yard:32,contest:true),side:0,defense:false,line:42,labels:[],steer:false)
                             self.screen(navy,field:true); self.scoreBug()
                             self.board.addSubview(self.pulseMeter)
@@ -1854,6 +1889,9 @@ extension Desk {
                     sack.select(2); sack.snapCPU(run:false); sack.advance(12)
                     precondition(sack.result == .sack)
                     showResult(sack,"SACKED!","45-sack") {
+                        showResult(.scrambleSack(),"SACKED!","82-scramble-sack",pickSixScreen)
+                    }
+                    func pickSixScreen() {
                         self.match.series(5)
                         var td = PassingDrill(live:true,yard:5,contest:true,formation:2)
                         td.select(2); td.snapCPU(run:false)
