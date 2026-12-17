@@ -60,14 +60,17 @@ extension PassingDrill {
         }
         let line = Array(defense.starters[11...14])
         let rush = line.map { FieldRatings.band("DL",$0.traits[2])*(cpuDefense ? cpu:1) }
-        // Keep the existing pocket clock. Better individual matchups
-        // extend it a few frames, weak tackles can give up earlier pressure.
+        // Keep the run and CPU timing separate from human pass protection.
         let matchups = [6,7,9,10].enumerated().map { j,slot -> Int in
             let a = offense.starters[slot].traits, b = line[j].traits
             return 2*(a[0]+a[1]-b[0]-b[1])
         }
         func contact(_ player: Athlete, cpuSide: Bool) -> ContactRating {
             ContactRating(player.position,player.traits[1],player.traits[0],factor:cpuSide ? cpu:1)
+        }
+        let protection = [6,7,9,10].enumerated().map { j,slot -> PassBlock in
+            let ol = offense.starters[slot].traits
+            return PassBlock(skill:ol[0],power:ol[1],defender:contact(line[j],cpuSide:cpuDefense),level:difficulty)
         }
         let reads = shell.map { p in
             let scale = cpuDefense ? cpu:1
@@ -76,7 +79,8 @@ extension PassingDrill {
         }
         let rates = FieldRatings(acceleration:running,stamina:backs.map { FieldRatings.curve($0.traits[3]) },
                                  defending:pursuit,tackle:shell.map { $0.traits[1] },
-                                 rush:rush,matchup:matchups,cpuCatching:cpuOffense,qbSpeed:FieldRatings.curve(backs[0].traits[2]),
+                                 rush:rush,matchup:matchups,protection:protection,cpuCatching:cpuOffense,
+                                 qbSpeed:FieldRatings.curve(backs[0].traits[2]),
                                  offenseContact:backs.map { contact($0,cpuSide:cpuOffense) },
                                  defenseContact:(shell+line).map { contact($0,cpuSide:cpuDefense) },
                                  receiving:offense.receivers.map { $0.traits[0] },
@@ -367,6 +371,18 @@ struct Match: Codable {
         }
         record("KICKOFF  TO THE " + String(spot))
         series(spot); runClock(seconds); finishClock()
+    }
+
+    // Commentary stages 7 → 8 → 7. Settle the spot once, before saving or
+    // showing any UI. Advancing the cards never advances the clock or ball.
+    mutating func kickoffCards(_ team: String, returnGain: Int?) -> [String] {
+        guard stage == .scrimmage, !ot else { return [] }
+        let first = possessionText(team)
+        guard let roll = returnGain, exactBall < 40 else { return [first] }
+        let yards = min(30,max(7,roll))
+        record("KICK RETURN  " + String(yards) + " YD")
+        startSeries(exactBall+Double(yards))
+        return [first, yards > 10 ? "That's a good return":"It's a short return", possessionText(team)]
     }
 
     // A live timeout belongs to the current snap. Debit it on touch so
