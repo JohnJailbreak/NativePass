@@ -1,5 +1,17 @@
 # Heisman 27 release notes
 
+## 0.14.0
+
+### What changed
+
+- Fixed a crash when the crowd reacted to a sack. The **SACKED!** strip now leads into the next down.
+- Simulated kickoffs before live play show where the return started, how it went and where the drive begins. Tap to advance one card at a time.
+- Pass rushers can shed their blocks sooner. Pressure depends on the matchup, difficulty and stadium noise.
+- Wide receivers and tight ends keep working after the last cut. Look for a second break, a comeback or a route continuing deep.
+- Receivers can catch in stride. A jump now depends on the pass trajectory, the receiver's skill and where they meet the ball.
+
+Existing saves carry forward. Pressure and receiver movement are still being tuned across teams and difficulties.
+
 ## 0.13.0
 
 ### What changed
