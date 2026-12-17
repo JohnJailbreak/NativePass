@@ -1883,7 +1883,20 @@ extension Desk {
                             precondition(band?.subviews.first?.accessibilityLabel == expected)
                             precondition(band?.bounds.height == (p.pickSix ? 55:40))
                             self.scene.validateSprites()
-                            grab(file); next()
+                            guard p.result == .sack, let title = band?.subviews.first else {
+                                grab(file); next(); return
+                            }
+                            // Smoke captures must show the bright phase. Validate the live
+                            // flash first, then let the simulator paint its resting opacity.
+                            if !UIAccessibility.isReduceMotionEnabled {
+                                let wave = title.layer.animation(forKey:"pulse") as? CAKeyframeAnimation
+                                precondition(wave?.values?.count == 31)
+                                title.layer.removeAnimation(forKey:"pulse")
+                            }
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.12) {
+                                precondition(title.window != nil && title.layer.opacity == 1)
+                                grab(file); next()
+                            }
                         }
                     }
                     var sack = PassingDrill(live:true,yard:32,contest:true,formation:2)
