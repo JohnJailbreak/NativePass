@@ -892,8 +892,7 @@ final class FieldScene: SKScene, ObservableObject {
                 showPlayer(n,r.pos,"wrestle",frame:t/15)
             } else if model.carrier == i {
                 showCarrier(n,r,down:down || spilled,age:fallAge)
-            } else if air && (model.landing-r.pos).length < 24, let f = model.flight,
-                      f.vertical < 0 && f.height <= 48 && f.height > 19 {
+            } else if air && model.leaping(i), let f = model.flight {
                 showPlayer(n,r.pos,"jump_catch",frame:f.height > 34 ? 0:1,facing:r.facing)
             } else {
                 let pose = ready || r.velocity.length < 0.13 || dead ? "stand":"run"
