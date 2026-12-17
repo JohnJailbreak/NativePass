@@ -4,10 +4,25 @@ extension DepthChart {
     // Match kickoff.js eligibility and tie order. Empty depth-chart slots
     // have synthetic ratings, but must not get a visible roster star.
     var kickoffSlots: [Int] {
-        let roles = ["RB","WR","TE","OLB","MLB","LB","DB","S"]
+        orderedSlots(["RB","WR","TE","OLB","MLB","LB","DB","S"],by:[2,3,0,1])
+    }
+    var returnUnit: [Athlete] {
+        var unit = kickoffSlots.map { starters[$0] }
+        if let chosen = chosenReturner {
+            unit.removeAll { $0.id == chosen.id }
+            unit.insert(chosen,at:0)
+        }
+        return unit
+    }
+    var puntReturner: Athlete? {
+        // punt.js ranks strength before skill and uses a narrower fallback pool.
+        if let chosen = chosenReturner { return chosen }
+        return orderedSlots(["WR","RB","DB"],by:[2,3,1,0]).first.map { starters[$0] }
+    }
+    private func orderedSlots(_ roles: [String],by traits: [Int]) -> [Int] {
         return starters.indices.filter { starterIndices[$0] != nil && roles.contains(starters[$0].position) }
             .sorted { a,b in
-                for index in [2,3,0,1] {
+                for index in traits {
                     let left = starters[a].traits[index], right = starters[b].traits[index]
                     if left != right { return left > right }
                 }
@@ -18,11 +33,10 @@ extension DepthChart {
 
 extension PassingDrill {
     mutating func dressKickoff(_ receiving: DepthChart,_ kicking: DepthChart) {
-        let slots = receiving.kickoffSlots
+        let slots = receiving.returnUnit
         returnStars = min(11,slots.count)
         coverageStars = min(11,kicking.kickoffSlots.count)
-        guard let first = slots.first else { return }
-        let runner = receiving.starters[first]
+        guard let runner = slots.first else { return }
         returnAcceleration = 0.062+0.0058*Double(runner.traits[2])
         strengths[5] = runner.traits[1]
     }
@@ -629,8 +643,7 @@ struct SpecialTeams {
         for i in 0..<3 {
             specialistSpeed[i] *= 0.78+0.044*Double(runners[i].traits[2])
         }
-        let best = receiving.kickoffSlots.first { ["WR","RB","DB"].contains(receiving.starters[$0].position) }
-            .map { receiving.starters[$0].traits[2] } ?? 5
+        let best = receiving.puntReturner?.traits[2] ?? 5
         returnSpeed = 2.5*(0.78+0.044*Double(best))
         returnAcceleration = 0.062+0.0058*Double(best)
     }
@@ -751,8 +764,12 @@ struct SpecialTeams {
                 let delta = landing-returner
                 returner = returner + delta.unit*min(2.7,delta.length)
                 chase()
-                if abs(ball.y-240) >= 168 {
-                    if ball.x >= 2300 { finish(.touchback) } else { finish(.out) }
+                // punt.js latches the first flight sample strictly outside the
+                // sideline before testing the end zone. No kickoff OOB penalty.
+                if abs(ball.y-240) > 168 {
+                    ball = Point(ball.x.rounded(),ball.y.rounded())
+                    velocity = .zero; vertical = 0
+                    finish(.out)
                 } else if height <= 1 {
                     height = 1; ball = landing
                     if ball.x >= 2300 { finish(.touchback) }
@@ -853,10 +870,16 @@ extension Match {
         stats[side].punts = (stats[side].punts ?? 0)+1
         record("PUNT  \(k.yards) NET YD  " + k.resultText)
         runClock(max(4,k.liveTicks/60))
-        let yard = Int(((2300-k.ball.x)/20).rounded())
-        change(result == .touchback ? 20:max(1,yard))
+        // The next series is measured from the receiving goal. Keep the
+        // fractional mark for the line to gain and the receiving hash.
+        let mark = result == .touchback ? 20.0:min(99,max(1,(2300-k.ball.x)/20))
+        change(Int(mark))
+        if !ot && result != .touchdown { startSeries(mark) }
         if result == .touchdown { touchdown() }
         finishClock()
+        if !ot && stage == .scrimmage && result != .touchback {
+            hashOffset = min(60,max(-60,k.ball.y-240))
+        }
     }
 }
 
