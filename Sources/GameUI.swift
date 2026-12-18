@@ -778,7 +778,7 @@ extension Desk {
             model.dressKickoff(offense,defense)
             let leg = defense.starters[22].traits
             model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
-                              aim:Int.random(in:-100...100)-9,edge:edge)
+                              aim:Int.random(in:-100...100)-9,edge:edge,reversed:leftward)
         }
         passed = false; stopAtWhistle = false
         scene.leftward = leftward
@@ -2330,7 +2330,14 @@ extension Desk {
                             precondition(self.scene.result.returning)
                             precondition(!self.board.subviews.contains { $0.accessibilityLabel == "Touchback" })
                             self.scene.validateSprites(); grab("22-return")
-                            afterRender({ self.scene.endPlay && !self.playing }) {
+                            var captured = false
+                            afterRender({
+                                if !captured && self.scene.result.returnYards >= 8 {
+                                    captured = true
+                                    grab("103-escort")
+                                }
+                                return self.scene.endPlay && !self.playing
+                            }) {
                                 precondition(self.scene.result.returnYards > 0)
                                 grab("23-result")
                                 let received = self.scene.result

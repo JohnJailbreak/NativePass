@@ -36,6 +36,8 @@ extension PassingDrill {
         let slots = receiving.returnUnit
         returnStars = min(11,slots.count)
         coverageStars = min(11,kicking.kickoffSlots.count)
+        escortTraits = slots.dropFirst().prefix(10).map { $0.traits }
+        pursuitTraits = kicking.kickoffSlots.prefix(10).map { kicking.starters[$0].traits }
         guard let runner = slots.first else { return }
         returnAcceleration = 0.062+0.0058*Double(runner.traits[2])
         strengths[5] = runner.traits[1]

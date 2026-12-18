@@ -1,5 +1,14 @@
 # Heisman 27 release notes
 
+## 0.17.0
+
+### Team selection, returns and pass coverage
+
+- See all 16 SEC teams in one grid. College and NFL cards show team colors, marks and blue and red star ratings under the away or home heading.
+- In NFL, tap the gold AFC or NFC button to switch conferences. The two team logos above the matchup have been removed.
+- On kickoff returns, blockers move toward the landing point, then escort the returner and pick up nearby opponents. They can release, recover and block again.
+- Corners follow short routes in all five coverages. Underneath defenders adjust to crossing routes before the throw, and safeties react to deep threats.
+
 ## 0.16.0
 
 ### NFL Exhibition

@@ -5,6 +5,16 @@ import ImageIO
 
 @main
 enum OfflineChecks {
+    // The release-mode Swift runtime can terminate on a precondition without
+    // printing a stack. Keep the failing fixture location in the Actions log.
+    static func precondition(_ passed: Bool, _ message: String = "", line: Int = #line) {
+        if !passed {
+            let note = "Offline.swift:\(line) failed \(message)\n"
+            FileHandle.standardError.write(Data(note.utf8))
+            fatalError(note)
+        }
+    }
+
     static func checkBallSkills() {
         // Midpoint sampling covers the shipped tables without random failures.
         let expected = [
@@ -561,7 +571,16 @@ enum OfflineChecks {
         precondition(FieldRatings.curve(6) == 6 && abs(FieldRatings.curve(10)-8.0833333) < 0.00001)
         precondition(FieldRatings.band("WR",9) > FieldRatings.band("TE",9))
         precondition(abs(FieldRatings.cpuFactor(2,secondary:true)-1.15) < 0.00001)
-        var field = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4)
+        // The straight-line coast measurement needs the MLB and QB on
+        // the same hash. Spread Gun now follows the offset RB before the snap.
+        var field = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4,formation:3)
+        precondition(field.coverage[2].pos.y == field.qb.pos.y)
+        var angled = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4)
+        let gap = abs(angled.coverage[2].pos.y-angled.qb.pos.y)
+        precondition(gap == 58)
+        angled.select(2); angled.snapCPU(run:false,release:180)
+        angled.releaseControl(Point(-24,0)); angled.advance(47.0/60)
+        precondition(angled.coast == 0 && abs(angled.coverage[2].pos.y-angled.qb.pos.y) < gap)
         field.dress(offense:chart,defense:changed,cpuOffense:true,cpuDefense:false,difficulty:1)
         precondition(field.athletes != nil)
         let wr = chart.receivers[0]
@@ -840,6 +859,73 @@ enum OfflineChecks {
         }
         precondition(times == [68,68,68])
         print("Clock, coverage history, disguise, blitz and live CPU reads at 30/60/120 Hz passed",times)
+    }
+
+    static func returnAndCoverageChecks() {
+        var kick = Kickoff(strength:4,skill:5,power:42,aim:0)
+        let runner = Runner(Point(300,240))
+        kick.received = runner.pos
+        var unit = Kickoff.lanes.map { Runner(Point(1610,$0),facing:-1) }
+        unit.append(Runner(Point(1640,240),facing:-1))
+        var motion = [DefenderMotion](repeating:DefenderMotion(),count:11)
+        func step(_ tick: Int) {
+            kick.cover(&unit,motion:&motion,runner:runner,landing:runner.pos,ticks:tick,level:1)
+            let occupied = kick.partner.filter { $0 >= 0 }
+            precondition(Set(occupied).count == occupied.count)
+        }
+        let start = kick.blockers[0].pos
+        unit[6].pos = start+Point(9,0)
+        step(2)
+        precondition(kick.partner[0] == 6)
+        unit[6].pos = start+Point(160,0)
+        step(3)
+        precondition(kick.partner[0] == -1 && kick.blockers[0].pos.x < start.x)
+        unit[3].pos = kick.blockers[0].pos+Point(-6,0)
+        step(4)
+        precondition(kick.partner[0] == 3)
+        for tick in 5...98 { step(tick) }
+        precondition(kick.down[0] > 0 && kick.partner[0] == -1)
+        for tick in 99...210 { step(tick) }
+        precondition(kick.down[0] == 0 && kick.blockers[0].pos.x < start.x-5)
+        precondition(kick.escort(0,Point(1100,240)) == Point(1380,320))
+        kick.reversed = true
+        precondition(kick.escort(0,Point(1101,240)) == Point(1003,320))
+
+        // Spread Gun at midfield. The native room has Y = 540 - reference Y.
+        var receivers = [Point(1280,394),Point(1280,154),Point(1290,286),Point(1280,104),Point(1180,182)].map { Runner($0) }
+        var map = PassAssignments()
+        map.install(receivers.map { $0.pos },middle:240,scheme:2,concept:0)
+        precondition(map.primary == [0,3,4,-1,2,1,-1])
+        precondition(map.zone(4,2,1300).point == Point(1340,330))
+        precondition(map.zone(2,3,1300).point.x == 1360)
+        receivers[2].pos.y -= 17
+        precondition(!map.needsRefresh(receivers))
+        receivers[2].pos.y -= 1
+        precondition(map.needsRefresh(receivers))
+        receivers[2].pos.y = 154
+        receivers[1].pos.y = 286
+        map.install(receivers.map { $0.pos },middle:240,scheme:3,concept:0)
+        precondition(map.primary[4] == 1 && map.primary[5] == 2)
+        let shallow = map.target(5,call:3,line:1300,pos:Point(1340,145),players:receivers)
+        precondition(shallow.0 == Point(1350,154) && shallow.1 == 0.98)
+        receivers[0].pos = Point(1480,380)
+        receivers[0].velocity = Point(2,0)
+        map.read(receivers,call:2,line:1300)
+        precondition(map.help[6] == 0 && map.help[3] == -1)
+        let help = map.target(6,call:2,line:1300,pos:Point(1470,340),players:receivers)
+        precondition(help.0.x == 1542 && help.0.y > 324)
+        precondition(PassAssignments.force(6.99,cap:0.82) == 0 && PassAssignments.force(18,cap:0.82) == 0.5)
+        for call in 0...4 {
+            var play = PassingDrill(concept:5,live:true,yard:40,contest:true,scheme:call)
+            play.touchDown(.zero); play.drag(Point(-55,0))
+            play.advance(1.5)
+            precondition(play.phase == .aiming)
+            for i in 0...1 {
+                let mark = play.receivers[play.assignments.primary[i]].pos
+                precondition(play.coverage[i].pos.x-mark.x < 120,"Corner abandoned short route")
+            }
+        }
+        print("Kick escort release, reassignment, recovery and five pass shells passed")
     }
 
     static func collisionChecks() {
@@ -1447,6 +1533,7 @@ enum OfflineChecks {
         try checkReturns()
         try diagnosticsChecks()
         try checkPulseAndDive()
+        returnAndCoverageChecks()
         try decisionChecks(); collisionChecks()
         try interceptionChecks()
         try rotationChecks(); coverageUnitChecks()

@@ -773,16 +773,26 @@ final class FieldScene: SKScene, ObservableObject {
         let runner = model.receivers[4]
         if caught { showCarrier(0,runner,down:dead && model.result == .keeper && !model.outOfBounds,age:recoveryTicks) }
         else { showPlayer(0,runner.pos,runner.velocity.length < 0.12 ? "stand":"run",frame:runner.runFrame,facing:runner.facing) }
-        for i in 0..<10 {
-            let blocker = k.blockers[i], defender = model.coverage[i]
-            let paired = k.engaged[i] > 0
-            let job = t <= 0 ? "stand":(paired ? "wrestle":"run")
-            showPlayer(1+i,blocker.pos,k.engaged[i] < 0 ? "stand":job,frame:paired ? model.ticks/15:blocker.runFrame,facing:blocker.facing)
-            showPlayer(11+i,defender.pos,job,frame:paired ? model.ticks/15:defender.runFrame,facing:defender.facing,away:true)
+        func draw(_ index: Int, _ body: Runner, paired: Bool, down: Int, away: Bool) {
+            if down > 0 {
+                showFall(index,body.pos,age:min(39,100-down)+max(0,31-down),ball:false,facing:body.facing,away:away)
+                return
+            }
+            let pose = t <= 0 ? "stand":(paired ? "wrestle":"run")
+            showPlayer(index,body.pos,pose,frame:paired ? model.ticks/15:body.runFrame,facing:body.facing,away:away)
         }
-        let kicker = model.coverage[10]
-        let kickPose = t < -18 ? "stand":(t < 0 ? "kick1":(t < 15 ? "kick2":"run"))
-        showPlayer(21,kicker.pos,kickPose,frame:t < 15 ? max(0,t+18)/5:kicker.runFrame,facing:kicker.facing,away:true)
+        for i in k.blockers.indices {
+            draw(1+i,k.blockers[i],paired:k.partner[i] >= 0,down:k.down[i],away:false)
+        }
+        for j in model.coverage.indices {
+            let defender = model.coverage[j]
+            if j == 10 && t < 15 {
+                let pose = t < -18 ? "stand":(t < 0 ? "kick1":"kick2")
+                showPlayer(21,defender.pos,pose,frame:max(0,t+18)/5,facing:defender.facing,away:true)
+            } else {
+                draw(11+j,defender,paired:k.partner.contains(j),down:model.motion[j].down,away:true)
+            }
+        }
         if !dead && !replaying { ring(0,runner.pos,0xffffff,32,0.68) }
         if dead, let i = model.tackler, i < 10 {
             let r = model.coverage[i]
