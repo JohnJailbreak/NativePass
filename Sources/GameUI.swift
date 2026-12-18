@@ -598,16 +598,16 @@ extension Desk {
         }
         timer = Timer.scheduledTimer(withTimeInterval:100.0/60,repeats:false) { _ in proceed() }
     }
-    private func fieldPosition() {
-        let side = match.side
-        let school = Campus.team(teams[side])
-        let caption = match.possessionText(school.name)
-        if linked { save(match) }
-        let tint = Commentary.color(school,home:side == stadiumID)
+    private func fieldPosition(_ cards: ArraySlice<String>) {
+        guard let caption = cards.first else {
+            advance()
+            if defensive && playing { scene.revealPossession() }
+            return
+        }
+        let school = Campus.team(teams[match.side])
+        let tint = Commentary.color(school,home:match.side == stadiumID)
         announceKick(caption,300,tint) { [weak self] in
-            guard let self else { return }
-            self.advance()
-            if self.defensive && self.playing { self.scene.revealPossession() }
+            self?.fieldPosition(cards.dropFirst())
         }
     }
     func startKickoff(afterTry: Bool = false) {
@@ -624,6 +624,10 @@ extension Desk {
         let school = Campus.team(teams[team])
         let message = (last.map { $0+" kicks off for " } ?? "Kickoff by ")+school.name
         match.simulateKickoff(kicker:humans[team] ? kicker?.traits:nil)
+        let liveSeries = humans[match.side] || (prefs.defense && !(linked && program.career))
+        let gain = liveSeries ? Int.random(in:7...15)+Int.random(in:0...max(0,prefs.difficulty)):nil
+        let receiver = Campus.team(teams[match.side]).name
+        let cards = match.quarter == previous ? match.kickoffCards(receiver,returnGain:gain):[]
         GameDiagnostics.shared.event("RESOLVE","kickoff=true afterTry=\(afterTry) \(match.diagnosticState)")
         if linked { save(match) }
         let next = match.side
@@ -633,7 +637,7 @@ extension Desk {
             guard self.match.quarter == previous, self.match.stage == .scrimmage else {
                 self.possession(next,previous); return
             }
-            self.fieldPosition()
+            self.fieldPosition(cards[...])
         }
         if afterTry { position() }
         else { announceKick(message,850,Commentary.color(school,home:team == stadiumID),next:position) }
@@ -1180,8 +1184,16 @@ extension Desk {
             if prefs.vibration { UIImpactFeedbackGenerator(style:.light).impactOccurred() }
             let play = scene.result
             if play.result == .sack {
-                match.pulse?.sack(away:match.side != stadiumID)
-                if let p = match.pulse { presentPulse(p) }
+                // A mutating optional chain on match.pulse holds write access
+                // to the whole match. Reading match.side inside it traps.
+                let away = match.side != stadiumID
+                GameDiagnostics.shared.event("SACK","away=\(away) \(play.diagnosticState)")
+                GameDiagnostics.shared.flush()
+                if var pulse = match.pulse {
+                    pulse.sack(away:away)
+                    match.pulse = pulse
+                    presentPulse(pulse)
+                }
             }
             if play.crowdDrop { Audio.shared.cue("bounce",0.7) }
             if play.result == .touchdown || play.pickSix { Audio.shared.cue("audience_fg",0.62) }
@@ -1864,7 +1876,8 @@ extension Desk {
                             showScore("SCORED!!!","51-two-points") {
                                 precondition(self.match.score == [8,0] && self.match.side == 1 && self.match.stage == .scrimmage)
                                 DispatchQueue.main.asyncAfter(deadline:.now()+0.55) {
-                                    grab("52-field-position"); tap("Continue")
+                                    grab("52-field-position")
+                                    for _ in 0..<3 { tap("Continue") }
                                     precondition(self.defensive && self.scene.preSnap)
                                     self.prefs.replay = true
                                     venueScreens()
@@ -1873,17 +1886,44 @@ extension Desk {
                         }
                     }
                 }
+                func passingScreens() {
+                    var held = PassingDrill(concept:5,live:true,yard:32,contest:true,scheme:4,formation:2)
+                    held.dress(offense:DepthChart(Campus.roster(141)),defense:DepthChart(Campus.roster(35)),
+                               cpuOffense:false,cpuDefense:true,difficulty:1)
+                    held.touchDown(.zero); held.drag(Point(-50,0)); held.advance(2.7)
+                    precondition(held.phase == .aiming && held.extensions[0].target != nil)
+                    func reception(_ lob: Bool) -> PassingDrill {
+                        var p = PassingDrill(live:true,extended:true,yard:32,contest:true,scheme:4,formation:2)
+                        p.touchDown(.zero); p.drag(Point(-50,0))
+                        if lob { p.secondFinger(); p.secondFinger() }
+                        p.advance(0.4)
+                        let point = Point(lob ? -36:-24,-28)
+                        p.drag(point); p.lift(point,errorOverride:0)
+                        for _ in 0..<120 where p.phase == .inFlight { p.advance(1.0/60) }
+                        precondition(p.carrier == 1 && p.catchHigh == lob)
+                        return p
+                    }
+                    frame(held,"85-second-break",false) {
+                        frame(reception(false),"86-in-stride",false) {
+                            frame(reception(true),"87-high-catch",false) { turnoverScreens() }
+                        }
+                    }
+                }
                 func scoringScreens() {
                     func showResult(_ p: PassingDrill,_ expected: String,_ file: String,_ next: @escaping () -> Void) {
                         self.defensive = true
                         self.scene.play(p,side:0,defense:true,line:42,labels:[],steer:false)
-                        self.postPlay()
-                        DispatchQueue.main.asyncAfter(deadline:.now()+0.48) {
+                        self.liveHUD()
+                        // Let SpriteKit finish the pocket sack on the field.
+                        // The other fixtures enter at the whistle itself.
+                        if p.phase == .dead { self.scene.endPlay = true }
+                        afterRender({ self.scene.endPlay && !self.playing }) {
+                            precondition(self.match.pulse != nil)
                             let band = self.board.viewWithTag(804)
                             precondition(band?.subviews.first?.accessibilityLabel == expected)
                             precondition(band?.bounds.height == (p.pickSix ? 55:40))
                             self.scene.validateSprites()
-                            guard p.result == .sack, let title = band?.subviews.first else {
+                            guard self.scene.result.result == .sack, let title = band?.subviews.first else {
                                 grab(file); next(); return
                             }
                             // Smoke captures must show the bright phase. Validate the live
@@ -1899,10 +1939,20 @@ extension Desk {
                             }
                         }
                     }
+                    self.match = Match(receive:0)
+                    self.match.series(32)
+                    self.match.pulse = StadiumPulse(level:8)
+                    self.match.pulse?.add(80)
                     var sack = PassingDrill(live:true,yard:32,contest:true,formation:2)
-                    sack.select(2); sack.snapCPU(run:false); sack.advance(12)
-                    precondition(sack.result == .sack)
+                    sack.select(2); sack.snapCPU(run:false)
+                    var finish = sack
+                    finish.advance(12)
+                    precondition(finish.result == .sack)
+                    sack.advance(Double(finish.ticks-8)/60)
+                    precondition(sack.phase == .aiming)
                     showResult(sack,"SACKED!","45-sack") {
+                        tap("Continue")
+                        precondition(self.match.downs == 2 && self.match.stats[0].sacks == 1)
                         showResult(.scrambleSack(),"SACKED!","82-scramble-sack",pickSixScreen)
                     }
                     func pickSixScreen() {
@@ -2019,7 +2069,7 @@ extension Desk {
                                 frame(loose,"25-fumble",false) {
                                     frame(lunge,"26-dive",true) {
                                         frame(prone,"27-miss",true) {
-                                            frame(jump,"28-jump",true) { turnoverScreens() }
+                                            frame(jump,"28-jump",true) { passingScreens() }
                                         }
                                     }
                                 }
@@ -2163,7 +2213,8 @@ extension Desk {
                     grab("72-receive")
                     self.match = Match(minutes:1,receive:1); self.match.broadcast = .espn
                     self.match.simulateKickoff(kicker:[9,9],seconds:3)
-                    self.fieldPosition()
+                    let cards = self.match.kickoffCards("Florida State",returnGain:14)
+                    self.fieldPosition(cards[...])
                     let strip = self.board.subviews.compactMap { $0 as? UIImageView }.first { $0.bounds.height > 17 }
                     precondition(abs((strip?.bounds.width ?? 0)-267) < 0.01)
                     let area = self.board.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "Continue" }!
@@ -2174,6 +2225,12 @@ extension Desk {
                         let alarm = self.timer!
                         alarm.fire()
                         area.sendActions(for:.touchUpInside)
+                        // The expired alarm and the old touch must advance only one card.
+                        precondition(!self.playing && self.match.ball == 21 && self.match.line == 31)
+                        grab("83-good-return")
+                        tap("Continue")
+                        grab("84-after-return")
+                        tap("Continue")
                         precondition(self.match.clock == 57 && self.match.side == 1 && self.scene.preSnap)
                         precondition(self.match.timeouts == game.timeouts && self.match.score == game.score)
                         self.prefs.scheme = scheme
