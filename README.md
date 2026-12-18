@@ -4,15 +4,15 @@
 
 <h1 align="center">Heisman 27</h1>
 <p align="center"><strong>College football in pixels. Play both sides of the ball, offline.</strong><br>
-An unofficial Swift adaptation of RBC 27 for iPhone and iPad. In active development.</p>
+OpenBowl is the home of Heisman 27, an unofficial Swift adaptation of RBC 27 for iPhone and iPad. In active development.</p>
 
 <p align="center">
-  <a href="https://github.com/JohnJailbreak/NativePass/releases/latest"><img alt="Download the most recent unsigned build" src="https://img.shields.io/github/v/release/JohnJailbreak/NativePass?label=unsigned%20IPA&amp;color=217650"></a>
-  <a href="https://github.com/JohnJailbreak/NativePass/actions/workflows/ios.yml"><img alt="iOS build and tests" src="https://github.com/JohnJailbreak/NativePass/actions/workflows/ios.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/JohnJailbreak/OpenBowl/releases/latest"><img alt="Download the most recent unsigned build" src="https://img.shields.io/github/v/release/JohnJailbreak/OpenBowl?label=unsigned%20IPA&amp;color=217650"></a>
+  <a href="https://github.com/JohnJailbreak/OpenBowl/actions/workflows/ios.yml"><img alt="iOS build and tests" src="https://github.com/JohnJailbreak/OpenBowl/actions/workflows/ios.yml/badge.svg?branch=main"></a>
   <img alt="iOS 16 and later" src="https://img.shields.io/badge/iOS-16%2B-25364b">
 </p>
 
-<p align="center"><a href="https://github.com/JohnJailbreak/NativePass/releases/latest"><b>Download for iOS</b></a> · <a href="#playing">Controls</a> · <a href="Sources/inspirational%20assets">Art gallery</a> · <a href="PORTING.md">Port status</a> · <a href="RELEASE.md">What's new</a></p>
+<p align="center"><a href="https://github.com/JohnJailbreak/OpenBowl/releases/latest"><b>Download for iOS</b></a> · <a href="#playing">Controls</a> · <a href="Sources/inspirational%20assets">Art gallery</a> · <a href="PORTING.md">Port status</a> · <a href="RELEASE.md">What's new</a></p>
 
 <p align="center">
   <a href="Docs/Defense.png"><img src="Docs/Defense.png" alt="Texas at Florida State, with Cover 1 selected at midfield" width="49%"></a>
@@ -31,7 +31,7 @@ Heisman 27 runs natively in landscape with UIKit and SpriteKit. The fields, rost
 
 ## Install or update
 
-1. Download the **unsigned IPA** from the [latest release](https://github.com/JohnJailbreak/NativePass/releases/latest). The source ZIP contains the project files.
+1. Download the **unsigned IPA** from the [latest release](https://github.com/JohnJailbreak/OpenBowl/releases/latest). The source ZIP contains the project files.
 2. Sign the IPA for your device with your usual sideloading tool, then install on iOS 16 or newer.
 3. Updating from **NativePass**? Export your saves under **Extras → Saves & Backups** first. Install over the existing copy with the same signing identity and bundle ID. The new name and icon use the existing save format.
 

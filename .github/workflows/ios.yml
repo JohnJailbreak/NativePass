@@ -145,7 +145,7 @@ jobs:
             if grep -Fxq "## $VERSION" RELEASE.md; then
               awk -v heading="## $VERSION" '/^## /{active=($0==heading); next} active' RELEASE.md
             fi
-            printf '\n[Controls and setup](https://github.com/JohnJailbreak/NativePass#playing) · [Development notes](https://github.com/JohnJailbreak/NativePass/blob/%s/PORTING.md)\n\n' "$GITHUB_SHA"
+            printf '\n[Controls and setup](https://github.com/JohnJailbreak/OpenBowl#playing) · [Development notes](https://github.com/JohnJailbreak/OpenBowl/blob/%s/PORTING.md)\n\n' "$GITHUB_SHA"
             printf '<details><summary>Build %s · Verify download</summary>\n\nCommit `%s`\n\nSHA-256 `%s`\n\n</details>\n' "$build" "$GITHUB_SHA" "$sha256"
           } > notes.md
           gh release create "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" \
