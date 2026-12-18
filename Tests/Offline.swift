@@ -1287,7 +1287,112 @@ enum OfflineChecks {
         precondition(medians == medians.sorted(by:>))
         print("Kickoff cards, extended routes, stride and high catches passed. Held QB medians in ticks",medians)
     }
+    static func checkCarrierAndCoverage() {
+        var runner = CarrierRead(PlayContext())
+        let center = Point(1000,240), obstacle = Runner(Point(1074,240))
+        let lane = runner.aim(at:center,line:900,age:0,defenders:[obstacle])
+        precondition(runner.lane == 298 && runner.brake && lane == Point(120,54).unit)
+        let first = runner.limit(Point(2,0),cap:3,age:0)
+        precondition(first == Point(0.2,0) && !runner.brake)
+        _ = runner.aim(at:center,line:900,age:15,defenders:[obstacle])
+        precondition(!runner.brake && runner.lane == 298)
+        precondition(runner.limit(Point(2,0),cap:3,age:25) == Point(1.44,0))
+        precondition(runner.limit(Point(2,0),cap:3,age:26) == Point(2,0))
+        _ = runner.aim(at:center,line:900,age:30,defenders:[])
+        precondition(runner.lane == 298)
+        _ = runner.aim(at:center,line:900,age:45,defenders:[])
+        precondition(runner.lane == 240)
+        for offset in [Point(100,0),Point(-14,0),Point(74,47)] {
+            var outside = CarrierRead(PlayContext())
+            let path = outside.aim(at:center,line:900,age:0,defenders:[Runner(center+offset)])
+            precondition(path == Point(1,0) && !outside.brake)
+        }
+        var hurry = CarrierRead(PlayContext(quarter:4,seconds:15,margin:-4))
+        let sideline = hurry.aim(at:center,line:950,age:17,defenders:[obstacle])
+        precondition(sideline == Point(105,-75).unit && !hurry.brake)
+        precondition(hurry.aim(at:center,line:950,age:18,defenders:[]) == Point(1,0))
+        var protect = CarrierRead(PlayContext(quarter:4,seconds:50,margin:4))
+        precondition(protect.aim(at:Point(1000,365),line:930,age:0,defenders:[]).y < 0)
+        var pass = Flight(ground:center,heading:Point(1,0),speed:5,vertical:-1,height:19)
+        precondition(pass.defensiveArrival?.frames == 1 && pass.defensiveArrival?.spot == Point(1005,240))
+        pass.vertical = 9; precondition(pass.defensiveArrival == nil)
+        for (base,expected) in [(7,17),(14,24),(22,32)] {
+            precondition(DefenderMotion.runDelay(base:base,stamina:5,qb:false,roll:0,scale:1) == expected)
+            precondition(DefenderMotion.runDelay(base:base,stamina:5,qb:false,roll:0.999,scale:1) == expected+7)
+        }
+        var paths = [[Point]]()
+        for hz in [30,60,120] {
+            var play = PassingDrill(live:true,yard:40,contest:true,scheme:2,formation:2)
+            play.select(2)
+            play.startCPU(run:true,context:PlayContext(),runRoll:1)
+            var track = [Point]()
+            for _ in 0..<15 {
+                for _ in 0..<(hz/10) { play.advance(1/Double(hz)) }
+                track.append(play.ballSpot)
+            }
+            precondition(play.carrier == 4)
+            paths.append(track)
+        }
+        precondition(paths[0] == paths[1] && paths[1] == paths[2])
+        print("Carrier decisions, cut recovery, clock lanes, defensive arrival and 30/60/120 Hz handoffs passed")
+    }
+
+    static func checkPuntAndCoach() {
+        for skill in 1...10 {
+            var p = SpecialTeams(punt:true,yard:32,skill:skill,strength:6,difficulty:1,cpu:true)
+            p.awaitPunt("Florida State")
+            for _ in 0..<180 { p.tick() }
+            precondition(p.liveTicks == 0 && p.prompt == "Florida State DECIDES TO PUNT")
+            p.tap()
+            for _ in 0..<15 { p.tick() }
+            precondition(p.ball.x > p.kicker.x && p.reaching && p.prompt.isEmpty)
+            p.tick()
+            precondition(p.ball.x == p.kicker.x)
+            for _ in 0..<5 { p.tick() }
+            precondition(p.reachHeight == 12 && p.phase == .snap)
+            let launch = 34+8*(10-skill)
+            while p.liveTicks < launch-1 { p.tick() }
+            precondition(p.phase == .snap && !p.reaching)
+            p.tick()
+            precondition(p.phase == .flight && p.flightAge == 0)
+            for _ in 0..<500 where p.phase == .flight { p.tick() }
+            precondition(p.phase == .returning && (219...221).contains(p.flightAge))
+        }
+        precondition(SpecialTeams.peelSchedule { 0 } == [20,20,0,0,0,0])
+        precondition(SpecialTeams.peelSchedule { 0.12 } == Array(repeating:0,count:6))
+        let near = SpecialTeams.blockTarget(from:.zero,threats:[Point(129,0)],carrier:Point(200,120))
+        let far = SpecialTeams.blockTarget(from:.zero,threats:[Point(130,0)],carrier:Point(200,120))
+        precondition(near.slot == 0 && far.slot == nil && far.point == Point(130,90))
+        var g = Match(receive:0)
+        g.series(50); g.downs = 4
+        precondition(g.cpuKick == .punt)
+        g.series(51); g.downs = 4
+        precondition(g.cpuKick == .goal && g.simulatedDistance == 63)
+        g.quarter = 4; g.clock = 75; g.score = [6,10]
+        precondition(g.cpuKick == nil)
+        g.series(67); g.clock = 20; g.score = [7,10]
+        precondition(g.cpuKick == .goal)
+        g.score = [10,7]
+        precondition(g.cpuKick == nil)
+        g.quarter = 2
+        precondition(g.cpuKick == .goal)
+        g.quarter = 1; g.series(45); g.punt(55,seconds:5)
+        precondition(g.ball == 25 && g.side == 1 && g.clock == 15)
+        g.series(44); g.punt(55,seconds:5)
+        precondition(g.ball == 1 && g.side == 0 && g.clock == 10)
+        for d in [17,30,40,50,58,63] {
+            var wins = 0
+            for i in 0...75 {
+                for j in 0...d where Match.madeFieldGoal(kick:i,difficulty:j) { wins += 1 }
+            }
+            precondition(abs(Double(wins)/Double(76*(d+1)) - (1-Double(d)/152)) < 1e-9)
+        }
+        print("Punt confirmation, hold times, blocker radius, fourth down, simulated placement and goal odds passed")
+    }
+
     static func main() throws {
+        checkCarrierAndCoverage()
+        checkPuntAndCoach()
         try passingChecks()
         scrambleChecks()
         try checkReturns()

@@ -79,7 +79,9 @@ extension PassingDrill {
         }
         let rates = FieldRatings(acceleration:running,stamina:backs.map { FieldRatings.curve($0.traits[3]) },
                                  defending:pursuit,tackle:shell.map { $0.traits[1] },
-                                 rush:rush,matchup:matchups,protection:protection,cpuCatching:cpuOffense,
+                                 rush:rush,matchup:matchups,protection:protection,
+                                 readStamina:shell.map { FieldRatings.curve($0.traits[3])*(cpuDefense ? cpu:1) },
+                                 cpuCatching:cpuOffense,
                                  qbSpeed:FieldRatings.curve(backs[0].traits[2]),
                                  offenseContact:backs.map { contact($0,cpuSide:cpuOffense) },
                                  defenseContact:(shell+line).map { contact($0,cpuSide:cpuDefense) },
@@ -236,6 +238,27 @@ struct Match: Codable {
         return ((side == 0) != otherEnd) == (firstLeft ?? true)
     }
     enum Decision { case punt, goal, extraPoint }
+    // Live CPU offense and simulated possessions share the offline
+    // coach. Keep the human's fourth-down menu independent of that call.
+    // Convert to the signed reference spot with midfield at zero.
+    var cpuKick: Decision? {
+        guard stage == .scrimmage else { return nil }
+        let deficit = score[1-side]-score[side], spot = exactBall-50
+        if !ot && spot > 0 && (1...20).contains(clock) &&
+            (quarter == 2 || (quarter == 4 && (0...3).contains(deficit))) { return .goal }
+        guard downs == 4 else { return nil }
+        if ot { return spot > 10 && deficit < 4 ? .goal:nil }
+        if quarter == 4 && (1...75).contains(clock) && (1...8).contains(deficit) &&
+            (deficit > 3 || spot < 14) { return nil }
+        if deficit > 16 && spot < 0 { return .punt }
+        if quarter == 4 && deficit >= 8 { return spot > 10 && (9...11).contains(deficit) ? .goal:nil }
+        if (quarter == 2 || quarter == 4) && (1...60).contains(clock) && (1...8).contains(deficit) { return nil }
+        return spot > 0 ? .goal:.punt
+    }
+
+    var simulatedDistance: Int { bound(Int((114-exactBall).rounded()),17,63) }
+    static func madeFieldGoal(kick: Int, difficulty: Int) -> Bool { kick >= difficulty }
+
     var kickChoice: Decision? {
         if stage == .conversion { return .extraPoint }
         guard stage == .scrimmage else { return nil }
@@ -337,11 +360,12 @@ struct Match: Codable {
         ball = 97; line = 100; downs = 1
         spotFraction = nil; lineFraction = nil
     }
-    mutating func kick(good: Bool) {
+    mutating func kick(good: Bool, simulatedYards: Int? = nil, seconds: Int = 4) {
         let pat = stage == .conversion
         let value = pat ? 1 : 3
-        record((pat ? "PAT" : "\(117-ball) YD FG") + (good ? " GOOD" : " MISSED"))
-        runClock(4)
+        let distance = simulatedYards ?? (117-ball)
+        record((pat ? "PAT" : "\(distance) YD FG") + (good ? " GOOD" : " MISSED"))
+        runClock(seconds)
         if good {
             score[side] += value
             if pat { stats[side].extraPoints = (stats[side].extraPoints ?? 0)+1 }
@@ -350,12 +374,17 @@ struct Match: Codable {
         change(good || pat ? 25 : max(20,100-ball),kickoff:good || pat)
         finishClock()
     }
-    mutating func punt(_ yards: Int) {
+    mutating func punt(_ yards: Int, seconds: Int = 6) {
         stats[side].punts = (stats[side].punts ?? 0)+1
         record("PUNT  \(yards) YD")
-        runClock(6)
-        let next = 100 - ball - yards
-        change(next <= 0 ? 20 : next); finishClock()
+        runClock(seconds)
+        // The commentary punt resets any signed spot past +49 to +25.
+        // Only a live punt uses the twenty for a touchback.
+        let next = 100-exactBall-Double(yards)
+        let spot = next < 1 ? 25:next
+        change(Int(spot))
+        if !ot { startSeries(spot) }
+        finishClock()
     }
     // The receiving team is already match.side. A simulated kickoff never
     // changes sides again, even when the clock expires during the return.
@@ -528,14 +557,14 @@ struct Match: Codable {
         if stage == .final { return }
         if stage == .receive { simulateKickoff(); return }
         if stage == .conversion { kick(good:Int.random(in:0..<100)<96); return }
-        if kickChoice == .goal && !ot && clock <= 5 && (quarter == 2 || quarter == 4)
-            && (quarter == 2 || (score[side] <= score[1-side] && score[side]+3 >= score[1-side])) {
-            kick(good:Int.random(in:1...100) <= min(98,30+(ball-48)*2)); return
-        }
-        if downs == 4 && !tryPlay && distance > 2 && !(quarter == 4 && clock < 40 && score[side] < score[1-side]) {
-            if ball > 59 { kick(good:Int.random(in:0..<100)<ball+5) }
-            else if !ot { punt(Int.random(in:33...53)) }
-            else { change(75) }
+        if let call = cpuKick {
+            if call == .punt {
+                punt(Int.random(in:40...60),seconds:Int.random(in:5...10))
+            } else {
+                let d = simulatedDistance
+                let made = Self.madeFieldGoal(kick:Int.random(in:0...75),difficulty:Int.random(in:0...d))
+                kick(good:made,simulatedYards:d,seconds:Int.random(in:4...5))
+            }
             return
         }
         let context = situation
@@ -603,7 +632,33 @@ struct SpecialTeams {
     private(set) var engaged = Set<Int>()
     // A result resets phase age to zero. The camera and leg animation
     // must keep their last position through the whistle.
-    var flightAge: Int { max(0,liveTicks-(punt ? 39:26)) }
+    var launchTick: Int {
+        // CPU punts take 260 ms to arrive, then 300–1500 ms in hand.
+        // The 400 ms reach starts at 140 ms and always finishes first.
+        guard punt && cpu else { return punt ? 39:26 }
+        return 16+18+8*(10-Int(skill))
+    }
+    var flightAge: Int { max(0,liveTicks-launchTick) }
+    private(set) var puntNotice: String?
+    mutating func awaitPunt(_ team: String) {
+        guard cpu && punt && phase == .snap && liveTicks == 0 else { return }
+        puntNotice = team+" DECIDES TO PUNT"
+    }
+    var reaching: Bool { cpu && punt && phase == .snap && age >= 9 && age < 33 }
+    var reachHeight: Double { reaching ? 12*sin(Double(age-9)*Double.pi/24):0 }
+    private(set) var peelAt = [Int](repeating:0,count:6)
+    static func peelSchedule(draw: () -> Double) -> [Int] {
+        let odds = [0.12,0.085,0.055,0.055,0.085,0.12]
+        var ticks = [Int](repeating:0,count:6), count = 0
+        for i in odds.indices {
+            if draw() < odds[i] {
+                ticks[i] = Int(ceil((320+draw()*340)*0.06))
+                count += 1
+                if count == 2 { break }
+            }
+        }
+        return ticks
+    }
     var aimError = 0.0, crowdStrength = 0.0
     var guideLength: Double { punt ? 480:224 }
     var specialistSpeed = [2.97,2.97,2.56]
@@ -668,7 +723,7 @@ struct SpecialTeams {
     var yards: Int { Int(((ball.x-line)/20).rounded()) }
     var resultText: String { outcome?.rawValue ?? "" }
     var prompt: String {
-        if cpu { return "" }
+        if cpu { return puntNotice ?? "" }
         switch phase {
         case .coverage: return "SELECT A PUNT COVERAGE PLAYER"
         case .direction: return punt ? "SELECT PUNT DIRECTION":"SELECT DIRECTION"
@@ -701,6 +756,7 @@ struct SpecialTeams {
         if cpu { power = 55 }
     }
     mutating func tap(_ field: Point = .zero) {
+        if puntNotice != nil { puntNotice = nil; return }
         switch phase {
         case .coverage:
             let near = coverage.indices.min { (coverage[$0]-field).length < (coverage[$1]-field).length } ?? 0
@@ -742,6 +798,10 @@ struct SpecialTeams {
         return .good
     }
     mutating func tick(scatter: Double = 0) {
+        guard puntNotice == nil else { return }
+        if phase == .snap && liveTicks == 0 && cpu && punt {
+            peelAt = Self.peelSchedule { Double.random(in:0..<1) }
+        }
         guard phase != .done else { return }
         if phase == .snap || phase == .flight || phase == .returning { liveTicks += 1 }
         age += 1; ticks += 1
@@ -763,9 +823,11 @@ struct SpecialTeams {
             }
         case .snap:
             if punt { puntSnap() }
-            let progress = min(1,Double(age)/Double(punt ? 24:14))
-            ball.x = line-depth*progress; height = sin(progress * .pi)*14+1
-            if age >= (punt ? 39:26) { launch(scatter) }
+            let longSnap = punt && cpu
+            let progress = min(1,Double(age)/(longSnap ? 15.6:(punt ? 24:14)))
+            ball.x = line-depth*progress
+            height = longSnap ? 1+reachHeight:sin(progress * .pi)*14+1
+            if age >= launchTick { launch(scatter) }
         case .flight:
             let before = ball
             velocity = velocity*0.9995; vertical -= 0.03
@@ -808,7 +870,7 @@ struct SpecialTeams {
             else if landingDive || age >= 720 { finish(.tackled) }
             else if evade == 0 && dive == 0 && (!cpu || age > 7) {
                 if coverage.indices.contains(where:{ !engaged.contains($0) && (coverage[$0]-ball).length <= 15 })
-                    || pursuit.contains(where:{ ($0-ball).length <= 15 }) { finish(.tackled) }
+                    || pursuit.indices.contains(where:{ !engaged.contains($0+coverage.count) && (pursuit[$0]-ball).length <= 15 }) { finish(.tackled) }
             }
         }
     }
@@ -818,19 +880,43 @@ struct SpecialTeams {
     }
     // punt.js movement roles. Six rush the protection, two jam the
     // gunners for 300 ms, then peel back. Safeties form the return wall.
+    // The nearest threat must be strictly inside the block radius.
+    static func blockTarget(from p: Point, threats: [Point], carrier: Point) -> (point:Point, slot:Int?) {
+        var distance = 130.0, slot: Int?
+        for i in threats.indices {
+            let gap = (threats[i]-p).length
+            if gap < distance { slot = i; distance = gap }
+        }
+        if let slot { return (threats[slot],slot) }
+        return (carrier+Point(-70,p.y > carrier.y ? 30:-30),nil)
+    }
+    private func peel(_ i: Int) -> Point? {
+        let p = rushers[i]
+        guard peelAt[i] > 0, liveTicks >= peelAt[i], p.x-line < 210 else { return nil }
+        return Point(min(2470,max(130,returner.x-130)),min(385,max(95,returner.y+(p.y > center ? 45:-45))))
+    }
     private mutating func puntSnap() {
         for i in 0..<2 {
             let gun = coverage[i]
-            let escape = returner+Point(110,gun.y-returner.y)
-            let target = age <= 18 ? gun:escape
+            let escape = Point(returner.x+110,gun.y)
+            let target = age < 18 ? gun:escape
             jammers[i] = Self.drive(jammers[i],target,age <= 18 ? 1.7:2.25)
             let speed = age <= 18 && (jammers[i]-gun).length < 24 ? 0.55:2.35
             coverage[i] = Self.drive(gun,returner,speed)
         }
-        if age > 24 { coverage[2] = Self.drive(coverage[2],Point(coverage[2].x,center),1.6) }
+        if age > (cpu ? 16:24) { coverage[2] = Self.drive(coverage[2],Point(coverage[2].x,center),1.6) }
         for i in rushers.indices {
-            let spot = Point(line+10,center+Double(i)*23-57.5)
-            rushers[i] = Self.drive(rushers[i],spot,1.8)
+            if let lane = peel(i) {
+                rushers[i] = Self.drive(rushers[i],lane,2.24)
+            } else if cpu {
+                let p = rushers[i]
+                if !protection.contains(where:{ ($0-p).length < 20 }) {
+                    rushers[i] = Self.drive(p,kicker,2.2)
+                }
+            } else {
+                let spot = Point(line+10,center+Double(i)*23-57.5)
+                rushers[i] = Self.drive(rushers[i],spot,1.8)
+            }
         }
         for i in safeties.indices {
             safeties[i] = Self.drive(safeties[i],returner+Point(-85,i == 0 ? -40:40),2.05)
@@ -840,15 +926,15 @@ struct SpecialTeams {
     private mutating func chase() {
         let target = phase == .flight ? landing:returner
         engaged.removeAll(keepingCapacity:true)
+        let opponents = coverage+pursuit
         for i in coverage.indices {
             let steer = selected == i && manual.length > 0.1
             let aim = steer ? coverage[i]+manual.unit*50:target
             var step = steer ? 3.55:specialistSpeed[i]
             if i < 2 {
-                let close = (coverage[i]-jammers[i]).length < 22
-                let blocking = close || (coverage[i]-jammers[i]).length < 130
-                let lane = returner+Point(-70,i == 0 ? 30:-30)
-                jammers[i] = Self.drive(jammers[i],blocking ? coverage[i]:lane,2.16)
+                let block = Self.blockTarget(from:jammers[i],threats:opponents,carrier:returner)
+                let close = block.slot == i && (coverage[i]-jammers[i]).length < 22
+                jammers[i] = Self.drive(jammers[i],block.point,block.slot == nil ? 2.16:2.05)
                 if close && flightAge%64 < 20 {
                     step *= 0.5; engaged.insert(i)
                 }
@@ -858,11 +944,10 @@ struct SpecialTeams {
         }
         for i in safeties.indices {
             var spot = returner+Point(-85,i == 0 ? -40:40)
-            if phase == .returning, let j = coverage.indices.min(by:{
-                (coverage[$0]-safeties[i]).length < (coverage[$1]-safeties[i]).length
-            }) {
-                spot = coverage[j]
-                if (safeties[i]-spot).length < 21 && age < 24 { engaged.insert(j) }
+            if phase == .returning {
+                let block = Self.blockTarget(from:safeties[i],threats:opponents,carrier:returner)
+                spot = block.point
+                if let j = block.slot, (safeties[i]-spot).length < 20 && age < 24 { engaged.insert(j) }
             }
             safeties[i] = Self.drive(safeties[i],spot,2.12)
         }
@@ -873,8 +958,13 @@ struct SpecialTeams {
             pursuit[i] = Self.drive(pursuit[i],mark,i == 0 ? 1.95:2.15)
         }
         for i in rushers.indices {
-            let wall = returner+Point(-70,Double(i)*26-65)
-            rushers[i] = Self.drive(rushers[i],wall,2.18)
+            if let lane = peel(i) {
+                rushers[i] = Self.drive(rushers[i],lane,2.24)
+            } else {
+                let block = Self.blockTarget(from:rushers[i],threats:opponents,carrier:returner)
+                if let j = block.slot, (rushers[i]-block.point).length < 20 && age < 30 { engaged.insert(j) }
+                rushers[i] = Self.drive(rushers[i],block.point,block.slot == nil ? 2.18:2.07)
+            }
         }
     }
 }

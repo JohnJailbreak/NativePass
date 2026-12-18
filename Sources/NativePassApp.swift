@@ -349,7 +349,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         s.delaysContentTouches = false; board.addSubview(s); return s
     }
     func community(_ index: Int) {
-        let links = ["https://ko-fi.com/thefloridamancustoms","https://discord.gg/wmXmG7zDSy","https://github.com/JohnJailbreak/NativePass/releases/latest"]
+        let links = ["https://ko-fi.com/thefloridamancustoms","https://discord.gg/wmXmG7zDSy","https://github.com/JohnJailbreak/OpenBowl/releases/latest"]
         if let url = URL(string:links[index]) { UIApplication.shared.open(url) }
     }
     func turf(_ r: CGRect,_ parent: UIView) {
