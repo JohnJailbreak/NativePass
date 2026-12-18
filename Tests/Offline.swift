@@ -842,6 +842,73 @@ enum OfflineChecks {
         print("Clock, coverage history, disguise, blitz and live CPU reads at 30/60/120 Hz passed",times)
     }
 
+    static func returnAndCoverageChecks() {
+        var kick = Kickoff(strength:4,skill:5,power:42,aim:0)
+        let runner = Runner(Point(300,240))
+        kick.received = runner.pos
+        var unit = Kickoff.lanes.map { Runner(Point(1610,$0),facing:-1) }
+        unit.append(Runner(Point(1640,240),facing:-1))
+        var motion = [DefenderMotion](repeating:DefenderMotion(),count:11)
+        func step(_ tick: Int) {
+            kick.cover(&unit,motion:&motion,runner:runner,landing:runner.pos,ticks:tick,level:1)
+            let occupied = kick.partner.filter { $0 >= 0 }
+            precondition(Set(occupied).count == occupied.count)
+        }
+        let start = kick.blockers[0].pos
+        unit[6].pos = start+Point(9,0)
+        step(2)
+        precondition(kick.partner[0] == 6)
+        unit[6].pos = start+Point(160,0)
+        step(3)
+        precondition(kick.partner[0] == -1 && kick.blockers[0].pos.x < start.x)
+        unit[3].pos = kick.blockers[0].pos+Point(-6,0)
+        step(4)
+        precondition(kick.partner[0] == 3)
+        for tick in 5...98 { step(tick) }
+        precondition(kick.down[0] > 0 && kick.partner[0] == -1)
+        for tick in 99...210 { step(tick) }
+        precondition(kick.down[0] == 0 && kick.blockers[0].pos.x < start.x-5)
+        precondition(kick.escort(0,Point(1100,240)) == Point(1380,320))
+        kick.reversed = true
+        precondition(kick.escort(0,Point(1101,240)) == Point(1003,320))
+
+        // Spread Gun at midfield. The native room has Y = 540 - reference Y.
+        var receivers = [Point(1280,394),Point(1280,154),Point(1290,286),Point(1280,104),Point(1180,182)].map { Runner($0) }
+        var map = PassAssignments()
+        map.install(receivers.map { $0.pos },middle:240,scheme:2,concept:0)
+        precondition(map.primary == [0,3,4,-1,2,1,-1])
+        precondition(map.zone(4,2,1300).point == Point(1340,330))
+        precondition(map.zone(2,3,1300).point.x == 1360)
+        receivers[2].pos.y -= 17
+        precondition(!map.needsRefresh(receivers))
+        receivers[2].pos.y -= 1
+        precondition(map.needsRefresh(receivers))
+        receivers[2].pos.y = 154
+        receivers[1].pos.y = 286
+        map.install(receivers.map { $0.pos },middle:240,scheme:3,concept:0)
+        precondition(map.primary[4] == 1 && map.primary[5] == 2)
+        let shallow = map.target(5,call:3,line:1300,pos:Point(1340,145),players:receivers)
+        precondition(shallow.0 == Point(1350,154) && shallow.1 == 0.98)
+        receivers[0].pos = Point(1480,380)
+        receivers[0].velocity = Point(2,0)
+        map.read(receivers,call:2,line:1300)
+        precondition(map.help[6] == 0 && map.help[3] == -1)
+        let help = map.target(6,call:2,line:1300,pos:Point(1470,340),players:receivers)
+        precondition(help.0.x == 1542 && help.0.y > 324)
+        precondition(PassAssignments.force(6.99,cap:0.82) == 0 && PassAssignments.force(18,cap:0.82) == 0.5)
+        for call in 0...4 {
+            var play = PassingDrill(concept:5,live:true,yard:40,contest:true,scheme:call)
+            play.touchDown(.zero)
+            play.advance(1.5)
+            precondition(play.phase == .aiming)
+            for i in 0...1 {
+                let mark = play.receivers[play.assignments.primary[i]].pos
+                precondition(play.coverage[i].pos.x-mark.x < 120,"Corner abandoned short route")
+            }
+        }
+        print("Kick escort release, reassignment, recovery and five pass shells passed")
+    }
+
     static func collisionChecks() {
         for formation in 0..<10 {
             for flip in [false,true] {
@@ -1447,6 +1514,7 @@ enum OfflineChecks {
         try checkReturns()
         try diagnosticsChecks()
         try checkPulseAndDive()
+        returnAndCoverageChecks()
         try decisionChecks(); collisionChecks()
         try interceptionChecks()
         try rotationChecks(); coverageUnitChecks()

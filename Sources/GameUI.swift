@@ -778,7 +778,7 @@ extension Desk {
             model.dressKickoff(offense,defense)
             let leg = defense.starters[22].traits
             model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
-                              aim:Int.random(in:-100...100)-9,edge:edge)
+                              aim:Int.random(in:-100...100)-9,edge:edge,reversed:leftward)
         }
         passed = false; stopAtWhistle = false
         scene.leftward = leftward

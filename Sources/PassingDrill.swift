@@ -692,11 +692,36 @@ struct Kickoff {
     private var velocity: Point
     private var vertical: Double
     var blockers = [Runner]()
-    var engaged = [Int](repeating:0,count:10)
+    // Slot numbers on the two units are independent. A free escort can
+    // pursue the same opponent as a teammate until one makes contact.
+    static let starts = [Point(1280,360),Point(1280,310),Point(1280,260),Point(1280,180),Point(1280,120),
+                         Point(1080,340),Point(1080,220),Point(1080,130),Point(880,340),Point(880,140)]
+    static let lanes = [400.0,370,340,310,280,200,170,140,110,80]
+    static let offsets = [Point(280,80),Point(320,50),Point(320,0),Point(320,-50),Point(280,-80),
+                          Point(220,35),Point(260,0),Point(220,-35),Point(140,10),Point(140,-10)]
+    struct Rating {
+        var acceleration: Double, power: Double, limit: Double
+        init(_ traits: [Int]?, coverage: Bool, slot: Int, edge: Int) {
+            let speed = traits.map { 0.78+0.044*Double($0[2]) } ?? 1
+            let strength = traits.map { 0.73+0.052*Double($0[1]) } ?? 1
+            let skill = traits.map { 0.84+0.025*Double($0[0]) } ?? 1
+            acceleration = (coverage ? 0.112:0.105)*speed
+            power = (coverage ? 2.6:2.65)*strength
+            limit = Double(max(18,min(33,26+(coverage ? 0:edge))))*Double(3+slot%3)*skill
+        }
+    }
+    var escorts = [Rating](), pursuit = [Rating]()
+    var reversed = false
+    private(set) var partner = [Int](repeating:-1,count:10)
+    private(set) var down = [Int](repeating:0,count:10)
+    private var closest = [Int](repeating:-1,count:10)
+    private var strain = [Double](repeating:0,count:10)
+    private var resistance = [Double](repeating:0,count:11)
     var received: Point?
     var leftEndZone = false
 
-    init(strength: Int, skill: Int, power: Int, aim: Int) {
+    init(strength: Int, skill: Int, power: Int, aim: Int, edge: Int = 0,
+         blockers traits: [[Int]] = [], defenders: [[Int]] = []) {
         let rate = 1.4-0.05*Double(max(1,min(10,skill)))
         let target = Double(max(39,min(55,power)))
         // Trigger on crossing the target, even when an increment skips an integer.
@@ -705,10 +730,13 @@ struct Kickoff {
         let speed = (50+min(55,20+rise*rate))*(0.065+0.001235*Double(max(1,min(10,strength))))
         velocity = Point(90-Self.tee.x,Double(aim)).unit*(0.7*speed)
         vertical = 0.4*speed+2.2
+        blockers = Self.starts.map { Runner($0) }
         for i in 0..<10 {
-            let front = i%2 == 0
-            blockers.append(Runner(Point(front ? 1160:850,96+Double(i)*32)))
+            escorts.append(Rating(i < traits.count ? traits[i]:nil,coverage:false,slot:i,edge:edge))
+            pursuit.append(Rating(i < defenders.count ? defenders[i]:nil,coverage:true,slot:i,edge:edge))
         }
+        pursuit.append(Rating(nil,coverage:true,slot:10,edge:edge))
+        pursuit[10].acceleration = 0.085
     }
 
     mutating func step() {
@@ -725,38 +753,90 @@ struct Kickoff {
     }
     var catchable: Bool { vertical < 0 && height <= 24 }
 
-    // Coverage stays in lanes until the catch. Then gunners lead the runner
-    // by up to two frames. Each blocker gets one finite engagement.
-    mutating func cover(_ unit: inout [Runner], runner: Runner, ticks: Int, edge: Int) {
+    func escort(_ slot: Int, _ carrier: Point) -> Point {
+        let offset = Self.offsets[slot]
+        let factor = carrier.x <= 1100 ? 1.0:(reversed ? -0.35:0)
+        return carrier+Point(offset.x*factor,offset.y)
+    }
+
+    mutating func cover(_ unit: inout [Runner], motion: inout [DefenderMotion],
+                        runner: Runner, landing: Point, ticks: Int, level: Int) {
         let live = received != nil
-        for i in unit.indices {
-            if i == 10 {
-                if ticks > contact+14 { unit[i].chase(live ? runner.pos:ball,acceleration:0.105) }
+        // Release both halves of a separated pair before refreshing targets.
+        for i in partner.indices where partner[i] >= 0 {
+            let j = partner[i]
+            if motion[j].down > 0 || (unit[j].pos-blockers[i].pos).length > 20 {
+                partner[i] = -1
+                closest[i] = -1
+            }
+        }
+        var occupied = Set(partner.filter { $0 >= 0 })
+        for i in blockers.indices {
+            if down[i] > 0 {
+                down[i] -= 1
+                blockers[i].velocity = blockers[i].velocity*0.81
+                blockers[i].pos = blockers[i].pos+blockers[i].velocity
                 continue
             }
-            let p = unit[i].pos
-            let lane = Point(120,p.y)
-            let lead = min(2,(runner.pos-p).length/130)
-            let ahead = runner.pos + runner.velocity*lead
-            let chase = Point(ahead.x,min(400,max(80,ahead.y)))
-            let contactPoint = p-Point(15,0)
-            if engaged[i] == 0 && (blockers[i].pos-p).length < 21 {
-                engaged[i] = min(125,max(26,62+edge*4+(i*31)%39))
-            }
-            if engaged[i] > 0 {
-                engaged[i] -= 1
-                if engaged[i] == 0 { engaged[i] = -1 }
-                unit[i].velocity = unit[i].velocity*0.6
-                blockers[i].pos = contactPoint
-                blockers[i].velocity = .zero
-            } else {
-                let force = i == 1 || i == 8 ? 0.15:0.138
-                unit[i].chase(live ? chase:lane,acceleration:force)
-                if engaged[i] == 0 {
-                    let aim = live ? contactPoint:Point(min(p.x-15,730),p.y)
-                    blockers[i].chase(aim,acceleration:0.118)
+            let p = blockers[i].pos
+            if partner[i] < 0 {
+                if ticks%2 == 0 || closest[i] < 0 || occupied.contains(closest[i]) || motion[closest[i]].down > 0 {
+                    closest[i] = -1
+                    var best = 100.0
+                    for j in unit.indices where !occupied.contains(j) && motion[j].down == 0 {
+                        let gap = (unit[j].pos-p).length
+                        if gap < best { best = gap; closest[i] = j }
+                    }
+                }
+                let j = closest[i]
+                if j >= 0 && (unit[j].pos-p).length < (j == 10 ? 5:10) {
+                    partner[i] = j
+                    occupied.insert(j)
+                    if p.x-unit[j].pos.x > 5 {
+                        blockers[i].velocity = blockers[i].velocity*0.5
+                        unit[j].velocity = unit[j].velocity*0.5
+                    } else {
+                        blockers[i].velocity = blockers[i].velocity+unit[j].velocity*(pursuit[j].power/5)
+                    }
+                } else {
+                    let aim = live ? (j >= 0 ? unit[j].pos:escort(i,runner.pos)):landing
+                    let force = live ? 1.0:(i >= 8 ? 0.75:min(0.9,max(0.5,(landing-p).length/20)))
+                    blockers[i].chase(p+(aim-p).unit*24,acceleration:escorts[i].acceleration*force)
+                    blockers[i].pos.y = max(76,min(404,blockers[i].pos.y))
+                    continue
                 }
             }
+            let j = partner[i]
+            let direction = p.x <= unit[j].pos.x ? 1.0:-1.0
+            blockers[i].facing = direction
+            unit[j].facing = -direction
+            blockers[i].velocity = blockers[i].velocity*0.846
+            unit[j].velocity = unit[j].velocity*0.846
+            blockers[i].pos = p+blockers[i].velocity-Point(0.05*direction,0)
+            unit[j].pos = unit[j].pos+unit[j].velocity+Point(0.05*direction,0)
+            strain[i] += pursuit[j].power
+            resistance[j] += escorts[i].power*(level == 3 && live ? 0.23:0.15)*(1+Double(level)/12)
+            if strain[i] > escorts[i].power*escorts[i].limit {
+                down[i] = 100
+                strain[i] = 0
+                blockers[i].velocity = Point(-1.5*direction,0)
+            } else if resistance[j] > pursuit[j].power*pursuit[j].limit {
+                motion[j].down = 100
+                resistance[j] = 0
+                unit[j].velocity = Point(1.5*direction,0)
+            } else { continue }
+            partner[i] = -1
+            closest[i] = -1
+        }
+        for j in unit.indices where !occupied.contains(j) && motion[j].down == 0 {
+            let p = unit[j].pos
+            let lead = min(2,(runner.pos-p).length/130)
+            let ahead = runner.pos+runner.velocity*lead
+            let aim: Point
+            if live { aim = Point(ahead.x,min(400,max(80,ahead.y))) }
+            else { aim = Point(p.x-landing.x < 20 ? p.x-400:landing.x,j == 10 ? landing.y:p.y) }
+            let force = j == 10 ? 1.1:(live || (2...7).contains(j) ? 1.2:1.1)
+            unit[j].chase(aim,acceleration:pursuit[j].acceleration*force)
         }
     }
 }
@@ -897,6 +977,120 @@ struct SkillMove {
     }
 }
 
+// Native slot order: D7, D8, D10, D11, D5, D6, D9. Y increases
+// toward the upper sideline. Only the displayed shell sets initial spots.
+struct PassAssignments {
+    var primary = [Int](repeating:-1,count:7)
+    var sample = [Point]()
+    var wide = [Int]()
+    var lead = [Double]()
+    var help = [Int](repeating:-1,count:7)
+    var trailing = [Int](repeating:0,count:7)
+
+    mutating func install(_ spots: [Point], middle: Double, scheme: Int, concept: Int) {
+        sample = spots
+        wide = [0,1,3].sorted { spots[$0].y > spots[$1].y }
+        let slot = wide[1]
+        var jobs = Playbook.underneath(spots,slot:slot,middle:middle)
+        if scheme == 0 {
+            // D10 brings pressure. D9 takes the remaining tight end.
+            jobs = spots[slot].y >= spots[4].y ? [slot,4,-1]:[4,slot,-1]
+        }
+        primary = [wide[0],wide[2],jobs[2],-1,jobs[0],jobs[1],scheme == 0 ? 2:-1]
+        if lead.isEmpty {
+            lead = Playbook.templates[concept].pattern.split(separator:" ").map { name -> Double in
+                let route = String(name)
+                if ["streak","post","corner","dig"].contains(where: { route.contains($0) }) { return 16 }
+                if ["slant","out","flat","screen","hitch","curl"].contains(where: { route.contains($0) }) { return 9 }
+                return 12
+            }
+            lead.append(12)
+        }
+    }
+
+    func needsRefresh(_ players: [Runner]) -> Bool {
+        sample.indices.contains { abs(players[$0].pos.y-sample[$0].y) >= 18 }
+    }
+
+    static func deep(_ i: Int, _ call: Int) -> Bool {
+        (i == 3 && call > 0) || (i == 6 && (call == 2 || call == 4))
+    }
+
+    func zone(_ i: Int, _ call: Int, _ line: Double) -> (point: Point, width: Double) {
+        let depth: Double, y: Double, width: Double
+        switch call {
+        case 1 where i == 3: (depth,y,width) = (220,240,290)
+        case 2:
+            depth = [40.0,40,50,170,40,40,170][i]
+            y = [380.0,100,240,156,330,150,324][i]
+            width = [170.0,170,200,168,180,180,168][i]
+        case 3:
+            depth = [170.0,170,60,210,50,50,40][i]
+            let lane = [0,2,-1,1,-1,-1,-1][i]
+            y = lane >= 0 ? sample[wide[lane]].y:[240.0,240,240,240,330,150,240][i]
+            width = [150.0,150,200,170,175,175,190][i]
+        case 4:
+            depth = [250.0,250,90,290,90,90,250][i]
+            y = [366.0,114,240,198,330,150,282][i]
+            width = [105.0,105,205,105,185,185,105][i]
+        default: (depth,y,width) = (50,240,170)
+        }
+        return (Point(min(2320,line+depth),y),width)
+    }
+
+    // Re-evaluate help independently of primary ownership. When both
+    // safeties qualify, cover distinct threats. The back is not a deep read.
+    mutating func read(_ players: [Runner], call: Int, line: Double) {
+        var claimed = -1
+        for i in [6,3] where Self.deep(i,call) {
+            let anchor = zone(i,call,line)
+            var best = -Double.infinity
+            help[i] = -1
+            for j in 0..<4 where j != claimed {
+                let r = players[j], gap = abs(r.pos.y-anchor.point.y)
+                let projection = r.pos.x+16*max(0,r.velocity.x)
+                guard gap <= anchor.width/2+38, projection >= anchor.point.x-55,
+                      r.velocity.x >= 0.04 || r.pos.x >= anchor.point.x-18 else { continue }
+                let score = projection-0.65*gap
+                if score > best { best = score; help[i] = j }
+            }
+            claimed = help[i]
+        }
+    }
+
+    func target(_ i: Int, call: Int, line: Double, pos: Point, players: [Runner]) -> (Point,Double) {
+        let j = primary[i]
+        let anchor = zone(i,call,line).point
+        if Self.deep(i,call) {
+            guard help[i] >= 0 else { return (anchor,0.92) }
+            let r = players[help[i]]
+            let shift = [0.0,75,54,82,36][call]
+            let x = r.pos.x+10*max(0,r.velocity.x)+(call == 4 ? 52:42)
+            let y = anchor.y+max(-shift,min(shift,0.65*(r.pos.y-anchor.y)))
+            return (Point(max(anchor.x,x),y),0.92)
+        }
+        guard j >= 0 else { return (anchor,0.94) }
+        let r = players[j]
+        if call <= 1 {
+            let outside = i != 4 && i != 5
+            let minimum = outside && call == 1 ? 40.0:20.0
+            var aim = r.pos+r.velocity*lead[j]
+            aim.x = max(aim.x,r.pos.x+minimum)
+            if outside && r.pos.x-line < 60 && r.velocity.x >= 0 { aim.x = max(aim.x,pos.x) }
+            return (aim,0.94)
+        }
+        let wr = j != 2 && j != 4
+        var aim = r.pos+r.velocity*(wr ? 14:9)
+        aim.x += wr ? 18:8
+        if line < 2000 { aim.x = max(anchor.x,aim.x) }
+        return (aim,0.98)
+    }
+
+    static func force(_ distance: Double, cap: Double) -> Double {
+        distance < 7 ? 0:min(cap,max(0.22,distance/36))
+    }
+}
+
 struct DefenderMotion {
     var jump = 0, dive = 0, down = 0
     var missedDive = false
@@ -921,7 +1115,7 @@ struct DefenderMotion {
             x = r.pos.x+(goal ? 16:30)
             y = r.pos.y+vy*6+max(-12,min(12,toward))
         }
-        return Point(min(2485,max(115,x)),max(85,min(395,y)))
+        return Point(min(2485,max(115,x)),max(80,min(400,y)))
     }
     var chaseSpeed = 0.0
     var jumpTried = false
@@ -1447,7 +1641,10 @@ struct PassingDrill {
     private(set) var pickup = [Int](repeating:-1,count:7)
     private var hold = [Int](repeating:0,count:7)
     var blockRating = 5
-    func blocked(_ i: Int) -> Bool { i < hold.count && hold[i] > 0 }
+    func blocked(_ i: Int) -> Bool {
+        if let k = kickoff { return k.partner.contains(i) }
+        return i < hold.count && hold[i] > 0
+    }
     private(set) var stutter = 0, truck = 0, trucksUsed = 0, truckAt = -100
     private(set) var caughtAt = -100, exchangeAt = -100
     private(set) var spill: Flight?
@@ -1486,7 +1683,7 @@ struct PassingDrill {
     var carryStrength: Int { strengths[(carrier ?? -1)+1] }
     let level: Int
     let shownCall: Int
-    private var jobs = [0,3,4,1,2,4,1]
+    private(set) var assignments = PassAssignments()
     var drive: Point { runHeading }
     var diveFrame: Int { min(2,(SkillMove.diveTicks-dive)*8/60) }
     var caught: Bool { !handoff && (carrier ?? -1) >= 0 }
@@ -1494,7 +1691,7 @@ struct PassingDrill {
     private var cutTick = -1
     var handoff = false
     private(set) var kickoff: Kickoff?
-    private var returnEdge = 0
+    var escortTraits = [[Int]](), pursuitTraits = [[Int]]()
     var returning: Bool { kickoff != nil }
     var returnStars = 0, coverageStars = 0
     var returnAcceleration: Double?
@@ -1623,30 +1820,41 @@ struct PassingDrill {
             let high = [40.0,220,170,210,280][shell]
             let backer = max(line-set.qb.x <= 35 ? 80.0:40.0,[40.0,40,40,40,70][shell])
             func align(_ depth: Double,_ lane: Double) -> Runner {
-                Runner(Point(min(2320,line+depth),max(76,min(404,lane))),facing:-1)
+                Runner(Point(min(2320,line+depth),max(80,min(400,lane))),facing:-1)
             }
-            let wide = [0,1,3].sorted { starts[$0].y > starts[$1].y }
+            let spots = starts+[set.back]
+            assignments.install(spots,middle:mid,scheme:scheme,concept:concept)
+            var shown = assignments
+            if shell != scheme { shown.install(spots,middle:mid,scheme:shell,concept:concept) }
             func corner(_ index: Int, _ bias: Double) -> Runner {
-                let r = starts[wide[index]]
-                return align(max(12,dbDepth+max(-38,r.x-line)),r.y+bias)
+                let r = spots[shown.primary[index]]
+                return align(max(12,dbDepth+max(-38,min(12,r.x-line))),r.y+bias)
             }
-            let slot = shell == 2 ? align(170,340):corner(1,0)
-            let safety = align(high,shell == 2 ? 156:(shell == 0 ? 140:240))
-            let upper = max(starts[2].y,set.back.y), lower = min(starts[2].y,set.back.y)
-            coverage = [corner(0,8),corner(2,-8),align(shell == 0 ? 26:backer,mid),safety,
-                        align(backer,upper+9),align(backer,lower-9),slot]
-            let matches = Playbook.underneath(starts+[set.back],slot:wide[1],middle:mid)
-            jobs = [wide[0],wide[2],matches[2],matches[2],matches[0],matches[1],wide[1]]
+            let slot: Runner
+            switch shell {
+            case 0: slot = corner(6,0)
+            case 2: slot = align(170,340)
+            case 4: slot = align(210,mid)
+            default: slot = align(90,352)
+            }
+            let lane = shell == 3 ? spots[shown.wide[1]].y:(shell == 2 ? 156.0:(shell == 0 ? 140:240))
+            let safety = align(high,lane)
+            let center = shell == 0 ? align(26,mid):align(backer,spots[shown.primary[2]].y)
+            coverage = [corner(0,8),corner(1,-8),center,safety,
+                        align(backer,spots[shown.primary[4]].y+9),align(backer,spots[shown.primary[5]].y-9),slot]
             // Preserve seven separate touch targets in trips and at the goal line.
             for i in coverage.indices {
                 let p = coverage[i].pos
                 var best = p, cost = Double.infinity
-                for dx in [0.0,38,-38,76] {
-                    for dy in [0.0,42,-42,84,-84,126,-126,168,-168] {
+                for dx in [0.0,12,24,36,48,60,72,84,-12,-24,-36] {
+                    if cost == 0 { break }
+                    for dy in [0.0,6,-6,12,-12,18,-18,24,-24,30,-30,36,-36,48,-48,84,-84,126,-126] {
                         let candidate = Point(max(line+12,min(2320,p.x+dx)),max(76,min(404,p.y+dy)))
-                        if (candidate-p).length >= cost { continue }
+                        let penalty = abs(candidate.x-p.x)+1.7*abs(candidate.y-p.y)+(dx < 0 ? 8:0)
+                        if penalty >= cost { continue }
                         if coverage[..<i].allSatisfy({ ($0.pos-candidate).length >= 36 }) {
-                            best = candidate; cost = (candidate-p).length
+                            best = candidate; cost = penalty
+                            if cost == 0 { break }
                         }
                     }
                 }
@@ -1671,13 +1879,15 @@ struct PassingDrill {
         phase = .exchange
     }
 
-    mutating func receiveKick(strength: Int, skill: Int, power: Int, aim: Int, edge: Int = 0) {
+    mutating func receiveKick(strength: Int, skill: Int, power: Int, aim: Int, edge: Int = 0, reversed: Bool = false) {
         guard phase == .ready, contested, live, receivers.count == 5 else { return }
-        let k = Kickoff(strength:strength,skill:skill,power:power,aim:aim)
-        kickoff = k; returnEdge = edge; landing = k.target
-        receivers[4] = Runner(Point(325,240))
-        coverage = (0..<10).map { Runner(Point(1610,96+32*Double($0)),facing:-1) }
-        coverage.append(Runner(Point(1660,240),facing:-1))
+        var k = Kickoff(strength:strength,skill:skill,power:power,aim:aim,edge:edge,
+                        blockers:escortTraits,defenders:pursuitTraits)
+        k.reversed = reversed
+        kickoff = k; landing = k.target
+        receivers[4] = Runner(Point(280,240))
+        coverage = Kickoff.lanes.map { Runner(Point(1610,$0),facing:-1) }
+        coverage.append(Runner(Point(1640,240),facing:-1))
         phase = .inFlight
     }
 
@@ -1692,7 +1902,7 @@ struct PassingDrill {
     private mutating func returnTick() {
         guard var k = kickoff else { return }
         if ticks <= k.contact {
-            coverage[10].pos.x = Kickoff.tee.x+60*min(1,Double(k.contact-ticks)/18)
+            coverage[10].pos.x = Kickoff.tee.x+40*min(1,Double(k.contact-ticks)/18)
             return
         }
         if phase == .inFlight {
@@ -1711,7 +1921,8 @@ struct PassingDrill {
         } else {
             if ballSpot.x > 300 { k.leftEndZone = true }
         }
-        k.cover(&coverage,runner:receivers[4],ticks:ticks,edge:returnEdge)
+        for j in coverage.indices where motion[j].down > 0 { _ = advanceMotion(j) }
+        k.cover(&coverage,motion:&motion,runner:receivers[4],landing:landing,ticks:ticks,level:level)
         kickoff = k
     }
 
@@ -1820,7 +2031,7 @@ struct PassingDrill {
             if j < 7 && advanceMotion(j) { continue }
             var helper = j < 7 ? coverage[j]:front[j-7].rusher
             let lane = pos.y+max(-65,min(65,helper.pos.y-pos.y))
-            let lead = Point(pos.x-85,max(76,min(404,lane)))
+            let lead = Point(pos.x-85,max(80,min(400,lane)))
             let accel = j < 7 ? coverAcceleration(j):(athletes?.rush[j-7] ?? 0.116)
             helper.chase(lead,acceleration:accel*0.9)
             var reach = 18.0
@@ -2746,17 +2957,18 @@ struct PassingDrill {
         guard let flight = flight, flight.tick >= (athletes?.reaction[i] ?? 29),
               [0,1,3,6].contains(i) else { return false }
         let safety = i == 3 || i == 6
-        let depth = mark.x-scrimmage
-        let deep = (i == 3 && scheme > 0) || (i == 6 && scheme == 2)
-        if deep && depth < (scheme == 4 ? 245:125) { return false }
+        let deep = PassAssignments.deep(i,scheme)
+        let zone = assignments.zone(i,scheme,scrimmage)
+        if deep && mark.x < zone.point.x-45 { return false }
         func near(_ r: Runner,_ frames: Double,_ range: Double) -> Bool {
             (r.pos+r.velocity*min(frames,remaining)-mark).length < range
         }
         let distance = (mark-coverage[i].pos).length
-        if near(receivers[jobs[i]],14,145) { return distance <= 310 }
-        guard scheme > 0, distance <= (safety ? 235:125),
-              abs(mark.y-coverage[i].pos.y) <= (safety ? 130:88) else { return false }
-        return (safety || scheme >= 2) && receivers.contains { near($0,12,115) }
+        let j = assignments.primary[i]
+        if j >= 0 && near(receivers[j],14,145) && distance <= 310 { return true }
+        guard abs(mark.y-zone.point.y) <= zone.width/2+32, abs(mark.x-zone.point.x) < (deep ? 290:185),
+              (safety && scheme > 0 && distance <= 235) || (scheme >= 2 && distance < 125) else { return false }
+        return receivers.contains { near($0,12,115) }
     }
 
     private mutating func tryJump(_ i: Int, at mark: Point, remaining: Double) {
@@ -2814,6 +3026,18 @@ struct PassingDrill {
             }
         }
         let read = air && contested ? flight?.defensiveArrival:nil
+        if contested && !blocking {
+            if !air && defender == nil && assignments.needsRefresh(receivers) {
+                let previous = assignments.primary
+                assignments.install(receivers.map { $0.pos },middle:takeoff.y,scheme:scheme,concept:concept)
+                for i in previous.indices where previous[i] != assignments.primary[i] {
+                    motion[i].underneathAt = nil
+                    motion[i].confirmed = false
+                    assignments.trailing[i] = 0
+                }
+            }
+            assignments.read(receivers,call:scheme,line:scrimmage)
+        }
         for i in coverage.indices {
             let pos = coverage[i].pos
             var target: Point, effort = 1.0
@@ -2833,7 +3057,7 @@ struct PassingDrill {
                 let delta = ballSpot-pos
                 let run = handoff || carrier == -1
                 if contested && run && i != defender {
-                    let rushing = scheme == 0 && (i == 2 || i == 6)
+                    let rushing = scheme == 0 && i == 2
                     let lb = i == 2 || i == 4 || i == 5
                     let base = handoff ? (lb || rushing ? 14:22):(rushing ? 0:lb ? 22:32)
                     let slot = [7,8,5,11,6,10,9][i]
@@ -2895,34 +3119,37 @@ struct PassingDrill {
             else if let read, defender != i && breakOnPass(i,at:read.spot,remaining:Double(read.frames)) {
                 target = read.spot
             } else if air && !contested && (landing-pos).length < 148 { target = landing }
-            else if contested && scheme == 0 && (i == 2 || i == 6) {
+            else if contested && scheme == 0 && i == 2 {
                 target = qb.pos
-            } else if contested && i < 2 && scheme <= 2 {
-                target = motion[i].leverage(receivers[jobs[i]],tick:ticks,goal:scrimmage >= 2000)
-                effort = 0.82
-            } else if contested && (scheme == 0 || scheme == 1) {
-                if scheme == 1 && i == 3 {
-                    target = Point(min(2485,scrimmage+270),240)
-                } else { target = receivers[jobs[i]].pos + Point(14,0) }
-            } else if contested && scheme == 4 {
-                let lanes = [375.0,105,240,240,311,170,318]
-                let depth = [310.0,310,145,410,170,170,292]
-                target = Point(min(2485,scrimmage+depth[i]),lanes[i])
-            } else if contested && scheme == 3 && (i < 2 || i == 3) {
-                let y = i == 3 ? 240.0:(i == 0 ? 357.0:123.0)
-                target = Point(min(2485,scrimmage+190+Double(ticks)*1.2),y)
-            } else if contested && scheme == 2 && (i == 3 || i == 6) {
-                target = Point(min(2485,scrimmage+200+Double(ticks)*0.85),i == 6 ? 338:150)
             } else if contested {
-                let slot = jobs[i], r = receivers[slot], wide = slot != 2 && slot != 4
-                let lead = wide ? 14.0:9.0
-                let base = scheme == 2 ? (i == 2 ? 100.0:90):(i == 2 ? 110:i == 6 ? 90:100)
-                let x = r.pos.x+r.velocity.x*lead+(wide ? 18:8)
-                target = Point(min(2485,scrimmage >= 2000 ? x:max(scrimmage+base,x)),
-                               max(85,min(395,r.pos.y+r.velocity.y*lead)))
-                effort = 0.98
+                let slot = assignments.primary[i]
+                if i < 2 {
+                    target = motion[i].leverage(receivers[slot],tick:ticks,goal:scrimmage >= 2000)
+                    effort = 0.82
+                } else {
+                    (target,effort) = assignments.target(i,call:scheme,line:scrimmage,pos:pos,players:receivers)
+                }
+                if slot >= 0 {
+                    let r = receivers[slot], gap = (r.pos-pos).length
+                    if r.pos.x > pos.x+25 && gap > 52 {
+                        assignments.trailing[i] += 1
+                        let stamina = max(1,min(10,athletes?.readStamina[i] ?? 5))
+                        if assignments.trailing[i] >= Int((13-0.9*stamina).rounded()) {
+                            let lead = max(3,min(i < 2 ? 8:12,gap/(i < 2 ? 34:24)))
+                            target = r.pos+r.velocity*lead
+                            effort = i < 2 ? 0.85:1.08
+                        }
+                    } else { assignments.trailing[i] = 0 }
+                }
+                target.x = min(2485,max(115,target.x))
+                target.y = min(400,max(80,target.y))
+                // Runner.chase already tapers inside 16. Pass a unit heading
+                // so only the coverage curve reduces force near the target.
+                let delta = target-pos
+                effort = PassAssignments.force(delta.length,cap:effort)
+                target = pos+delta.unit*24
             } else if i < 2 {
-                let receiver = receivers[contested ? jobs[i] : (i == 0 ? 0 : 3)].pos
+                let receiver = receivers[i == 0 ? 0 : 3].pos
                 target = Point(max(scrimmage + 52, receiver.x + 25), receiver.y + (i == 0 ? -19 : 19))
             } else if i == 2 {
                 target = Point(scrimmage + 130 + 20 * sin(Double(ticks) / 48), 240 + 45 * sin(Double(ticks) / 42))
