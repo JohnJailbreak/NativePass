@@ -489,7 +489,12 @@ extension Desk {
     func newGame(_ resume: Match? = nil,sim: Bool = false) {
         drill = false; resumeMessage = nil
         match = resume ?? Match(minutes:prefs.minutes,receive:Int.random(in:0...1))
-        let neutralEvent = linked && ["NATIONAL TITLE","SEMIFINAL","BOWL GAME"].contains(program.next?.title ?? "")
+        let home = teams[stadiumID]
+        let highMode = !linked && exhibitionLeague == .highSchool
+        let neutral = linked || highMode ? nil:neutralName
+        let id = linked || highMode || neutral != nil ? home:(venue ?? home)
+        let nflNeutral = NFL.ids.contains(home) && neutral != nil
+        let neutralEvent = nflNeutral || linked && ["NATIONAL TITLE","SEMIFINAL","BOWL GAME"].contains(program.next?.title ?? "")
         if prefs.stadiumPulse == false || neutralEvent {
             match.pulse = nil
         } else if match.pulse == nil {
@@ -517,12 +522,12 @@ extension Desk {
                 else { light = roll < 65 ? 3:1 }
             }
         }
+        if !linked && !nflNeutral && NFL.ids.contains(id) && NFL.clubs[id]?.team.covered == true {
+            weather = 0
+        }
         if match.wind == nil { match.wind = .weather(weather) }
         calls = 3; coverage = 2; disguise = -1
         scene.art = uniforms()
-        let home = teams[stadiumID]
-        let neutral = linked || highMode ? nil:neutralName
-        let id = linked || highMode || neutral != nil ? home:(venue ?? home)
         scene.stadium(Campus.team(id),weather:weather,neutral:neutral,visitors:Campus.team(teams[0]),
                       lighting:light,homeTeam:Campus.team(home),kit:kits[stadiumID],
                       rivalry:!highMode && (linked || venue == nil),week:linked ? program.week:1)
@@ -968,6 +973,7 @@ extension Desk {
     func scoreBug(commentary: Bool = false) {
         if !drill { scene.illuminate(quarter:match.quarter,seconds:match.clock,duration:match.duration) }
         board.viewWithTag(820)?.removeFromSuperview()
+        if !drill && NFL.ids.contains(teams[0]) { nflScore(commentary:commentary); return }
         if match.broadcast == .cw { compactScore(); return }
         if match.broadcast == .espn { espnScore(commentary:commentary); return }
         // FOX, NBC and CBS use ABC until their artwork is available.
@@ -2291,7 +2297,7 @@ extension Desk {
                     }
                 }
             }
-            referenceScreens { returnScreens() }
+            self.checkNFL(tap,grab) { referenceScreens { returnScreens() } }
             func kickoffChecks() {
                 self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
                 self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false

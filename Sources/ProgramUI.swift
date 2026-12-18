@@ -76,10 +76,16 @@ extension Desk {
         let pages = max(1,(roster.count+9)/10)
         let page = (requested+pages)%pages
         screen()
-        let title = text("ROSTER",box(158,5,164,22),16)
+        let nfl = roster.first?.pro != nil
+        let title = text(nfl ? Campus.team(teams[side]).abbr+" ROSTER":"ROSTER",box(158,5,164,22),16)
         title.shadowColor = .black; title.shadowOffset = CGSize(width:-2,height:2)
-        for x in [CGFloat(146),312] { photo(FieldArt.graphic("badge"),box(x,7,22,22)) }
-        text("PLAYERS \(roster.count) / 30",box(138,28,204,14))
+        if nfl {
+            logo(teams[side],box(132,3,28,28))
+            text("PLAYERS \(roster.count)",box(138,28,204,14))
+        } else {
+            for x in [CGFloat(146),312] { photo(FieldArt.graphic("badge"),box(x,7,22,22)) }
+            text("PLAYERS \(roster.count) / 30",box(138,28,204,14))
+        }
         text("\(page+1) / \(pages)",box(311,28,42,14))
         for direction in [-1,1] {
             let go = { [weak self] in self?.rosterPage(side,season,page+direction) }
@@ -100,7 +106,9 @@ extension Desk {
             photo(RosterArt.background(player.unit),box(2,2,60,36),card)
             photo(RosterArt.portrait(player),box(16,2,32,36),card)
             text(player.position,box(4,3,20,11),8,white,card,.left)
-            photo(RosterArt.year(player.year),box(5,14,14,11),card)
+            if let pro = player.pro {
+                text(String(pro.ovr),box(2,15,20,11),8,gold,card)
+            } else { photo(RosterArt.year(player.year),box(5,14,14,11),card) }
             photo(RosterArt.mood(player.mood),box(50,3,11,11),card)
             if player.kickReturner == true {
                 photo(RosterArt.returnBadge,box(41,2,7,8),card)
@@ -194,8 +202,12 @@ extension Desk {
             let mood = ["TOXIC","BAD","POOR","OK","GOOD","GREAT","EXCELLENT"][p.mood]
             let condition = p.injury > 0 ? "INJURED":p.energy >= 100 ? "PERFECT":p.energy >= 85 ? "GREAT":p.energy >= 65 ? "GOOD":p.energy >= 40 ? "TIRED":"EXHAUSTED"
             let year = ["FRESHMAN","SOPHOMORE","JUNIOR","SENIOR","FIFTH YEAR"][bound(p.year-1,0,4)]
-            let lines = ["YEAR: "+year,"MORALE: "+mood,"CONDITION: "+condition,
+            var lines = ["YEAR: "+year,"MORALE: "+mood,"CONDITION: "+condition,
                          "GPA: "+String(format:"%.1f",Double(p.gpa)/10),"RATING:","POTENTIAL:"]
+            if let pro = p.pro {
+                lines[0] = "AGE \(pro.age)   OVR \(pro.ovr)"
+                lines[3] = "SALARY  $\(pro.salary)M"
+            }
             for (row,line) in lines.enumerated() {
                 let y = CGFloat(51+12*row)
                 text(line,box(41,y,170,12),8,row == 2 && p.benched == true ? sand:white,nil,.left)
@@ -210,11 +222,16 @@ extension Desk {
             state.layer.borderWidth = 2; state.layer.borderColor = UIColor.white.cgColor
             text(status,state.bounds,8,p.eligible ? white:gold,state)
             key("i",box(211,45,16,16)) {
+                if let pro = p.pro {
+                    self.notify(p.role,"\(p.name)  ·  Age \(pro.age)\n\(pro.ovr) OVR  ·  $\(pro.salary)M salary\n\n\(status)  ·  \(p.energy)% condition")
+                    return
+                }
                 self.notify(p.role,"\(p.name)  ·  \(p.grade)\n\(p.energy)% condition  ·  \(p.morale)% morale\n\(xp) XP  ·  \(p.rating) OVR\n\nA GPA below 2.0, injury or benching moves the next eligible player up the depth chart.")
             }
         } else {
             photo(RosterArt.portrait(p),box(36,51,48,54))
-            let values = ["\(p.grade)   \(p.rating) OVR","MORALE  \(p.morale)%","CONDITION  \(p.energy)%","XP  \(xp) / 25"]
+            let extra = p.pro.map { "SALARY  $\($0.salary)M" } ?? "XP  \(xp) / 25"
+            let values = ["\(p.grade)   \(p.overall) OVR","MORALE  \(p.morale)%","CONDITION  \(p.energy)%",extra]
             for (j,value) in values.enumerated() {
                 text(value,box(92,CGFloat(53+13*j),130,12),8,white,nil,.left)
             }
@@ -225,13 +242,19 @@ extension Desk {
                 let line = ([i]+peers).sorted().map { String(players[$0].surname.prefix(7)) }.joined(separator:" / ")
                 text(line,box(37,126,182,14),8,white,nil,.left)
             }
-            text("GPA "+String(format:"%.1f",Double(p.gpa)/10),box(37,148,104,14),8,white,nil,.left)
+            let info = p.pro == nil ? "GPA "+String(format:"%.1f",Double(p.gpa)/10):Campus.team(teams[side]).conference
+            text(info,box(37,148,128,14),8,white,nil,.left)
         }
         key(more ? "BACK":"MORE",box(178,152,39,16)) { self.player(i,side,season,!more) }
         panel(box(25,180,205,2),white)
-        text("XP LEVEL \(1+bound(p.upgrades ?? 0,0,1000))",box(89,175,78,12)).backgroundColor = rgba(backdrop)
-        panel(box(32,188,192,17),0)
-        panel(box(34,190,CGFloat(min(25,xp))*188/25,13),sand)
+        if p.pro != nil {
+            logo(teams[side],box(36,185,24,24))
+            text(NFL.clubs[teams[side]]!.team.team.uppercased(),box(66,187,153,20),8,white,nil,.left)
+        } else {
+            text("XP LEVEL \(1+bound(p.upgrades ?? 0,0,1000))",box(89,175,78,12)).backgroundColor = rgba(backdrop)
+            panel(box(32,188,192,17),0)
+            panel(box(34,190,CGFloat(min(25,xp))*188/25,13),sand)
+        }
         for j in 0...3 {
             let y = CGFloat(50+40*j)
             let caption = p.attributes[j]
@@ -248,7 +271,7 @@ extension Desk {
                 }
             } else {
                 key("i",box(434,y-5,16,16)) {
-                    self.notify(caption,"\(p.traits[j]) / 10   ·   Potential \(cap) / 10\n\n"+(p.traits[j] == cap ? "Fully developed.":"Upgrade this attribute for 25 XP during a season."))
+                    self.notify(caption,"\(p.traits[j]) / 10   ·   Potential \(cap) / 10\n\n"+(p.traits[j] == cap ? "Fully developed.":(p.pro != nil ? "Exhibition uses opening roster ratings.":"Upgrade this attribute for 25 XP during a season.")))
                 }
             }
         }
@@ -282,7 +305,7 @@ extension Desk {
         let list = scroll(box(86,46,316,176),peers.count,33)
         for (n,j) in peers.enumerated() {
             let other = roster[j]
-            key(other.position+"   "+other.name+"   \(other.rating) OVR",box(5,CGFloat(n*33),300,28),nil,8,list) {
+            key(other.position+"   "+other.name+"   \(other.overall) OVR",box(5,CGFloat(n*33),300,28),nil,8,list) {
                 if season { self.program.roster.swapAt(index,j); self.save() }
                 else { self.rosters[side].swapAt(index,j) }
                 self.player(j,side,season)
@@ -864,7 +887,7 @@ enum RosterArt {
     static func mood(_ n:Int) -> UIImage { crop(bound(n,0,6)*11,288,11,11) }
     static func condition(_ n:Int) -> UIImage { crop(133+n*11,288,11,11) }
     static func portrait(_ player: Athlete) -> UIImage {
-        let n = player.name.utf8.reduce(0) { ($0*31+Int($1))%96 }
+        let n = player.pro?.portrait ?? player.name.utf8.reduce(0) { ($0*31+Int($1))%96 }
         return crop(n%12*32,n/12*36,32,36)
     }
     #if DEBUG

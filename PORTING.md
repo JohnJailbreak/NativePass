@@ -142,6 +142,15 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 
 ## Session log
 
+### December 18, 2026 · Heisman 27 0.16.0 · NFL Exhibition · bundle 18
+
+- Started at c2cfcf5. The supplied NFL display and team exports use franchise UIDs 900000 through 900031. College.swift decodes NFL.json into School, Athlete and DepthChart using lineup slots, four attributes, potential and the supplied ratings. The pro index stays separate from college and high school scheduling and saves.
+- Menus.swift cycles College → NFL → High School → College. A fresh Exhibition starts in College. NFL opens with Denver at Pittsburgh. The NFL picker groups all 32 teams by division. The NFL venue key is nflStadium. The existing stadium key is unchanged. Covered venues use clear weather.
+- NFLPresentation.swift reads original PNGs and renders the team picker and live CBS, ESPN and FOX score strips. The display export includes example states but no broadcast weighting, so the three layouts rotate by a random draw at game start. Home crowd pressure uses team strength. These are native approximations. Check layout and gesture feel on hardware.
+- FieldScene.swift uses the standard nearest-neighbor SpriteKit field path. The original PNG already has all home markings. Only the championship composition and weather need extra drawing. Lighting, animated sidelines and the live HUD overlay the base texture.
+- Verified all 436 NFL gallery PNGs against their supplied RGBA hashes, including all 32 home fields. The 128 files shared by the roster and display uploads were identical. Added roster, rating, switch, venue and scripted game tests plus simulator shots 90–99. Branch and release checks pending.
+
+
 ### December 17–18, 2026 · Heisman 27 0.15.0 · build 59.1 · bundle 17
 
 - Continued from `31da841` after renaming the GitHub repository to OpenBowl. Kept the Heisman 27 display name, bundle ID, executable and save format. Updated the in-app repository link.

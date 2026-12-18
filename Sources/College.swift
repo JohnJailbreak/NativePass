@@ -2,6 +2,106 @@ import Foundation
 
 func bound(_ n: Int, _ lo: Int = 0, _ hi: Int = 100) -> Int { min(hi,max(lo,n)) }
 
+enum ExhibitionLeague: CaseIterable {
+    case college, nfl, highSchool
+
+    var next: Self {
+        switch self {
+        case .college: return .nfl
+        case .nfl: return .highSchool
+        case .highSchool: return .college
+        }
+    }
+    var title: String {
+        switch self {
+        case .college: return "COLLEGE"
+        case .nfl: return "NFL"
+        case .highSchool: return "HIGH SCHOOL"
+        }
+    }
+    var matchup: [Int] {
+        switch self {
+        case .college: return [141,35]
+        case .nfl: return [900004,900011] // Denver at Pittsburgh
+        case .highSchool: return [10001,10002]
+        }
+    }
+    var stadiumKey: String { self == .nfl ? "nflStadium":"stadium" }
+    func venue(_ saved: Int, neutralCount: Int) -> Int? {
+        switch self {
+        case .college:
+            return (32...458).contains(saved) || (saved < 0 && saved >= -neutralCount) ? saved:nil
+        case .nfl: return NFL.ids.contains(saved) || saved == -1 ? saved:nil
+        case .highSchool: return nil
+        }
+    }
+}
+
+// Keep franchise UIDs out of Campus.schools and Campus.colleges. The source
+// lineup slot already sorts each position by OVR and breaks ties by player ID.
+enum NFL {
+    static let ids = 900000...900031
+    struct Team: Decodable {
+        let teamUid: Int
+        let team, exhibitionName, code, mascot, conference, division: String
+        let primary, secondary, field, logo, endZone, uniformSheet: String
+        let offenseRating, defenseRating: Int
+        let stadiumOverride, roofOverride: String?
+        var covered: Bool { roofOverride != nil }
+    }
+    struct Kit: Decodable {
+        let helmet, mask, logo, shirt, sleeve, pants, stripe, socks1, socks2: String
+        let stripX: Int
+        var palette: [Int] {
+            let colors = [helmet,mask,logo,shirt,sleeve,pants,stripe,socks1,socks2]
+            return colors.map { Int($0,radix:16)! } + [0x40,stripX/16]
+        }
+    }
+    struct Bio: Codable {
+        let age, ovr, salary, portrait: Int
+    }
+    struct Player: Decodable {
+        let firstName, lastName, position: String
+        let lineupSlot, age, ovr, portraitIndex, salaryM: Int
+        let skill, strength, speed, stamina, maxSkill, maxStrength, maxSpeed, maxStamina: Int
+        var athlete: Athlete {
+            var player = Athlete(name:firstName+" "+lastName,position:position,year:1,
+                                 traits:[skill,strength,speed,stamina],
+                                 ceiling:[maxSkill,maxStrength,maxSpeed,maxStamina])
+            player.pro = Bio(age:age,ovr:ovr,salary:salaryM,portrait:portraitIndex)
+            return player
+        }
+    }
+    struct Club: Decodable {
+        let team: Team
+        let uniforms: [Kit]
+        let players: [Player]
+        var lineup: [Athlete] {
+            players.sorted { $0.lineupSlot < $1.lineupSlot }.map { $0.athlete }
+        }
+    }
+    static let clubs: [Int:Club] = {
+        #if os(iOS)
+        let url = Bundle.main.url(forResource:"NFL",withExtension:"json")!
+        #else
+        let url = URL(fileURLWithPath:"Sources/inspirational assets (nfl)/TeamData/NFL.json")
+        #endif
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            let records = try decoder.decode([Club].self,from:Data(contentsOf:url))
+            return Dictionary(uniqueKeysWithValues:records.map { ($0.team.teamUid,$0) })
+        } catch { preconditionFailure("Cannot load NFL exhibition data: \(error)") }
+    }()
+    static let teams = clubs.mapValues { School(franchise:$0) }
+    static func stars(_ overall: Int) -> Int {
+        bound(Int((Double(overall-35)/6).rounded()),1,10)
+    }
+    static func overall(_ traits: [Int]) -> Int {
+        min(99,45+Int((Double(traits[0]+traits[1]+traits[3])/0.55).rounded()))
+    }
+}
+
 struct School: Identifiable {
     let id: Int, name: String, abbr: String, conference: String, level: String, state: String
     let mascot: String, color: Int, trim: Int, offense: Int, defense: Int, rival: Int
@@ -9,6 +109,17 @@ struct School: Identifiable {
     var power: Int { max(1,(offense+defense+1)/2) }
     var stars: Int { min(5,(power+1)/2) }
     var high: Bool { level == "HS" }
+
+    var nfl: Bool { level == "NFL" }
+
+    init(franchise: NFL.Club) {
+        let t = franchise.team
+        id = t.teamUid; name = t.exhibitionName; abbr = t.code; level = "NFL"
+        conference = t.conference+" "+t.division; state = ""; mascot = t.mascot
+        color = Int(t.primary,radix:16)!; trim = Int(t.secondary,radix:16)!
+        offense = t.offenseRating; defense = t.defenseRating; rival = 0
+        kits = franchise.uniforms.sorted { $0.stripX < $1.stripX }.map { $0.palette }
+    }
 
     init(_ a: [String], hs: Bool) {
         id = (Int(a[0]) ?? 0) + (hs ? 10000 : 0)
@@ -48,6 +159,7 @@ struct Athlete: Codable, Identifiable {
     var name: String, position: String, year: Int, traits: [Int], ceiling: [Int]
     var energy = 100, morale = 78, gpa = 30, xp = 0, injury = 0
     // Optional fields keep pre-0.7 dynasty and senior saves readable.
+    var pro: NFL.Bio?
     var benched: Bool?
     var kickReturner: Bool?
     var canReturn: Bool { ["WR","RB","DB","S"].contains(position) }
@@ -58,10 +170,14 @@ struct Athlete: Codable, Identifiable {
               traits[index] < min(10,ceiling[index]) else { return }
         xp -= 25; traits[index] += 1; upgrades = 1+bound(upgrades ?? 0,0,1000)
     }
-    var rating: Int { (traits.reduce(0,+)+2)/4 }
-    var grade: String { ["FR","SO","JR","SR","GR"][bound(year-1,0,4)] }
+    var rating: Int { pro.map { NFL.stars($0.ovr) } ?? ((traits.reduce(0,+)+2)/4) }
+    var overall: Int { pro?.ovr ?? rating }
+    var grade: String { pro.map { "AGE "+String($0.age) } ?? ["FR","SO","JR","SR","GR"][bound(year-1,0,4)] }
     var eligible: Bool { gpa >= 20 && injury == 0 && benched != true }
-    var potential: Int { (ceiling.map { bound($0,1,10) }.reduce(0,+)+2)/4 }
+    var potential: Int {
+        if pro != nil { return NFL.stars(NFL.overall(ceiling)) }
+        return (ceiling.map { bound($0,1,10) }.reduce(0,+)+2)/4
+    }
     var mood: Int { max(0,(bound(morale)-1)/15) }
     var surname: String {
         var parts = name.split(separator:" ")
@@ -94,6 +210,7 @@ struct Athlete: Codable, Identifiable {
 // Keep the saved order intact. A teammate can fill only one position,
 // and only a reserve of the same position can fill an open place.
 struct DepthChart {
+    private let pro: Bool
     let chosenReturner: Athlete?
     // A designated reserve can return kicks without changing the starting lineup.
     @discardableResult
@@ -113,6 +230,7 @@ struct DepthChart {
     var receivers: [Athlete] { Self.receiverSlots.map { starters[$0] } }
     var coverage: [Athlete] { Self.coverageSlots.map { starters[$0] } }
     init(_ roster: [Athlete]) {
+        pro = roster.first?.pro != nil
         chosenReturner = roster.first { $0.kickReturner == true && $0.eligible && $0.canReturn }
         var available = roster.indices.filter { roster[$0].eligible }
         let slots: [Int?] = Campus.positions.map { pos in
@@ -134,6 +252,10 @@ struct DepthChart {
     }
     func rating(offense: Bool) -> Int {
         let group = offense ? 0..<11 : 11..<22
+        if pro {
+            let total = group.reduce(0) { $0 + (starters[$1].pro?.ovr ?? NFL.overall(starters[$1].traits)) }
+            return bound(Int((7+(Double(total)/11-80)/2).rounded()),1,10)
+        }
         return (group.reduce(0) { $0+starters[$1].traits.reduce(0,+) }+22)/44
     }
     func status(_ i: Int,_ p: Athlete) -> String {
@@ -288,7 +410,10 @@ ufXlN2/ZikTx+nJlm+F4NF5GvmFfII9jeI5TnInF+aok4fibgj52hX96zY8c8mwf+8lbtoI+a4ZsMzxP
     static let highIndex = Dictionary(uniqueKeysWithValues:schools.map { ($0.id,$0) })
     static let players = Dictionary(grouping:rows(Pack.players)) { Int($0[0]) ?? 0 }
     static let schedules = Dictionary(grouping:rows(Pack.fixtures).map { $0.map { Int($0) ?? 0 } }) { $0[0] }
-    static func team(_ id: Int) -> School { (id > 10000 ? highIndex[id] : collegeIndex[id]) ?? colleges[0] }
+    static func team(_ id: Int) -> School {
+        if NFL.ids.contains(id) { return NFL.teams[id]! }
+        return (id > 10000 ? highIndex[id] : collegeIndex[id]) ?? colleges[0]
+    }
 
     static func create(_ position: String, _ quality: Int, _ year: Int, _ dice: inout Dice) -> Athlete {
         let pool = players[141] ?? []
@@ -302,6 +427,7 @@ ufXlN2/ZikTx+nJlm+F4NF5GvmFfII9jeI5TnInF+aok4fibgj52hX96zY8c8mwf+8lbtoI+a4ZsMzxP
     }
 
     static func roster(_ uid: Int) -> [Athlete] {
+        if NFL.ids.contains(uid) { return NFL.clubs[uid]!.lineup }
         var dice = Dice(value:UInt64(max(1,uid)))
         let school = team(uid)
         var rows = players[uid] ?? []

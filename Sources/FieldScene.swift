@@ -262,6 +262,9 @@ final class FieldScene: SKScene, ObservableObject {
         scaleMode = .aspectFit
         backgroundColor = FieldArt.color(0x07192b)
         isUserInteractionEnabled = true
+        // A hidden SKView can defer didMove until the first kickoff. Set up
+        // the practice nodes before any stadium or match state is applied.
+        buildField()
     }
     required init?(coder aDecoder: NSCoder) { fatalError("Use init(size:)") }
 
@@ -278,7 +281,9 @@ final class FieldScene: SKScene, ObservableObject {
 
     override func didMove(to view: SKView) {
         view.isMultipleTouchEnabled = true
-        guard players.isEmpty else { return }
+    }
+
+    private func buildField() {
         addChild(turf)
         func layer(_ sprite: SKSpriteNode,_ texture: SKTexture, _ y: CGFloat) {
             sprite.texture = texture; sprite.size = texture.size()
@@ -572,6 +577,12 @@ final class FieldScene: SKScene, ObservableObject {
     }
 
     #if targetEnvironment(simulator)
+    func checkKickoffField() {
+        precondition(special && screen == .menu && grassNode.texture?.filteringMode == .nearest)
+        precondition(topPanel.isHidden && bottomPanel.isHidden && routes.isHidden)
+        precondition(players.count == 22 && players.allSatisfy { $0.isHidden })
+    }
+
     func exerciseCrowd() {
         precondition(screen == .playing && preSnap && pulseFrame != nil)
         let nodes = routes.children.map(ObjectIdentifier.init)
@@ -1476,7 +1487,7 @@ final class FieldScene: SKScene, ObservableObject {
 // captured lookup.csv filenames to standalone designs in the field manifest.
 // Each resource starts with "NativePass fields v1" followed by one decimal
 // asset ID, a space, and one base64 lossless WebP or PNG per line.
-private enum VenueArt {
+enum VenueArt {
     static let bounds = box(0,0,1300,237)
     private static let campuses: [Int] = [
         174,176,177,178,179,180,181,182,183,184,187,189,188,190,195,162,197,164,165,185,
@@ -1696,6 +1707,12 @@ private enum VenueArt {
     }
     static func field(_ venue: School, title: String?, home: School, away: School,
                       weather: Int, rivalry: Bool) -> SKTexture? {
+        if venue.nfl {
+            let field = NFLArt.field(venue.id,home:home.id,away:away.id,championship:title == "Super Bowl",weather:weather)
+            let texture = SKTexture(image:field)
+            texture.filteringMode = .nearest
+            return texture
+        }
         let name = selection(venue,title:title,home:home,away:away,rivalry:rivalry)
         let (id,style) = name.flatMap { venues[$0] } ?? (campus(venue),Style.original)
         guard var base = image(id) ?? image(500) else { return nil }

@@ -23,7 +23,7 @@ OpenBowl is the home of Heisman 27, an unofficial Swift adaptation of RBC 27 for
 
 | Mode | Where to start |
 | --- | --- |
-| **Exhibition** | Choose two schools, pick uniforms and set the weather. Call plays, throw, return kicks and switch defenders. |
+| **Exhibition** | Choose College, NFL or High School, pick uniforms and set the weather. Call plays, throw, return kicks and switch defenders. |
 | **Dynasty** | Recruit, edit the depth chart and play or simulate a season in FBS, FCS or Division II. |
 | **QB Career demo** | Take a high school senior through Signing Day. |
 
@@ -39,13 +39,15 @@ Heisman 27 runs natively in landscape with UIKit and SpriteKit. The fields, rost
 
 [![Florida State home field, one of 427 college venues](Sources/inspirational%20assets/Fields/FBS/ACC/Florida%20State.png)](Sources/inspirational%20assets/Fields)
 
-Browse [427 home fields](Sources/inspirational%20assets/Fields), [school marks](Sources/inspirational%20assets/Logos), [uniform colors and previews](Sources/inspirational%20assets/Uniforms) and [individual sprite frames](Sources/inspirational%20assets/Sprites). The [gallery guide](Sources/inspirational%20assets) explains pixel checks and credits. The gallery stays outside the app bundle.
+Browse [427 home fields](Sources/inspirational%20assets/Fields), [school marks](Sources/inspirational%20assets/Logos), [uniform colors and previews](Sources/inspirational%20assets/Uniforms) and [individual sprite frames](Sources/inspirational%20assets/Sprites). The [gallery guide](Sources/inspirational%20assets) explains pixel checks and credits. The college gallery stays outside the app bundle.
+
+The [NFL gallery](Sources/inspirational%20assets%20%28nfl%29) includes the 32 NFL home fields, club marks, 186 uniform previews and broadcast examples.
 
 ## Playing
 
 The app includes 427 home fields across FBS, FCS and Division II, plus neutral venues, rivalry fields and rain and snow overlays. Stadium art loads from the app, so switching schools does not need an internet connection. Most high schools still share a field design. An afternoon kickoff starts in daylight and moves toward sunset during the game. An evening kickoff starts at dusk and reaches full night by halftime.
 
-1. Open **Play → Exhibition** and pick teams, uniforms and a stadium. Tap **Stadium** to search schools or neutral sites. **Home team** restores the stadium of player two. The exhibition wrench sets weather, drive direction, kickoff returns, quarter length and time of day. The main menu wrench still has the full settings list. Use **Play → Practice** for a repeatable passing drill.
+1. Open **Play → Exhibition** to start in College. Tap **Switch to NFL**, **Switch to High School**, then **Switch to College** to cycle. In NFL, **Change Team** shows all 32 clubs by division. Pick uniforms and use **Stadium** to select a home field or the neutral Super Bowl. College and NFL remember separate stadium choices. **Home team** restores the stadium of player two. The exhibition wrench sets weather, drive direction, kickoff returns, quarter length and time of day. The main menu wrench still has the full settings list. Use **Play → Practice** for a repeatable passing drill.
 2. Tap **Kick Off** to simulate the opposing return or **Receive** to field a kick. Tap anywhere on a commentary card to skip to the next one. With kick returns enabled, the returner tracks the ball automatically. After the catch, let the runner advance automatically or flick up or down to cut. Flick horizontally while still in your own end zone to take a touchback at the 25. The other team receives after halftime. Open **Roster** and tap the **KR** tag at the top left of an eligible RB, WR, DB or safety profile to handle both kickoffs and punts. This enables kick returns. Tap again to restore automatic selection. Dynasty saves the choice with the player. Exhibition uses the current roster only.
 3. Pull back against the direction of play and release to throw. When attacking left, drag down and right to lead an upper receiver. When attacking right, drag down and left. Tap with a second finger while aiming to change pass type. Lead a receiver to catch in stride. If the first window closes, watch for a second break or a deep route continuing upfield. The pocket can collapse before the next opening. Slide back to the starting point and release to run with the quarterback. Tap the circled running back for a handoff.
 4. Runners advance automatically. Flick up or down to juke, back to stutter or toward the goal to dive. A forward flick into a single defender can start a truck. Direction follows the drive, so a left swipe dives when attacking left and slows you down when attacking right. With **Drag to run** on, keep a flick under 160 ms. Hold and drag to steer. On defense, choose **Call** and an optional disguise, tap a blue ring to snap, then drag to run. A released swipe keeps steering for about 0.62 seconds. Aim toward a ball carrier less than 9.25 yards away to track him for about 0.78 seconds. Tap **Switch** with another finger to cycle defenders. Double-tap to jump at a pass or dive at the ball carrier. Missed dives leave the defender on the ground. Tap a replay to skip it.
