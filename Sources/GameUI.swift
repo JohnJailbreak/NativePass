@@ -658,10 +658,10 @@ extension Desk {
             else { possession(1-match.side,quarter) }
             return
         }
-        if defensive && match.stage == .scrimmage && match.downs == 4 && match.distance > 2 && !match.ot {
-            kick(match.kickChoice == .punt,cpu:true); return
+        if defensive, let call = match.cpuKick {
+            kick(call == .punt,cpu:true); return
         }
-        if cpu && (!defensive || match.stage != .scrimmage && match.stage != .two || (match.downs==4 && match.distance>2)) {
+        if cpu && (!defensive || match.stage != .scrimmage && match.stage != .two) {
             let old = match.side
             let prev = match.score
             for _ in 0..<120 {
@@ -1398,7 +1398,10 @@ extension Desk {
         var state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],
                                  difficulty:prefs.difficulty,cpu:cpu,hash:match.hashOffset ?? 0,
                                  fraction:match.spotFraction ?? 0)
-        if punt { state.assignKickers(team,DepthChart(rosters[1-match.side])) }
+        if punt {
+            state.assignKickers(team,DepthChart(rosters[1-match.side]))
+            if cpu { state.awaitPunt(Campus.team(teams[match.side]).name) }
+        }
         if !punt, let wind = match.wind { state.wind = wind; state.leftward = leftward }
         stagePage(state.line)
         kickState = state
@@ -1427,6 +1430,7 @@ extension Desk {
     }
     private func stepKick() {
         guard var k = kickState, let layer = kickView else { return }
+        if k.puntNotice != nil { meterStart = CACurrentMediaTime(); return }
         let now = CACurrentMediaTime()
         if now-meterStart > 0.2 {
             GameDiagnostics.shared.event("KICK","meterReset gapMs=\(GameDiagnostics.number((now-meterStart)*1000))")
@@ -2264,8 +2268,26 @@ extension Desk {
                     self.scene.specialFrame(punt)
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.35) {
                         grab("76-punt-cut")
-                        self.scene.timeScale = 1
-                        kickoffChecks()
+                        self.kick(true,cpu:true)
+                        self.timer?.invalidate()
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                            guard var hold = self.kickState else { fatalError("Missing punt") }
+                            hold.tick()
+                            precondition(hold.puntNotice != nil && hold.liveTicks == 0)
+                            grab("88-punt-notice")
+                            hold.tap()
+                            for _ in 0..<21 { hold.tick() }
+                            precondition(hold.reaching && hold.ball.x == hold.kicker.x)
+                            self.kickState = hold
+                            self.scene.specialFrame(hold)
+                            self.kickView?.setNeedsDisplay()
+                            DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                                grab("89-punter-reach")
+                                self.kickState = nil
+                                self.scene.timeScale = 1
+                                kickoffChecks()
+                            }
+                        }
                     }
                 }
             }
@@ -2347,6 +2369,13 @@ final class KickLayer: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let desk = host, let touch = touches.first, finger == nil else { return }
         let p = desk.scene.kickPoint(touch.location(in:self))
+        // This touch only releases the pre-snap hold. Its end cannot
+        // accidentally order a cut or dive if held through the punt.
+        if desk.kickState?.puntNotice != nil {
+            desk.kickState?.tap()
+            setNeedsDisplay()
+            return
+        }
         guard let k = desk.kickState, !k.cpu || k.phase == .returning else { return }
         finger = touch; origin = touch.location(in:self)
         anchor = .zero; previous = k.heading; began = touch.timestamp; travel = 0
@@ -2439,8 +2468,9 @@ final class KickLayer: UIView {
             let attrs: [NSAttributedString.Key:Any] = [.font:pixel(8),.foregroundColor:UIColor.white]
             let sz = str.size(withAttributes:attrs)
             c.setFillColor(UIColor.black.withAlphaComponent(0.86).cgColor)
-            c.fill(box(232-sz.width/2,7,sz.width+16,18))
-            str.draw(at:CGPoint(x:240-sz.width/2,y:16-sz.height/2),withAttributes:attrs)
+            let y: CGFloat = k.puntNotice == nil ? 16:203
+            c.fill(box(232-sz.width/2,y-9,sz.width+16,18))
+            str.draw(at:CGPoint(x:240-sz.width/2,y:y-sz.height/2),withAttributes:attrs)
         }
     }
 }

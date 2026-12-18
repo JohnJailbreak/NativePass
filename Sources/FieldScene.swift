@@ -988,7 +988,9 @@ final class FieldScene: SKScene, ObservableObject {
                 callout.isHidden = false
                 callout.alpha = CGFloat(min(1,Double(34-age)/18))
                 callout.text = spilled ? "Fumble!" : (sinceTruck < sinceCatch ? "TRUCKED!":"Caught!")
-                callout.position = (model.ballSpot+Point(0,47+Double(age)*0.65)).cg
+                // Leave room for the elevated ball and the star over it.
+                let high = !spilled && sinceCatch <= sinceTruck && model.catchHigh
+                callout.position = (model.ballSpot+Point(0,(high ? 79:47)+Double(age)*0.65)).cg
                 callout.xScale = leftward ? -1:1
             }
         }
@@ -1353,18 +1355,25 @@ final class FieldScene: SKScene, ObservableObject {
     func specialFrame(_ k: SpecialTeams) {
         let flight = k.phase == .flight || k.phase == .returning || k.phase == .done
         let frame = k.liveTicks*8/60
-        let snapped = k.phase == .snap
+        let snapped = k.phase == .snap && k.puntNotice == nil
         let active = snapped || flight
         let center = k.punt ? k.line-50 : max(k.line,2520-Double(size.width))
         let tracking = k.punt ? k.ball.x+80:max(center,k.ball.x)
         let fraction = min(1,Double(k.flightAge)/56)
         followKick(flight ? (k.phase == .flight ? center+(tracking-center)*fraction:tracking):center)
         for n in rings+stars+outlines { n.isHidden = true }
-        let frameKick = snapped ? max(0,(k.age-(k.punt ? 27:14))/4):0
-        let pose = flight ? "kick2":(snapped ? "kick1":"stand")
-        let runUp = snapped ? max(0,30-Double(k.age)):30
+        let receivingSnap = k.cpu && k.punt
+        let frameKick = snapped ? max(0,(k.age-(k.launchTick-12))/4):0
+        let windingUp = snapped && (!receivingSnap || k.age >= k.launchTick-12)
+        let pose = flight ? "kick2":(windingUp ? "kick1":"stand")
+        let runUp = receivingSnap ? 0:(snapped ? max(0,30-Double(k.age)):30)
         let spot = k.kicker-Point(flight ? 0:runUp,0)
-        showPlayer(0,spot,pose,frame:flight ? min(4,k.flightAge/4):frameKick)
+        if k.reaching {
+            showPlayer(0,spot,"jump",frame:min(2,(k.age-9)/8))
+            players[0].position.y += CGFloat(k.reachHeight)
+        } else {
+            showPlayer(0,spot,pose,frame:flight ? min(4,k.flightAge/4):frameKick)
+        }
         if !k.punt {
             let press = active ? min(1,Double(k.liveTicks)/12):0
             let contest = active ? "wrestle":"stand"
@@ -1429,7 +1438,7 @@ final class FieldScene: SKScene, ObservableObject {
             }
             if k.cpu && flight && !done { ring(0,k.returner,0x74a4ff,36,1) }
         }
-        if !flight && k.phase != .snap {
+        if !flight && !snapped {
             for i in players.indices where !players[i].isHidden && (k.punt || i != 6) {
                 let p = players[i]
                 stars[i].alpha = 1

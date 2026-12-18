@@ -1,5 +1,17 @@
 # Heisman 27 release notes
 
+## 0.15.0
+
+### What changed
+
+- CPU ball carriers look for gaps, slow down on sharp cuts and use the sideline when time is short.
+- Defenders read handoffs at different speeds and anticipate where the ball will be within reach.
+- Tap the punt announcement to start the snap. Watch the punter reach for the ball and set up the kick. The hold time depends on his skill.
+- Punt blockers can turn back to escort the returner. CPU teams account for the clock, score and field position on fourth down.
+- The **Caught!** label now sits higher on jumping catches.
+
+The app is still **Heisman 27**. The GitHub repository is now **OpenBowl**. Existing saves carry forward.
+
 ## 0.14.0
 
 ### What changed
