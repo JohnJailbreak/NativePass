@@ -1476,7 +1476,7 @@ final class FieldScene: SKScene, ObservableObject {
 // captured lookup.csv filenames to standalone designs in the field manifest.
 // Each resource starts with "NativePass fields v1" followed by one decimal
 // asset ID, a space, and one base64 lossless WebP or PNG per line.
-private enum VenueArt {
+enum VenueArt {
     static let bounds = box(0,0,1300,237)
     private static let campuses: [Int] = [
         174,176,177,178,179,180,181,182,183,184,187,189,188,190,195,162,197,164,165,185,
@@ -1696,6 +1696,12 @@ private enum VenueArt {
     }
     static func field(_ venue: School, title: String?, home: School, away: School,
                       weather: Int, rivalry: Bool) -> SKTexture? {
+        if venue.nfl {
+            let field = NFLArt.field(venue.id,home:home.id,away:away.id,championship:title == "Super Bowl",weather:weather)
+            let texture = SKTexture(image:field)
+            texture.filteringMode = .nearest
+            return texture
+        }
         let name = selection(venue,title:title,home:home,away:away,rivalry:rivalry)
         let (id,style) = name.flatMap { venues[$0] } ?? (campus(venue),Style.original)
         guard var base = image(id) ?? image(500) else { return nil }

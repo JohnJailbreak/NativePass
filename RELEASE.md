@@ -1,5 +1,16 @@
 # Heisman 27 release notes
 
+## 0.16.0
+
+### NFL Exhibition
+
+- Exhibition opens in College. Switch to NFL, then High School, then back to College.
+- Play as any of 32 NFL clubs. Choose from 186 uniforms and view 768 players with their opening ratings.
+- Play on the original home fields or choose the Super Bowl for a neutral field with both teams’ end zones.
+- Follow the score on CBS, ESPN and FOX displays. College and NFL keep separate stadium preferences.
+
+Dynasty, QB Career and existing saves carry forward. NFL play is available in Exhibition.
+
 ## 0.15.0
 
 ### What changed

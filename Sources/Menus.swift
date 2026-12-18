@@ -393,27 +393,46 @@ extension Desk {
         text("\(page+1) / \(max(1,(all.count+11)/12))",box(182,232,116,27))
         if (page+1)*12<all.count { key("NEXT",box(317,232,85,28)) { self.pickList(all,group,page+1,back:back,done:done) } }
     }
+    private func selectLeague(_ league: ExhibitionLeague) {
+        exhibitionLeague = league
+        teams = league.matchup
+        kits = [1,0]; stadiumID = 1
+        rosters = teams.map(Campus.roster)
+        let saved = UserDefaults.standard.integer(forKey:league.stadiumKey)
+        venue = league.venue(saved,neutralCount:Self.neutralNames.count)
+    }
+
     func exhibition(_ fresh: Bool = false) {
         if fresh {
-            linked = false; highMode = false; teams = [141,35]; kits = [1,0]
-            humans = [true,false]; rosters = teams.map(Campus.roster); stadiumID = 1
-            let saved = UserDefaults.standard.integer(forKey:"stadium")
-            venue = (32...458).contains(saved) || ((-Self.neutralNames.count)...(-1)).contains(saved) ? saved:nil
+            linked = false; humans = [true,false]
+            selectLeague(.college)
             ballKind = bound(UserDefaults.standard.integer(forKey:"ball"),0,5)
         }
+        let nfl = exhibitionLeague == .nfl
+        let highMode = exhibitionLeague == .highSchool
         screen()
-        text("EXHIBITION GAME",box(60,4,360,25),16)
-        for x in [CGFloat(80),378] { photo(FieldArt.graphic("badge"),box(x,8,21,21)) }
-        let art = uniforms()
+        text(nfl ? "NFL EXHIBITION":"EXHIBITION GAME",box(60,4,360,25),16)
+        if nfl {
+            for side in 0...1 {
+                logo(teams[side],box(side == 0 ? 78:374,3,28,28))
+                let division = Campus.team(teams[side]).conference.uppercased()
+                text(division,box(side == 0 ? 77:307,31,96,11),7,dim)
+            }
+        } else {
+            for x in [CGFloat(80),378] { photo(FieldArt.graphic("badge"),box(x,8,21,21)) }
+        }
+        let art = nfl ? nil:uniforms()
         for i in 0...1 {
             let x: CGFloat = i == 0 ? 11:409
             text("P\(i+1)",box(x,34,63,15))
             key(humans[i] ? "HUMAN":"CPU",box(x,49,63,31)) { self.humans[i].toggle(); self.exhibition() }
             key("CHANGE\nTEAM",box(x,89,63,31)) {
-                self.pick(self.highMode,"EXHIBITION GAME",back:{ self.exhibition() }) { id in
+                let choose: (Int) -> Void = { id in
                     self.teams[i] = id; self.kits[i] = 1-i
                     self.rosters[i] = Campus.roster(id); self.exhibition()
                 }
+                if nfl { self.nflPicker(i,choose) }
+                else { self.pick(highMode,"EXHIBITION GAME",back:{ self.exhibition() },done:choose) }
             }
             let roster = key("ROSTER",box(x,129,63,31)) { self.rosterPage(i,false) }
             if !humans[i] {
@@ -424,8 +443,10 @@ extension Desk {
             let cx: CGFloat = i == 0 ? 124:356
             panel(box(cx-38,140,76,21),0x1b2839)
             panel(box(cx-45,147,90,7),0x1b2839)
-            photo(art.previews[i],box(cx-56,43,111,111),flip:i==1)
-            text(t.name.uppercased(),box(i==0 ? 9:256,164,218,23),16)
+            let pose = art?.previews[i] ?? NFLArt.preview(t.id,kits[i])
+            photo(pose,box(cx-56,43,111,111),flip:i==1)
+            let name = nfl ? NFL.clubs[t.id]!.team.team:t.name
+            text(name.uppercased(),box(i==0 ? 9:256,164,218,23),16)
             for row in 0...1 {
                 let attack = row != i
                 let rating = DepthChart(rosters[i]).rating(offense:attack)
@@ -464,7 +485,7 @@ extension Desk {
         let ball = key("",box(208,120,70,31)) {
             self.ballKind = (self.ballKind+1)%6; UserDefaults.standard.set(self.ballKind,forKey:"ball"); self.exhibition()
         }
-        photo(FieldArt.graphic(art.ballKey),box(15,5,40,20),ball)
+        photo(FieldArt.graphic("ball"+String(ballKind+1)),box(15,5,40,20),ball)
         symbol("xmark",10,232) { self.home(self.activeTab) }
         symbol("wrench.fill",50,232) { self.exhibitionOptions() }
         let name = neutralName ?? venue.map { Campus.team($0).name } ?? "HOME"
@@ -473,10 +494,9 @@ extension Desk {
             self.stadiumPicker(self.neutralName != nil)
         }
         if highMode { stadium.isEnabled = false; stadium.fill = 0x211f1f; stadium.rim = 0x404040; stadium.layer.shadowOpacity = 0 }
-        key("SWITCH TO\n"+(highMode ? "COLLEGES":"HIGH SCHOOLS"),box(304,232,110,31)) {
-            self.highMode.toggle(); self.teams = self.highMode ? [10001,10002]:[141,35]
-            self.kits = [1,0]; self.stadiumID = 1
-            self.rosters = self.teams.map(Campus.roster); self.exhibition()
+        key("SWITCH TO\n"+exhibitionLeague.next.title,box(304,232,110,31)) {
+            self.selectLeague(self.exhibitionLeague.next)
+            self.exhibition()
         }
         symbol("arrow.right",439,232) { self.newGame() }
     }
@@ -550,9 +570,11 @@ extension Desk {
     ]
     var neutralName: String? {
         guard let value = venue, value < 0, Self.neutralNames.indices.contains(-value-1) else { return nil }
-        return Self.neutralNames[-value-1]
+        return exhibitionLeague == .nfl ? "Super Bowl":Self.neutralNames[-value-1]
     }
     func stadiumPicker(_ neutral: Bool) {
+        let nfl = exhibitionLeague == .nfl
+        let preference = exhibitionLeague.stadiumKey
         screen(0x0b3069)
         let heading = text(neutral ? "NEUTRAL SITE":"STADIUM",box(12,3,456,32),21)
         heading.layer.shadowColor = UIColor.black.cgColor
@@ -561,7 +583,7 @@ extension Desk {
         let field = UITextField(frame:box(-6,39,142,30))
         field.font = pixel(10); field.textColor = .white; field.backgroundColor = rgba(0x0c3772)
         field.layer.cornerRadius = 3
-        field.attributedPlaceholder = NSAttributedString(string:neutral ? "Search venues":"Search schools",attributes:[.foregroundColor:rgba(0xaac7ed)])
+        field.attributedPlaceholder = NSAttributedString(string:neutral ? "Search venues":(nfl ? "Search NFL teams":"Search schools"),attributes:[.foregroundColor:rgba(0xaac7ed)])
         field.autocorrectionType = .no; field.autocapitalizationType = .none
         field.leftView = UIView(frame:box(0,0,5,12)); field.leftViewMode = .always
         field.layer.borderColor = UIColor.white.cgColor; field.layer.borderWidth = 1.5
@@ -575,24 +597,28 @@ extension Desk {
             button.setNeedsDisplay()
         }
         let home = key("Home team",box(141,39,88,30),nil,9) {
-            self.venue = nil; self.stadiumID = 1; UserDefaults.standard.removeObject(forKey:"stadium")
+            self.venue = nil; self.stadiumID = 1; UserDefaults.standard.removeObject(forKey:preference)
             self.exhibition()
         }
         highlight(home,venue == nil)
-        let schools = key("Schools",box(234,39,70,30),nil,9) { self.stadiumPicker(false) }
+        let schools = key(nfl ? "Teams":"Schools",box(234,39,70,30),nil,9) { self.stadiumPicker(false) }
         let sites = key("Neutral site",box(310,39,109,30),nil,9) { self.stadiumPicker(true) }
         highlight(schools,!neutral); highlight(sites,neutral)
         key("Done",box(424,39,62,30),nil,9) { self.exhibition() }
         let desc = text("",box(-5,71,490,16),7,0xbdd9f8)
         func hint(_ name: String?,_ site: Bool) -> String {
             let stadium = name.map { "Playing at "+$0+(site ? " (neutral site).":".") } ?? "Playing at the home team's stadium (P2)."
-            return stadium + (neutral ? " Pick a neutral venue.":" Pick a school.")
+            return stadium + (neutral ? " Pick a neutral venue.":(nfl ? " Pick an NFL team.":" Pick a school."))
         }
         desc.text = hint(neutralName ?? venue.map { Campus.team($0).name },neutralName != nil)
         let list = scroll(box(-7,91,494,157),0)
         list.keyboardDismissMode = .onDrag
         var entries = [(Int,String)]()
-        if neutral {
+        if nfl {
+            entries = neutral ? [(-1,"Super Bowl")]:NFL.clubs.values.map {
+                ($0.team.teamUid,$0.team.team)
+            }.sorted { $0.1 < $1.1 }
+        } else if neutral {
             // Change presentation order only. Negative IDs are persisted by
             // the original array index on devices with existing selections.
             entries = Self.neutralNames.enumerated().map { (-$0.offset-1,$0.element) }
@@ -603,12 +629,17 @@ extension Desk {
         }
         else { entries = Campus.colleges.map { ($0.id,$0.name) }.sorted { $0.1 < $1.1 } }
         var buttons = [Tile]()
-        let empty = text(neutral ? "No matching venues.":"No matching schools.",box(10,12,474,27),8,dim,list)
+        let empty = text(neutral ? "No matching venues.":(nfl ? "No matching teams.":"No matching schools."),box(10,12,474,27),8,dim,list)
         func filterVenues(_ raw: String) {
             let query = raw.trimmingCharacters(in:.whitespacesAndNewlines)
             var n = 0
             for (i,b) in buttons.enumerated() {
-                b.isHidden = !query.isEmpty && !entries[i].1.localizedCaseInsensitiveContains(query)
+                let entry = entries[i]
+                var words = entry.1
+                if nfl, let club = NFL.clubs[entry.0] {
+                    words += " "+club.team.code+" "+(club.team.stadiumOverride ?? "")
+                }
+                b.isHidden = !query.isEmpty && !words.localizedCaseInsensitiveContains(query)
                 if !b.isHidden {
                     b.frame = box(2+CGFloat(n%3)*165,2+CGFloat(n/3)*39,160,34)
                     n += 1
@@ -621,7 +652,7 @@ extension Desk {
             let b = key("",box(0,0,160,34),nil,8,list) { [weak self,weak list] in
                 guard let self = self, let list = list else { return }
                 self.venue = id; self.stadiumID = 1
-                UserDefaults.standard.set(id,forKey:"stadium")
+                UserDefaults.standard.set(id,forKey:preference)
                 for case let button as Tile in list.subviews {
                     highlight(button,button.tag == id)
                 }
@@ -630,7 +661,9 @@ extension Desk {
             }
             b.tag = id; b.accessibilityLabel = name
             if id > 0 { logo(id,box(7,7,20,20),b) }
-            let label = text(name,box(id>0 ? 32:9,2,id>0 ? 122:142,30),8,white,b,.left)
+            else if nfl { photo(NFLArt.image("Logos/Midfield/NFL.png"),box(7,7,20,20),b) }
+            let icon = id > 0 || nfl
+            let label = text(name,box(icon ? 32:9,2,icon ? 122:142,30),8,white,b,.left)
             label.numberOfLines = 2
             highlight(b,id == venue)
             buttons.append(b)

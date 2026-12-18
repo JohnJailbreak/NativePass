@@ -159,7 +159,8 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var linked = false, drill = false, againstCPU = false, defensive = false
     var match = Match(), teams = [141,35], kits = [1,0], humans = [true,false]
     var rosters = [[Athlete]](), stadiumID = 1, ballKind = 0
-    var concept = 0, arm = 8, calls = 3, coverage = 2, disguise = -1, highMode = false
+    var concept = 0, arm = 8, calls = 3, coverage = 2, disguise = -1
+    var exhibitionLeague = ExhibitionLeague.college
     var activeTab = 0, playing = false, runningReturn = false
     weak var playerLabel: UILabel?
     weak var clockButton: UIButton?
@@ -321,6 +322,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         (parent ?? board).addSubview(v)
     }
     func mark(_ id: Int) -> UIImage? {
+        if NFL.ids.contains(id) { return NFLArt.logo(id) }
         let n = id - 32
         guard n >= 0 && n < 427, let crop = atlas.cropping(to:box(CGFloat(n%20)*32,CGFloat(n/20)*32,32,32)) else { return nil }
         return UIImage(cgImage:crop)

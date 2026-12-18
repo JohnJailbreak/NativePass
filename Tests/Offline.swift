@@ -624,10 +624,11 @@ enum OfflineChecks {
         print("22 punt roles, mirrored hash coverage, fractional line, CPU kick accuracy and flight age passed")
     }
 
-    static func exhibition() {
-        let teams = [Campus.team(64),Campus.team(35)]
+    static func exhibition(_ ids: [Int] = [64,35]) {
+        let teams = ids.map(Campus.team)
         let charts = teams.map { DepthChart(Campus.roster($0.id)) }
-        precondition(teams.map { $0.name } == ["Texas","Florida State"])
+        if teams[0].nfl { precondition(teams.map { $0.name } == ["Denver","Pittsburgh"]) }
+        else { precondition(teams.map { $0.name } == ["Texas","Florida State"]) }
         var game = Match(minutes:1,receive:1)
         var snaps = [0,0], periods = Set<Int>()
         for turn in 0..<300 {
@@ -673,7 +674,7 @@ enum OfflineChecks {
             precondition((1...4).contains(game.downs) && game.clock >= 0 && game.clock <= 60)
         }
         precondition(game.stage == .final && periods.isSuperset(of:[1,2,3,4]) && snaps.min()! > 0)
-        print("Scripted Texas–Florida State model game, snaps",snaps,"final",game.score)
+        print("Scripted",teams[0].name,teams[1].name,"model game, snaps",snaps,"final",game.score)
     }
 
     static func interceptionChecks() throws {
@@ -1399,7 +1400,46 @@ enum OfflineChecks {
         print("Punt confirmation, hold times, blocker radius, fourth down, simulated placement and goal odds passed")
     }
 
+    static func checkNFL() {
+        let college = ExhibitionLeague.college
+        precondition(college.next == .nfl && college.next.next == .highSchool && college.next.next.next == college)
+        precondition(college.venue(900005,neutralCount:60) == nil && college.venue(-2,neutralCount:60) == -2)
+        precondition(college.next.venue(35,neutralCount:60) == nil && college.next.venue(-2,neutralCount:60) == nil)
+        precondition(college.next.venue(-1,neutralCount:60) == -1 && college.next.venue(900031,neutralCount:60) == 900031)
+        precondition(NFL.teams.count == 32 && NFL.teams.values.reduce(0) { $0+$1.kits.count } == 186)
+        let divisions = Dictionary(grouping:NFL.teams.values,by:{ $0.conference })
+        precondition(divisions.count == 8 && divisions.values.allSatisfy { $0.count == 4 })
+        for id in NFL.ids {
+            let team = Campus.team(id)
+            let players = Campus.roster(id)
+            precondition(team.id == id && team.nfl && !team.high && team.kits.count >= 2)
+            precondition(players.map { $0.position } == Campus.positions)
+            precondition(NFL.clubs[id]!.players.map { $0.lineupSlot }.sorted() == Array(1...24))
+            for p in players {
+                precondition(p.pro != nil && p.overall == NFL.overall(p.traits))
+                precondition((1...10).contains(p.rating) && (1...10).contains(p.potential))
+                precondition(p.traits.allSatisfy { (1...10).contains($0) })
+            }
+            let chart = DepthChart(players)
+            precondition(chart.rating(offense:true) == team.offense && chart.rating(offense:false) == team.defense)
+            precondition(chart.starters.map { $0.id } == players.map { $0.id })
+            precondition(team.kits.enumerated().allSatisfy { $0.element.count == 11 && $0.element[10] == $0.offset })
+            precondition(Campus.highIndex[id] == nil && Campus.collegeIndex[id] == nil)
+        }
+        let buffalo = Campus.roster(900000)
+        precondition(buffalo[0].name == "Josh Allen" && buffalo[0].traits == [10,10,8,9])
+        precondition(buffalo[0].overall == 98 && buffalo[0].rating == 10 && buffalo[0].pro?.age == 30)
+        precondition(Campus.roster(900000)[0].id != buffalo[0].id)
+        for roll in 0..<100 {
+            let show = Broadcast.choose(Campus.team(900004),Campus.team(900011),homeRoll:roll)
+            precondition([Broadcast.cbs,.espn,.fox].contains(show))
+        }
+        exhibition(ExhibitionLeague.nfl.matchup)
+        print("NFL exhibition cycle, 8 divisions, 32 clubs, 768 players, 186 uniforms and unit ratings passed")
+    }
+
     static func main() throws {
+        checkNFL()
         checkCarrierAndCoverage()
         checkPuntAndCoach()
         try passingChecks()

@@ -134,6 +134,11 @@ enum Broadcast: String, Codable {
 
     static func choose(_ away: School, _ home: School, awayRoll: Int = Int.random(in:0..<100),
                        homeRoll: Int = Int.random(in:0..<100), useHome: Bool = Bool.random()) -> Broadcast {
+        if home.nfl {
+            // One draw per game. The display export supplies these three
+            // networks but no weighting table.
+            return [Broadcast.cbs,.espn,.fox][homeRoll % 3]
+        }
         if home.high || away.high { return .cbs }
         if home.level == "D2" || away.level == "D2" { return .espn }
         if home.id == 99 { return .nbc }
@@ -1085,6 +1090,7 @@ struct StadiumPulse: Codable {
         func major(_ team: School) -> Bool {
             ["SEC","ACC","Big Ten","Big 12","B1G","B12"].contains(team.conference) || team.name == "Notre Dame"
         }
+        if home.nfl { return Self(level:bound(home.power,1,8)) }
         let ranks = season?.rankings ?? startingPoll(home.level)
         let rank = (ranks.firstIndex(of:home.id) ?? 99)+1
         let visitor = (ranks.firstIndex(of:away.id) ?? 99)+1
