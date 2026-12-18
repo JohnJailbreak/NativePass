@@ -12,6 +12,37 @@ enum NFLArt {
         return result
     }
     static func logo(_ id: Int) -> UIImage { image(NFL.clubs[id]!.team.logo) }
+    // FOX fits the painted part of each logo into 120 × 84. A square
+    // frame clips circular marks and leaves wide marks too small.
+    private static let foxMarks = NSCache<NSNumber,UIImage>()
+    static func foxLogo(_ id: Int) -> UIImage {
+        let key = NSNumber(value:id)
+        if let mark = foxMarks.object(forKey:key) { return mark }
+        let source = logo(id)
+        guard let cg = source.cgImage else { return source }
+        let w = cg.width, h = cg.height
+        let flags = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let pixels = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+                                     space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:flags),
+              let bytes = pixels.data?.assumingMemoryBound(to:UInt8.self) else { return source }
+        pixels.draw(cg,in:CGRect(origin:.zero,size:source.size))
+        var left = w, top = h, right = -1, bottom = -1
+        withExtendedLifetime(pixels) {
+            for y in 0..<h {
+                for x in 0..<w where bytes[(y*w+x)*4+3] != 0 {
+                    left = min(left,x); right = max(right,x)
+                    top = min(top,y); bottom = max(bottom,y)
+                }
+            }
+        }
+        guard right >= left, bottom >= top,
+              let mark = cg.cropping(to:CGRect(x:left,y:top,width:right-left+1,height:bottom-top+1))
+        else { return source }
+        let result = UIImage(cgImage:mark)
+        foxMarks.setObject(result,forKey:key)
+        return result
+    }
+
     static func preview(_ id: Int,_ variant: Int) -> UIImage {
         let strip = image(NFL.clubs[id]!.team.uniformSheet)
         return UIImage(cgImage:strip.cgImage!.cropping(to:box(CGFloat(16*variant),0,16,16))!)
@@ -129,11 +160,11 @@ extension Desk {
             let away = i == 0
             let center: CGFloat, scoreY: CGFloat, scoreSize: CGFloat, ticks: CGRect
             if fox {
-                logo(teams[i],box(away ? 20:436,18,120,120),base)
+                photo(NFLArt.foxLogo(teams[i]),box(away ? 20:436,35,120,84),base)
                 center = away ? 190:386; scoreY = 67; scoreSize = 91
                 ticks = box(away ? 157:353,107,20,9)
             } else if espn {
-                logo(teams[i],box(away ? 48:660,3,80,80),base)
+                logo(teams[i],box(away ? 49:661,3,78,78),base)
                 center = away ? 230:554; scoreY = 34; scoreSize = 63
                 ticks = box(away ? 207:532,69,12,4)
             } else {
@@ -196,6 +227,8 @@ extension Desk {
             }
         }
         let hash = digest.finalize().map { String(format:"%02x",$0) }.joined()
+        precondition(NFLArt.foxLogo(900004).size == CGSize(width:96,height:57))
+        precondition(NFLArt.foxLogo(900011).size == CGSize(width:96,height:96))
         precondition(hash == "df3e2a016e9659828051637985db4b957510ff51baa8bc315b9cdb1651451302","Changed NFL turf")
         let previousWeather = prefs.weather
         prefs.weather = 0
@@ -231,7 +264,8 @@ extension Desk {
         var game = Match(minutes:1,receive:0)
         game.broadcast = .cbs
         newGame(game)
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.2) {
+            self.scene.checkKickoffField()
             grab("96-nfl-kickoff")
             self.match.series(50)
             self.match.side = 0; self.match.score = [17,14]
@@ -249,6 +283,7 @@ extension Desk {
             self.newGame(game)
             precondition(self.match.pulse == nil)
             DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                self.scene.checkKickoffField()
                 grab("99-nfl-neutral")
                 self.stadiumPicker(true); tap("Home team")
                 self.prefs.weather = previousWeather

@@ -262,6 +262,9 @@ final class FieldScene: SKScene, ObservableObject {
         scaleMode = .aspectFit
         backgroundColor = FieldArt.color(0x07192b)
         isUserInteractionEnabled = true
+        // A hidden SKView can defer didMove until the first kickoff. Set up
+        // the practice nodes before any stadium or match state is applied.
+        buildField()
     }
     required init?(coder aDecoder: NSCoder) { fatalError("Use init(size:)") }
 
@@ -278,7 +281,9 @@ final class FieldScene: SKScene, ObservableObject {
 
     override func didMove(to view: SKView) {
         view.isMultipleTouchEnabled = true
-        guard players.isEmpty else { return }
+    }
+
+    private func buildField() {
         addChild(turf)
         func layer(_ sprite: SKSpriteNode,_ texture: SKTexture, _ y: CGFloat) {
             sprite.texture = texture; sprite.size = texture.size()
@@ -572,6 +577,12 @@ final class FieldScene: SKScene, ObservableObject {
     }
 
     #if targetEnvironment(simulator)
+    func checkKickoffField() {
+        precondition(special && screen == .menu && grassNode.texture?.filteringMode == .nearest)
+        precondition(topPanel.isHidden && bottomPanel.isHidden && routes.isHidden)
+        precondition(players.count == 22 && players.allSatisfy { $0.isHidden })
+    }
+
     func exerciseCrowd() {
         precondition(screen == .playing && preSnap && pulseFrame != nil)
         let nodes = routes.children.map(ObjectIdentifier.init)
