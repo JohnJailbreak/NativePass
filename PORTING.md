@@ -1,6 +1,6 @@
 # Heisman 27 porting notes
 
-**Current release** — [Heisman 27 0.14.0, build 56.1](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-56.1) (bundle 16). The GitHub repository is now OpenBowl. The app remains Heisman 27. Keep the NativePass scheme, executable, bundle identifier and storage keys for existing users. This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [Heisman 27 0.15.0, build 59.1](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-59.1) (bundle 17). The GitHub repository is now OpenBowl. The app remains Heisman 27. Keep the NativePass scheme, executable, bundle identifier and storage keys for existing users. This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -142,14 +142,18 @@ The gameplay checks also run a scripted Texas–Florida State exhibition with fo
 
 ## Session log
 
-### December 17, 2026 · Heisman 27 0.15.0 · bundle 17
+### December 17–18, 2026 · Heisman 27 0.15.0 · build 59.1 · bundle 17
 
 - Continued from `31da841` after renaming the GitHub repository to OpenBowl. Kept the Heisman 27 display name, bundle ID, executable and save format. Updated the in-app repository link.
 - Reproduced all 250 isolated running, defense and special teams probes from public-trial `3296DF2` against their supplied results. They check the reference logic independently of Swift. Keep source captures, recordings and analysis archives private.
 - CPU carriers scan three lanes every 245 ms, hold a choice for 390 ms and slow on a cut for 420 ms. The native runner still handles acceleration and contact. Teammates read the run using stamina and estimate ball arrival on defense. User gestures and the offensive catch window are unchanged. Moved the jumping catch caption up.
 - CPU fourth downs use the offline score, clock and field-position rules. Simulated field goals compare inclusive draws and simulated punts use the signed touchback boundary. Live CPU punts wait for a tap, receive the snap at tick 16 and release at tick 34–106 by skill. Up to two rushers can peel off. The return escort tests distance strictly below 130 units.
 - A separate comparison with matched inputs checked 192,456 lane, heading and velocity samples across both directions and four clock scenarios. The first pass grid found 2,340 lateral differences. Clamp the defensive projection at 80…400 while keeping the live ball at 72…408. After the fix, all 9,450 sampled predictions agreed within 1e−8, including no-arrival cases. These tests give both implementations the same velocity. They do not verify the whole in-game trajectory, AI or collision sequence.
-- Linux Swift passed the new cut, clock, arrival, handoff, punt and decision fixtures, 510 trajectories, 241 identical crowd samples, full seasons and save tests. Apple-specific font checks require macOS. Simulator and release verification pending.
+- Linux Swift passed the new cut, clock, arrival, handoff, punt and decision fixtures, 510 trajectories, 241 identical crowd samples, full seasons and save tests. The Linux run substitutes decoded tables and omits the Apple font checks.
+- With the same inputs, 74,250 fourth-down calls matched the base decision plus mustKeepPossession at 21–150 seconds. The final 20 seconds have separate fixtures. In 3,600 CPU punts, launch velocity and landing targets matched within 1e−8. Each flight lasted 220 ticks. This sweep varied all ten strengths and accuracies across four spots, three hashes and three scatter values. Placement traits and optional management hooks were off.
+- [Build 58.1](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50227045579) at `0a8ebc0` passed macOS Swift gameplay, data, season and save tests, iOS compilation, an iPhone 16 simulator run and packaging. Verified both Actions archives against their SHA-256 digests. The unsigned test IPA has SHA-256 `05b13caa8b7650d026132b7fe0debf223d206be41434f181ab97f97cfecc68a5`.
+- Reviewed 12 of the 89 screenshots, including both SACKED! strips, the three kickoff cards, catching in stride and the high catch. The raised caption clears the jumper but has less contrast against the crowd. At a shared height of 270, the Florida State punt notice in shot 88 measures about 224 × 18 at y 202.7 versus 223 × 17 at y 203.3 in part 1 at 31.0 s. Shot 89 shows the reach at tick 21. The phone and simulator have different drive directions, camera positions and player spacing.
+- Merged [PR 15](https://github.com/JohnJailbreak/OpenBowl/pull/15) at `f3b86b7` with the tested tree. [Build 59.1 on main](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50228848512) published the unsigned arm64 IPA. Verified SHA-256 `d0dcdd580bb25b30db9ada627e19ebfa38b4758618dd10cf7f8b270bb4fc1127`, the app identity, icon, iOS 16 minimum, absence of a signature, gallery exclusion, and all 484 field images. All 29 files in the app bundle match the tested build byte for byte. No physical iPhone test.
 - Remaining differences include native steering and collision physics, pursuit and blocking, the separate manual human punt mode, overtime adaptations and optional Realism and onside logic. Compare the first return cut and the time to contact on iPhone 13 with the reference next.
 
 ### December 17, 2026 · Heisman 27 0.14.0 · build 56.1 · bundle 16
