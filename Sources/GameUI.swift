@@ -2330,7 +2330,14 @@ extension Desk {
                             precondition(self.scene.result.returning)
                             precondition(!self.board.subviews.contains { $0.accessibilityLabel == "Touchback" })
                             self.scene.validateSprites(); grab("22-return")
-                            afterRender({ self.scene.endPlay && !self.playing }) {
+                            var captured = false
+                            afterRender({
+                                if !captured && self.scene.result.returnYards >= 8 {
+                                    captured = true
+                                    grab("103-escort")
+                                }
+                                return self.scene.endPlay && !self.playing
+                            }) {
                                 precondition(self.scene.result.returnYards > 0)
                                 grab("23-result")
                                 let received = self.scene.result

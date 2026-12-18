@@ -37,6 +37,223 @@ enum FieldType {
     }
 }
 
+// The picker uses a 480 x 270 menu surface with nearest-neighbor sampling.
+// Render from team data on each visit. Touch regions use the same geometry.
+private enum TeamCardArt {
+    static let background = 0x05326e
+    private static func png(_ data: String) -> UIImage {
+        UIImage(data:Data(base64Encoded:data)!)!
+    }
+    // Button frames, half-star strips, large glyph sheet and high-resolution
+    // marks from the supplied menu art. Other teams use the app's logo atlas.
+    private static let sheet = png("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")
+    private static let metrics: [Int:[Int]] = [
+        32:[2,2,15,15,0],38:[105,65,13,15,2],45:[37,65,9,15,4],48:[2,65,13,15,2],
+        49:[236,44,11,15,4],50:[221,44,13,15,2],51:[206,44,13,15,2],52:[191,44,13,15,2],
+        53:[55,65,13,15,2],54:[209,65,13,15,2],55:[120,86,13,15,2],56:[224,65,13,15,2],
+        57:[240,86,13,15,2],65:[150,86,13,15,2],66:[2,107,13,15,2],67:[135,86,13,15,2],
+        68:[105,86,13,15,2],69:[90,86,13,15,2],70:[75,86,13,15,2],71:[60,86,13,15,2],
+        72:[45,86,13,15,2],73:[32,86,11,15,4],74:[17,86,13,15,2],75:[2,86,13,15,2],
+        76:[239,65,13,15,2],77:[176,44,13,15,2],78:[194,65,13,15,2],79:[161,44,13,15,2],
+        80:[62,23,13,15,2],81:[32,23,13,15,2],82:[17,23,13,15,2],83:[2,23,13,15,2],
+        84:[233,2,11,15,4],85:[218,2,13,15,2],86:[203,2,13,15,2],87:[188,2,13,15,2],
+        88:[173,2,13,15,2],89:[160,2,11,15,4],90:[47,23,13,15,2]
+    ]
+    static let arrow = png("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAZ0lEQVR4nO2TwQ3AMAwCcfffuf30m6gYHKkSN4C52AQIIQSB+0WZcSnhSrAk4ApvCTjDaQF3OADUifCqWuZ82sDEyymBSf4hsLuhCjV41QVFkDrBxCboDrglWiV0SrR/wWQxQwjhKA/g+CQTTrIwygAAAABJRU5ErkJggg==")
+    private static let rims = [png("iVBORw0KGgoAAAANSUhEUgAAAGoAAAAiCAYAAAC3KkyWAAAAo0lEQVR4nO3bMQrFIBAA0V0PbuHF/ZXBGMtP4sC8ShcLYUgXIyT9T45F771/eRHdZWbO+xJhpBOtTXIe1Frfv5EeWmvXenxZZQyMdI5di7I5pwMZCsJQEIaCMBSEoSAMBWEoCENBGArCUBCGgjAUhKEgDAVhKAhDQRgKwlAQhoIwFIShIAwFYSgIQ0FcoebfaPWtXYuM8JHAqeYXHWUd6Axrkx+TDB0+7hjsjQAAAABJRU5ErkJggg=="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACEAAAAiCAYAAADRcLDBAAAAcUlEQVR4nO3XsQ6AMAiE4YMHZ+DFcdBTNHUs0/1T25jwxQ1AnRkPVVVjQ82s330asJpn/SEitgMy8xl+/RGfBPzN8cV34wnBhGBCMCGYEEwIJgQTggnBhGBCMCHYjejr2c5WcwyYX4iB92bu34dpAAAcB0cdPjOUOqYAAAAASUVORK5CYII=")]
+    private static let fills = [png("iVBORw0KGgoAAAANSUhEUgAAAGoAAAAiCAYAAAC3KkyWAAAAfElEQVR4nO3aMQ6EMAwAQcL//xw6hC5XImClmdJuLG3rbQPuM/4N55zz6UNYjTHOPvvvUqTvuLZYQvFNQkUIFSFUhFARQkUIFSFUhFARQkUIFSFUhFARQkUIFSFUhFARQkUIFSFUhFARQkUIFSFUhFARS6jrGy3v0gKAggOaQAw4hgIu2wAAAABJRU5ErkJggg=="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACEAAAAiCAYAAADRcLDBAAAAUElEQVR4nO3XMQ7AIAzFUML97xyGyqhqWAFV8huzfK9pTY9YHTMztw9HzO1+I+C7UyJuMAJGwAgYASNgBIyAETACRsAIGIES8X7Pdjq1o38agwQMOG1svgkAAAAASUVORK5CYII=")]
+    private static let strips = [
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAFElEQVR4nGNgGAWjYBSMglEw5AEABc0AAenIvNkAAAAASUVORK5CYII="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAUUlEQVR4nLWTywoAIAgE3ej/f3m7FIgEEYxz8iDL4EPB41SLCBxESMX2u+mDCeWwVgVKEp9ehlq3JOT8rpA32SZKSvqsfMtixvh304I0jqYvX2BTDheJQUIMAAAAAElFTkSuQmCC"),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAZUlEQVR4nMWTSwqAMBBDE/H+V46bjghtleoDs+qPmUfSsVjlsjZVdKMKlZI8P1rUDtSYUWGuEpHkzj3bn/sQcbuBjC4kwAjqT3agFKDEQZ6RF2zbI1OETne5N4v/b0W9a6OzVzoAQ5sWG2hugwIAAAAASUVORK5CYII="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAbUlEQVR4nK2TQQ7AIAgE3ab///L2IgmNYgvLnJSNyQQQowe6Mwr5kSutE0BSyk/c5Zfv7vypl1Ekl+74OwCpex5l3AD26zXrYZ5F3clFxASjvIIqSRupycw7g7xk3PK7v8arCHbAsf5mX9vlaR7X2yUd6tU28QAAAABJRU5ErkJggg=="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAbUlEQVR4nL2SUQrAIAxDzdj9r5z9qBRF20ZmvtRQ+khEORPNGYIf0qMOdgryyI/oFWZWWz0aOVWlAu7SAbBND0B6r1I36qIlgOdnF6p/cgIZADw/JRWyV95g6p1B/wqkBZDr/1sscyr2zfNT+gCNASokGGWLwgAAAABJRU5ErkJggg=="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAcklEQVR4nLVTQQ7AIAwqy/7/ZXZxi7HqQCMnLU3B1iJ8sDrjAJ9wKUlJhTzKt7jFvFHVPzXPzQBSuyOCs9cDmHanxwOQ9dVxoxTtGtjhFTh/Mgk13bD5Eya/kb9i5c5FXnZsb/fueF2DLhh5W+vYCi/hAchtNykuzWnPAAAAAElFTkSuQmCC"),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAb0lEQVR4nLWSSw7AIAhEnab3vzLdqCFVYQwwK/URho9odxJ1RgHf6mEDp4tIKd/pJWJOWT23G25OlRm5WN0DMKfDcK8OZt3oiY4GUe4VwP7JxehnEOUpRc6VD7N+lySeUqQ2KFt/VNLWrvVblJv6ANZnPi0tGKDPAAAAAElFTkSuQmCC"),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAbUlEQVR4nMWTUQ7AIAhD22X3v3L3owvZQKKR2C/lBSwSiFwyZx7guEJrtop0lN9R3mR8F3flfi8AjbojOex+hZMM/UTjZktyH6jkMybdQp9ut/MVk+/Ie7F2VxEPHafbXT3ezGAm4b+NNlbBXT0x/ksyZXtObgAAAABJRU5ErkJggg=="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAbklEQVR4nMWSQQ7AIAgEl6b//zK9qEEE9CCFkzI6AZEQB4s1FXAAwOOBYWEu5QDwWvc838Z1k0+vao4g6o6Iwu5vcF2XNW5qB11BNtd5708uIiXI5kdFjpF3WdvzT/yoSCkoG/8uGGtXMpfNp/gAH9xSNkF7xcQAAAAASUVORK5CYII="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAa0lEQVR4nM2TwQ7AIAhDW7P//+XuMoEo42bQk/Y1pogQ+1LY8wY+EhMkZXIbf6b+5y9vO88B+HOrqo5kWf0JTtLyDdey7+HmLh5DpsZYTQfPQlrLp/k7q4lb4m26u9u7BlyXsE9b1Do4AOAFm4BfO9B58fsAAAAASUVORK5CYII="),
+        png("iVBORw0KGgoAAAANSUhEUgAAACkAAAAJCAYAAACvzAXAAAAAYklEQVR4nM2TwQ7AIAhDW7L//+Xu4NxkKkeBi8BrDAQgvGnwidlSuE0q6Z9K5xd89U4f/naQE4Ci7kiG3Z/g1t7VejRBBW5fzKWgAu9FviPv4idWBe6uu8p4d1yYr23MpfIbYjFmPcvW/84AAAAASUVORK5CYII=")
+    ]
+    private static let marks: [Int:UIImage] = [
+        61:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAACSklEQVR4nO3cy03EQBAAURuRCTEQDfERDTEQizn1ZcSixfPp6lG9O/JKPcWu7bHPY7Hruq7VxzyO4zjP88w4bq+X7A+gv72uOlCU8/n2vuqQvx6/WkkWBDd9NWWX0/r4/jqOo05JFgQ3bRXRymlVKcmC4IavHno5LXpJFgQ3bNVUK6dFLcmC4LpXS/VyWrSSLAju9irZrZwWpSQLglt2NftZsXL/a9eSLQgOU1Dv//xdvxMtCC69oFG/luLvdyvJguDSCpp1nrFbSRYE54DgHBCcA4JzQHAOCM4BwaVfSQijnnqYdf8m6/NZEBymoHD3zP/ufaT/Wv35LAjOAcE5IDgHBOeA4BwQnAOCc0BwDgjOAcE5IDgHBOeA4BwQnAOCc0BwDgjOAcE5ILi0PQlxb3/0O0x3eaohWBBc+q6eWOmjduXsUk6wILj0gkLvyt+tnGBBcA4IzgHB3f4O2u1p6kB5y1WwILjuX3G7lEQrJ1gQ3LDzoKolUcsJFgQ3/EpClZLo5QQLgpt2LY5aUpVyggXBTb+aTSmpWjnBguCW3Q9qS3pk1nsIqpUTLAhu+R3VRyuZ/q6eLBYE54DgHBCcA4JzQHAOCM4BwWF2lvZqn5YYdT6UfQ3RguC2KSiMKim7nGBBcNsVFHqf4MsuJ1gQ3LYFBUoJd1kQHO7eCeXX0yi9eyEsCA5XUKhe0qhdRBYEhy0oVCtp9P47C4LDFxToJc3auWpBcGUKCrSSZu/5tiC4cgWF7JJWPS1hQXBlCwqj39j4rFV7wC0I7gc6j+vY1lTKCwAAAABJRU5ErkJggg=="),
+        64:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAABt0lEQVR4nO3c0U3DMBQF0BSxElMwAvMxAlMwVPlAkUpUy3FK7Gs45wtFjdLmvRs7TsSyAAAAAAAAAAAAAMCyLMtl/eN6vV537XC5XOqfoqT1PD+d+3V41PNa0Y+3l107lDpAsn4qnafW8yxB4Z5bdyh1wLZj/luitr9/b1JqJChc8yxub2e8vn9+H+CPJ6l1DF/PS41Z3CSau7v1WrvtmNkT1fv3S1C4h7u5d0eVZout248er/cVQ4LCNd8HbW07pDar2W6vdXitg0vHq20/erySs2atEhTutBnVo53Yut9RR4/Xa3YqQeG63ZO03nGn6r1CIkHhut/Vn7Xqe5bRKyESFG7Yulh6kkYnZyVB4YaNQWmJqRn1fEuCwg0fg0pJWju210pC7XsYg7jr4dXso0rPa0YpvSsw+gmwBIWLfz/grFnf6LFlLwkKp0DhFChc9PX31m+NRbOMPSsJCqdA4RQo3BTX4VtHx6LZxp6VBIVToHAKFE6BwilQOAUKp0DhprknsBZHJAUKp0DhprgO37IWR5SpumlZxv/fgt4kKNxU3XRP7c3U2RKzJUEAAAAAAAAAAABAN1/8kep0bMWCkgAAAABJRU5ErkJggg=="),
+        138:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAAC+ElEQVR4nO2d3XHcMAwGdRl3khpSTepLNakhtSQvRjKBjeGvyAX17ZvvPDqeiBUoiORdlxBCpOP3O6X/+7KiMaKft90NuAuLztfr9drdluv61x7jx9dvn77u2yuD4BxnkEWkj9BdJvn2ePzrvr0yCM4xBpUidXU7jNb2ePNlEBzECGeEWnO+//r539+jOSm6hxk12NqpHJSEY3JQiWi0NOt4dyGD4KTPQQZlFNeLzz2GDIJzTA6yyMtukkcGwTkmB3lG7+hXEeUeQwbBOSYHeXxEZjHKI4PgHGuQp2RUiV3GySA4x47iRrn7fqo0ejNkEBx1EBx1EJzHjOJqac09lkvuylUyCI4MemdVFbx29GbIIDgyqJO7c48hg+A83qDeUdsqZBCcxxq0eu5C6+jNkEFwHmdQrznegNGZqbXIIDiPM6iVyBzNzRbXdT3IoKwzTmUQnOMNmjVq62X0ODIITjqDavc92G3OLGQQnDQG0XYQaaW0J0+EDIKDN6g1l1BzT2lPnggZBAd7/S6ZMKtG1lqlnl2J0Aq75OBzUES0Y2Evu2p1pVGpDIKT1iBjNOLp1W0ZBEcdBEcdBEcdBEcdBAdbSTCyziWI5nD776FKQnLw90Gr56OVVi+0fn5U49M+CYeAN8iYVbWu/RzPaM3Pt19PVA8BP4ozdj0p7V2BN+vJrAyCow6Cow6CE47iolHL6nlo1Fk6q5BBcD4YVIrYbDM6syOD4Pw1iFY1fnruMWQQnOpa3GmRmQUZBOdNuYeNDIKDeR4kcz5HBsGpNuiutaG0HEhDBsHZloNGzaHmnt4rTbQKXAbBeWudLROtbKvd+cMfpxWqORGRSaXzYe/LIDjdOaj11+VHR2m7zOmdj1c6P7XHkUFwPkQj7b6EknN27bMtg+BganEeijmr8d9bBsEJo3NXLqKbc9d5ib63DIJTjNK7f0Xer9uhmuOZZZLWqCanOVqjikEpkqIVblmMiWi9wrReMWQQnGnRW6rFZTelltnnQQbB+QOttfdpt7pCBQAAAABJRU5ErkJggg=="),
+        139:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAACq0lEQVR4nO3cW1LDMAyFYYdhJayB3cDy2A1sAbYCL6iTiCiSHdsR8H9vubTNTH0qX5KWAgAAAAAAAAAAAAAAAAAAAPwLn9+s7ezurr4AHFuuvoBerFQsyyLHre1l/Xpr+yokKLn7qy+glpcU7eXhcXNcb6+Scri9+pypiSJByaVP0E4LPjxfEiKeP942+/W2lSzr82bXJhKUXJpeXGttEZKMs6IJ1L3AUUhQctNrUK+k6MTo8/T5Vg2ykhetXaNrEglKbngNivbCojXFSkovXnKs80fVJBKUXPO3fVBL9FzW5vjoBAivV+ddh5Ucr4b1ThIJSq76W7aSsTpe1sdnJSYq2vurff2oJJGg5MxvNzpesVpQtuRoZ6/36f21lGL/UujenahNFAlK7vZtnp01Ft64wdL6ulazPs+qTcJLFAlK7t4br3j9/l4tMTpy76X3+0dnIKz1pdXxzQkkKLkfNcgb+XvjgF4tMzqSv9rOXNzudnSuUY+fSFByt/UgPYe22r95wU4vpJQyLjmzxle1ybTGObUzKVaNku+BBCX3Y0VV9yK8XoauXbPHFaN7YxbrLiDhJcmbeaAG/RKn1yxq132iLbT1Lp2zMxi9VnKt3l00OYIEJddt/by2FnnjHBG9F0C0ruD2uq9Of673vt66EQlKbliCRG2tGd3ivUR6dE3R+4U3txldcSVByXW/L270uKg2Oa29Resx1oMZF2/8uHnf6MoqCUouzfNBo55OqP28aAuvPd56DzcJSq5bgrz75bSG3/7d/b16faOf92l9XxKU3PCZhGjLvV2Q0dK8hLY+cTfrSblWJCi54eOg1f79C6hsubX373kj/6zJESQouWGtZ9Y/dERH7Ff/Y0grEoS5ftv/wXlIEAAAAAAAAAAAAAAAAAAAAADgz/sCos4EWnfrcl4AAAAASUVORK5CYII="),
+        140:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAADNElEQVR4nO2dS1LrMBBFY8gC2AAzBuyENbMTBszYABtImZFSVKc6bUn9uXbuGb5HObalk2u1ZOV0IoQQQggh+2OpPgGLdV3XyOMvywJ9D56qT4Dc51x9AhrNnMvHa8rnoJpEg8CBNUjy8v3uerzfty/X40VBg8CBMygrexrtc1CziAaBA2eQxDt75HHRs4gGgXOOHqlbtO/87OyRaFlUfX9oEDjXDMruuc+fP3f/Pyp7tM+xsqjq/tAgcG6e4qJ7ruyp1dkjkVkkyb4/NAic8nGQNCcreyQyi9p5WVkZDQ0Cp9ygxqw58rt79HhoFQYaBE6ZQShPbRbV50mDwCnPIO/skf++9yyiQeDcGKT1mN6emN3z5HglKjuy7w8NAudqkDZinu2JWs+Oyh7t77yyyNtUq1JBg8A5a6tYvGcSozKh9UB5HVFV8qgandYONAic8HGQd7V69OnQO4uyKgw0CJy0SoK3OTIDtMxsf9d6/N4qDDQInPJa3CjVVeYsaBA44QZ5rTGoWqugkZVFNAgcd4Oq50+qmH061KBB4IRlEFpmRBGdRTQIHDeDHjV7JN5ZRIPAmTbIa0Xn3pFZ5GUSDQLHLYOq5nmiQKl20yBwhg2K6vHV7+N4V8lns4gGgTOdQVHZk71njpyRRZl5pUHgdO80kpU92nnNmmVdr1zD4IVlpHZeNAicZXQFZva4R1tB2sverpcGgZO+00jv50RXGNCvlwaBwwYChw0EDhsIHDYQOGwgcNhA4LCBwGEDgbN5p5Gjgn69NAicxZofmd0ZxHq3tJfo+SALr7fWtZ1LJDQInPCdRrbuL2D1JK81Clt/k8GaL/KugnOnkZ2yeVWP1yoX7bhWj63aO6j6t/NoEDjm97qcw89+e+EoM6oN+fRmZSsNAqd7ZWnU28waR3nfaPSbgAaBs3lsoa0nO0oPj0KrpGwd19EgcLpH59bKzEc3Ssua0ZWxNAic4fqWHNln166qsZ7KZG1xtJZIg8Bxe4tNq5Xt3axeUxpe1XcaBE74e6CjZjWyf7dUI9oUDRoETuqb1P+ZndH0JmtGtxcaBE6ZQRbeM6gWVYZY0CBCCCGEEELc+QPJkK1dsQSWLQAAAABJRU5ErkJggg=="),
+        141:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAAEFElEQVR4nO2dvW0bQRCFjwYLEOBEDTB3aEAlKHEJ6sOx+1AJTlyCAYfK1YATAe6ADqgngnN8N7N/xzngfYnB4+7tkZ6Pc7u3u5omIYQQQgghhBBCCCGEEEIIIYQQ19ndquHj8Xhcen+32y1eG6vv1dsan259AWKZ/VoN2Yg/PPwoKm9h9b16YCumyaDkDDcIEW0j/s/d82K9w8PyeVl9r569LkYWw2RQcoZFiTXHM2Ztvv57Wnz/9ff3q8drzbLGRs8jg5LTPQdFzfEi2DOO1Y+aWpsDo3eJ8/Nd5mCcxzNJBiWnm0HRyELk//3yc7ncy6kcIt0aw+qjnodnUOtdosVeL87jmSSDktN8Fxft50TNsdy/fLtaD8dHEc2B3uex18k+B+4arUkyKDnFOYiNqdX2c5gJiDT860Vir3aBd5fpGW2v3yvHcpIMSk44B5WOqbEIZJFvf4ttO63GtBLNha3G2+9BBiXHzUGlY2qsv4LIYJHIOBt1eXxto1h7pcdLkUHJoQa1jqlZc0ojyuaiW+egWkr7a7Y/JIOSMzOolzml2P5A6/luhTWGPVdi4HvH/4MMSk7xSILXw/b6C54RaxnjjWDUno8ZAzNsbmWvlYM2wodBXu6pHZvKlkNYpONzR81i5awJrcig5DQ/Uc1ujndXZcf8eA6ZFsuxma72uP2Fwnn1PGij7FtzDyg1J9rDrn0CC+xdkpcj2N1VlNLcY03S86CN0ZyDPBOsWXiNyPn86/Wi/Nvj4eJ1dJYOYOe1vwxvj8/vx9/bMb8UUXOiuacWGZScaoNaR6sBjLERD+xvOitvzWPlWbnSMcfR5gAZlJxh64OiuQcRzSIbeIZEj3sm2fdr55b3QgYlZ7U1qgwW0V6ks/JglgtmueFpmiZuiNc+ciPet0Z5o9ZRZFBy9uixnkcUTm8gstjqgta50fNIOp3f64l7kV06h8H2s67fS87bt7D+l/08Z/NO5fG9aixuowzLQWyGpbcqYL7+5lSemfVhduXsH7Zux7bvzQd0c+Cs3btpmqbp/mWxmAzKzmxudtYnq73nEPRqnxFdN8RyD5BBySnOQeyujtErwm/9hLZX+6UmyqDk0PVBt5ph2srotau98HIPkEHJcVfYta4PAr2NGjUztHTVNoh+L1FzgAxKzuprVC21Eeutde09u4gR/fyl5gAZlJzinUZq90mofQLZmlN6U5prQO0+czIoOavt1cNY69l+KbXXX5trGDIoOd32LPX2xa7dy2eUYb2up1euYcig5Azf9RewJ4zZdgMGzNzRxlhkUHKGzUmwkcX2NK3dYb6VtffNrkUGJWe1maUs8vy/cjLmerz5d/rbDSJEiihZonand48shnjIICGEEEIIIYQQQgghhBBCCCGEEBvlPxLhllacML6nAAAAAElFTkSuQmCC"),
+        142:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAACW0lEQVR4nO3dwVHDMBBGYZvJjVqogrqpglo4m5MyRsl6tUbS/kned4NhYhn54UQOzrIAAAAAAAAAAAAAAO5bswfg2bZtG/n467pK/w7esgeAY5fsAXiFfL1/pG4/uzAKEjetIOtI9Qr5/PkeMp7W7VvjnlUWBYkbVlB95FlHqlfI6APVe5Jojbvev1FFUZC4bgV5xVilZL8M8bZvFVbv36iiKEjc6YKixWSXcpY17rqsUUVRkLhwQeXIeNZiWtX711pUtCQKEtdcUF3OqxXjaS0qWhIFiXMLssrJLiZ6mWj2eK2ioiVRkDizIJVyel1QtR5n1v6U7URLoiBxNwVllzP4LQju9kbvZ7QkChKX/p6EYnY5ljKO7GepBQWJux4mWecelXKy3fm9r8tCQfKYIHFMkLiVc4+Weh4oSJzM66BWKq9PerP+olCQOCZIHBMkjgkSxwSJY4LEMUHiLmXVtF5RGH1dpL6y2Gr2CsSsFRVWsx8UEySOCRJ3XYt7tHPRaNnnnoKCxMmsZquUpLZaTkHibgrKOhfttv/n69FFZb3X3Dv3FBQkzjwHZZe0G8fd76v/f1AtWk5BQeLcZ3FeSbuf6z+643FN3V6U9T+qreUUFCSu+XWQVVKRXVQ27z4J0XIKChIXXkmoSyperajWYgru1fOkTq/F1UdEtKjd45wdwhSt94vrVUyNgsR1W82OFrX7Oe9x/zu0Q2fvWTqqmBoFiRt2Pcgrqmi4b3XHUcW3f3CvVe6bDYFPP8n+7IaG+3bz2Q2wpRfk4fODAAAAAAAAAAAAAAAA8HJ+ATtAaNp0D9vlAAAAAElFTkSuQmCC"),
+        143:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAACW0lEQVR4nO3dS27CMBRG4aaiK+qSuq4uqSvqIB1dBoEoduLHufR8owqh1OL6x8QPeHuTJEmSJEkqtazrus5uxDPLsizPHs/W3qvee1xU7dzij4/P75ntuPv9+Sp6Xrb2nmWC4G7bB3r3iD1nE5GtvbVMENxDgsKoHtIqAdnaW8oEwVkgOAsEZ4HgLBDc7qe4vU8r1PuVbO0tZYLgHhK01+Oo9yvZ2lvLBMHdE9T6PfzI1R6erb1nmSC42+yVy9qVyGztvcoEwVkgOAsEZ4HgLBCcBYKzQHAWCM4Cwe2uB+m50XvDTRDc9ARRTytsjV4XitlzEwQ3LUGzVypLjV4H2r4uJghueIIou2VKzd7zbYLghidodo/MxgTBWSA4CwQ3fSaBLsayVmNn7dhoguAw90HUUwitk1N7PRMEt5ug2EEZs81R+bM9IcsphF5jzvb1K2WC4A7HoNZJohqVnNq93SYIrvhT3KsmiZqcYILgqu+DjpI0y9n/T01OMEFwl0+LbZNU69XGsFbJCSYI7vJc3HZMKpU1MaF3coIJgms2m13ac7LsJN0zKjnBBMG5olppbwYl3hkcg/4ZE3TSqCSZILj0Cbo6B3j1fqx3kkwQXPoEhdlzgb2SZILgXiZBoXZMar0y3DpJJgiuW4Koc27bHtxrj8VRkkqZILjuY9DodZ/aHay9dyudvZ7fk5DEsE9x2X67YXvd1kk6el4wQXDpT3lnOTVxdD2/JyEpCwRngeAsEJwFgsOc8qaa3V4TBDcsQdn2YlPaa4Lguv2aVJb1oEBtrwmSJEmSJKH8Ac5VQqcMj7YPAAAAAElFTkSuQmCC"),
+        144:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAAD2ElEQVR4nO2dQW4bMQxF5Sa3CXqA3KSbAF30Fl33Fl4YyCY36QGCHKdwFy1hhDZNUuJovsf/7eLMjGSPnilxJLk1QgghhBBCCLkvdtUXPB6Px4sF7XblZd0DX9auALnO4+gFtDF/fn8NHRdl1LxsuWim0yBwug2SlmkZo3l5+nXx9cP+LVSOh275Xv2+//jWVd5sw2gQOMMxyMNqqdHzDvuYobrli7GH/eXjxVwp5/XjZ2vt3Dhdf13O0kbRIHAWM8gzx4o9+ryTSW8X/y+vS8v3zo/WT6MNk/OXNooGgZO+29HeW7SFWmZkiRppxR7BMtEySCPHVZlEg8AJxyAxx+sdZXl4fm+ttfb68e9va7zkYZnixa6Xp/a//M8mCdbr1nWl/vJ5jZpEg8Dp7sVZvSOhN7ZIi9UmWS3ZMk7MPJ0vx3++noyz5PXWrscmYTRmRqFB4HT34nTLrRpnoJI1qKo3R4PAKTMoixVrvOM1o+dHyWbFdbm9JtEgcLrHQVGs2GRdxzLLK9d7rnTqpV3GM0x6hdHnX1XQIHDc78XzDML13prXkq3zemOMV140RnhGZ+tlXScbi2gQOMMGRfGyv1Gycxu8cvX7ihqXrR8N2ijTDBKqTBK8jIZXbvZ4IWsSDdoo4buJbpIQNSpanyjRetOgjdFtkDBqkjDLKIvq8Y5H1CQaBE55Njs7su8dv4wyK3NgQYM2QvfTvqrnQkJvb8vKDVZlKKrJjodoEDjDsx+zJlX1+oTeuddRw3qz6VVPWmkQOGUz8a31OR7VRllkjRp9cuyVT4M2wmKrw6y1ntUtc5TeHFy2XjRoo0zfE6DKLKFqjoSmd4Wgh8wO4jhoI8DsqlFtVpZsJiNrUNYcgQaBs7pB1Tm9KFW5P49ecwQaBM7qBgleJmLt8dBscwQaBM5j7z5umtGWYu1WJXirE4TRudrZ6wl6Taww+vnSIHB22X3fNFXftUJ0B0dN9arrrDnWTNLRz5UGgXO2wi67x04Vlsmz9iPwVjeMjod6P1caBM7iOy56aHNmGeOBUg8aBM5qBo2aM2suw9rQIHBWj0FZxBxr5N7L7P0PotAgcHiDwOENAufmYpCAGjOqoUHg3JxBS43wUcdVNAgc3iBweIPAgYlBS8UAlKx0LzQInNUNqs6pCVsZJ9EgcMoMqppfd6sstXM+DQJn2CDU7/pZvbeqXyKzoEHgDP9+0ChVv2E3Wn6WpWay6pm6NAic1cdBs9HGrPWbDFY99Bx3GgTO8OqGW8PKXMx+/7oe1uoQGgTO7t4yAN5KvrXqYUGDCCGEEEIIIYQQQjbDX0+jWjyod5E5AAAAAElFTkSuQmCC"),
+        145:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAADGklEQVR4nO3dMZITMRCFYQ/le2xERBFxjQ1IuAtH4C4kG+w1iCgiIk4yG7WraLurW1Jr3PL+X8pIFh4991ia8Z5OAAAAAAAAAAAAAIDbtt6G+77vmQPxbNvWPdZbVhn/h+yBINd5tINfv/9kjMMlM340SdLPUeP+8vnTUHsSVNxwgsSP569ZXf3n++vLlH5F9XGToOLSEjSLzHCZkb21SNeeWcnJRoKK4wQVxwkqrnwNEr21aNXaI0hQcd0JkpkrM1Rm9tEz9Og1NY+8D7KCMLryQYKKW6YGCV2LWtuthgQVl7YfpFeHV52xvXSi9So2+0EPKnxWqyXm57+/Tcd/e/o4aSS3ZSWKBBVnnsXexMjM7p2xrcnINjpuq31vokhQcVdnzdqz9xIjvBkYTUhrP/r4quMSVqJ0kkhQcZezFV31jc4Qa0ZaMz3ajxyn240eZ72ul8xoP95x1hoeCSru7CWnNQnR41pnrvc6Hq9d9OrT+v9YSdHJtY6z9rtIUHHhGuR9xmvev3ui/Uf1jjNau0bbU4MWddkPmr1Dml1Tou2z1uC8WtLL24ElQcWFd1R7a0rrVZz3urpd9DPe6ycqq7ZGkaDipt2TkDXDdD/Rflu/93jJuNcqOwkqLpyg3trTuqaVtaoc7bf39UZXNKLjJ0HFXRI06x7m1queWfcORPv1ap6uWdZxUd495ySoOLcGte5MWu1a2wu98ziabK+/rJ1XzVqJ8F6PBBXXvJIw63iPrFX1rhHqNa/e30kYXVNsrckkqDg3Qda+Retn96Pzrur0+8b3oAfh3pPgPYcTTViW1lqka88s0YRYV5Hck7Coqxrk3UOsr35m/5bOarzvWfr99N4/ElTcVYKsu+710w7W94rZzwlF752w9vpnPRWua4iulZo1Hv0JRYKKO+sz6T35ZdWk9/ZMqsVKkkW/36xmL+bqvjiLdabvxapFIuuXPrJEx8F9cYtZ7pdGLLNXCu6FBBW3fIKq1JhZSFBxnKDiOEHFpdWgVVe1q4+bBBW3zN8PEll//eRo/F4cAAAAAAAAAAAAAAAAwt4AFMsjc6syUCsAAAAASUVORK5CYII="),
+        146:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAADCUlEQVR4nO2dUXLcIAxA7U5zgvZq7SHTq6UnaGc2X2RSdWVJILB2/d7f7hiDA29lZEy2DQAAAAAAAAAAAAAAAAAAACCf/ewGeLndbrfM8+37/hDX/uXsBsAxZUaRZUj2gLeErGIYBhXn6+oKNVOsAfv2mttUq76Ddi41C4OKM82gqCmWId9//u1tx916rfq0dq42C4OKk9brcmRFTek15KA9d7/3DvRoO2V9WUZhUHG6e9kyZtQUWV4r5z3OatdoeVkuyygMKk64V5s5ljG9psjy2fMfr4neclp5zaioSRhUHHdvSnN6jZH0/qb//vVyt9y3H3/ufq8dr9WntW80hkZNwqDimL2omZM9b0mYdxye38peW4Z526Uh/25ekzCoOGrvrTKnsToX15ujG73+qEkYVJz/eq2aOY3R+keXNHhjVPQuzzIJg4rzMXyteU41omb3JpfbyJbzK80ob7tkpqS171M/7NuGQeVJ06Q3VnlzbrNiYW9sstqh3SVGwaDi7NHY483q9s60vcy6q5R4DfsUQ/757EW7q8Og4oRjkNeQqElZz39GY1XWEnBi0EVQh6scgXJka887pAmzMxHZRLPio7HHAoOK4/7Bt2KENEUzSZ4vWs8sqsWeBgYVJzxMe2OTdpwVm1oOrOW+2ue31xdXeQ3riWzUhFkvPWBQcT66Pes5kDd2SDMamqFaNtky+mB9mqud0diUlUEgm/0gpN8qWSNamiA/t9giz9e+19a9WfSaY81zZs1/GhhUnOVrErQY5V0RasUiGbPk3Z9lwGwjGqxJeBJOXxcXNUrDMi3KLINYF/dkLF+bnWWMhow5Gr2xKPuJKWuzH5zT3w9qzDbLwmuUdryE94MuwmnvqGYboxkwi+j1847qk1JmnwQrZ+flYI+drvNJtDXZ7JNwUcrs1eM1ZvQthVG8hrJXz0WYlrKtsl+cVk8009A42EWL/eKuyPKdbc/es9Rr4mpTNDCoOCX2ht429s3WwKDilBglHvjfDQAAAAAAAAAAAAAAAAAAAAAAAODgHQLlTY3q8JuuAAAAAElFTkSuQmCC"),
+        147:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAADX0lEQVR4nO2dy1UDMQxFJ5x0QB2s6L8EVtRBDWFlzsGJoo8lz7Pz7pagYeGLbHmkHAchhBByDpfsgLfb7WZ68OUSenYfPxpnFd7O/gPIc65ZgdrK/nr/cH3eaoAU3xtnNWgQOGGD+lxgNaf/vGaA18zdoEHguA3KWtGfP9/HcdAcDRoEjtmg7BUt5SCa8x8aBI5q0OiKbrmGRsSgQeCkVRJ6mjlWmHseQ4PAEQ3yrujemH5XpiE9R8ph2jlqF2gQOHcGWc2RjPHGIc+hQeAM7+KiOUA7H3nPT7vetNIgcMrOQVX0uW/3m1YaBM6fQd7dW9U9jjX3WH++ukk0CJzpOSha3X7VqjgNAgdmFzdqyK6G0SBwrii7t2g1W/v91aFB4EzLQd4cYb2R1cxb9fzToEHgDBuUfe+j5RZrFXx1cxo0CBy4c5D2LoNmTmP1GlyDBoEz3B/kfXfBGteKlLO8z0WFBoFjNqi/X6kiek5iJYGcwt8Op+o8M9r3E61ArL57a9AgcNLPQVUr+NUqCA0aBM7davPOP9De0ZbiWysC0jvfPbuZ06BB4KirTjv3ZE2tGo23KzQInLLVKnUbjBoZ7WJYtbpNg8BJnxfXkLoNtF2htNKjXQz9761mEg0CZ3gVodTwpPuf1SsPNAic8hvV2fF3uxeiQeBMf7O0MdpB18fdzZwGDQKnbBenze7JmnkavaFF3701aBA4aatIq5GhzO6RzkuoRtEgcNJ2cagrsKHtIlFrdDQInPJzUHRyY1WukuJq1e6sG2BvHBoEDlx/ULZp1uq4dD7S/gNYc1c0Dg0Cp8ygqnOPte9H69ibNXN1NA4NAuf0HBTdtXlnmXp7W2dNXtHi0CBw0g3yrpzsySPWe6dVqto0CJzTc5DGrF5U724r6xvEtAoGDQJn+jcRV9XaorkH5Z5KggaBA5uDvEZon+vJNt563vKaSoPAmTYv7uzZOd7nez9vNVyj383RIHDKc5A3R1Tnnqy4VYb15yIaBA5Md4N14mJPlpFRqg2jQeCEK7nee5azVzoa1tlDNAic0ysJ0dyzOtZaIQ0CJ2yQVA2Ovl+mxZXIupmN9hmNxunj8T5oMdL7g7Jn7Vhn+1hzl/YWjhVrnOhcvAYNAgf6jZYdGO2KoEGEEEIIecgvyXTlVw1qdI0AAAAASUVORK5CYII="),
+        148:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAAEgklEQVR4nO2dW7bTMAxFXRZjgQnAyGAYMDKYAEym/FyxblWrR7JlRys5+6/Nw8klu7JkO9zaJu73+31XWzu43W63He182NEIGefj6gbEnJ+fv65uaityX6tNokHFWWaQNuf739+rmjqGt/tabRINKk66Qac3543/97XYJBpUnDSDrmKOZrVJNKg40wZd1RzNKpNoUHGGDaI5fbJNokHFCRtEc3xkmUSDiuM2iOaMMWsSDSoONIjm5DBqEg0qjmlQtjk/Pn2ZOr4ao3+PqEk0qDhPBq2OOd/+/Eo9326y5lZ4TaJBxVk+q0cQc6xOi0yb2zXfLMpR8/poUHFWzEnofi9iWL052e7ND6z9vN9Hjz8KGlScjBHVh8/WgyfmWL1C2Y5Mevf9w2fdPvo+sF/3hnbldTSoODMjqq21Z2PQk+V98hxPePezdR5taMdY13XtzuNoUHFGRlRba3avTGIMijka2d86Tve+NNrk0U6YlY8d1aujQcWJjKi21p7N0U+6/h4dh86DYpHVLop1ej99PtSL4/og0loLGOTtPaH9UEXBcR26EvCwHRlq9T718Za5767jYTvXB12UcC8OGRIt+kZ7ffqJ9uZjVh7k3V/jiJFc3XAFhisJ1gPS6Q2NNhFqF+VjCGt/6/jZXqAXGlSctGq29duuY1S0wuBtz8qjNNH9LazzdGIzVzecmeFanOB9kmfzH92eZtYAFLO8xnd6uYxBZ2a4Fhfd3xsTXmT+3Wo2yn+s8+rqud7fez/6OjvHMQadGc/qhtYaNgHVuqJ5CSIa01AMsXpjGuv+kCBcYXdSnv41rbnZKAZFTROsGGD1grxVbI03/4nmZ4FfFMagMzI8HmRt9z7Jwmxsmq0keK8T8aKiwDzozKSNB3nzgonZNg+xZ7Sm5h1/ilYWOhUWjgddAXcvzsI7R8FLdFaQPk4YNcuL1avNXudEg4ozPR6EzIlm+tZIpXc+nTA6kuqtKFixOBsaVJz0FXaj+RDKWyxmYxK6Dm/lZNUSVhpUnDSD0G/yaC8Lzf1G4zrWdgTKg1A1O2ueHA0qzrIYlDUuhOYOeD/r8+nr0dujcxNQ7OJ40ElJN8ib+Quj89NG8x9vbIpW41fV5mhQcbbHIFRrG13jKlgxDtUIUT6Exo9Yzb4o6QYJ0RV4CFQTi+YtlrkT18EVdldkmUGC7s2h+Wb6ODS+okdaHasNup+tdr1Ya1mj6PukQcVZbpBFZ7W2Nf/t5W+7d862/j7wrp+H86/6/2CtdwDRoOIcZpBgGRLtFVkmabwxCbWf9TZkVPmgQcU53KCjyV4Rlw0NKs5hBmXlDS/O31qze2loRVwVaFBxzN/b6AxTxK635O4i6+/x7o383X8LGlQc2GPJNunqeM0RaFBxYC/uKUOnSUNEzRFoUHEia1Rp0gCj5gg0qDgja1RpkoNZcwQaVJyZd5bSpA5Z5gg0qDgZa1RpUss3R6BBxclcYXdJk1aZI9Cg4qxY3XAJk1abI9Cg4qxc3dA16SysNkegQcXZNges2myZWXbNn6NBxfkHZYHyuKsFv2sAAAAASUVORK5CYII="),
+        149:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAABmklEQVR4nO3cQU6DAABFQdB6bFce2xhcYSJJLYFSRn2zcmFN6eObWgnjNE3TENbT2U8gP7vMX3y8vZz5PLLw/Po+DEML4hUIVyBcgXAFwhUIVyBcgXAFwhUIVyBcgXAFwhUIVyBcgXAFwhUIVyBcgXAFwl1uf8s281Upt+hXE519HC0Id7cFLc+0cRzHNY9bXtl69qK042hBuN0Lms+4tWfa0vJx85n46CWpx9GCcJsXtPeMu2b+eY9akn4cLQhXIFyBcAXCFQj39S5u7WdO2Wbr69uCcJd7v//Pd3tf3xaEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4QqE4+4y8lvvWXqUFoQrEK5AuNN/3/6VO88fpQXhDjs7lsu45uzF3LL2TolHLa0F4Q5fkL6QvY7++6kF4QqEKxCuQLgC4QqEKxCuQLgC4QqEKxCuQLgC4U7/f9Bf0afZ/9QnQzpa40VrY90AAAAASUVORK5CYII="),
+        150:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAACbklEQVR4nO3c4ZGCMBCGYbmxDauwJ4uyJ6uwEO7XOjc4XLLZDXyE9/l3NyLg8rkkRi8XAAAAAACAWpN3g3me5x4HcjbTNFW99j+9DwQx19YNH7d75nGcxvP9cj2eBIlrTtAa7xUyqqx3GBIkLj1BduWcNUnL5Njr0JooEiQuPUHm7Hd5We8gJEjcsAV6vl9D9MFhCzSK4Qt09CQNX6Cjo0DiKJC4buOgkmhfaB1n7bXfViRI3G4JMrWfLJqsT3R77zdrTpIEids9QaOL9iwSJI4CiaNA4pp70JHntyK2Pm8SJK46QaOuKG09r+g4qna/JEicuwdlzUWp9bDa89pqLs/2Q4LEMZPgZAmwHlLqRfY41sUNigKJo0Di6EGNSr0o2nsMCRLnTlB0tb7a+MdEzyv7OAwJEledIHuP3WtNQC/R81r2ouX/o8dFgsS5Z7NLV0bpvdw7Ej87EiSOcVCSXnd/JEhcMUHe3rP8m14UQ4LEpfWgvUfgW2mdcWjdjgSJW01Q1mxsCb3ofyRIHOOgRrU9he8HDe4rQa3jnlqMi3xIkLhr9POd2ivdu5+tkhQ9/7VeFO09dlwkSNynB3nHO7U9wzueWj5uqyR5j8+bkNbnJ0HiGAcFra1pyFrDQYLEkaAkvXokCRJHgcRRIHGfHtR7zbTqmmyjev4kSNy19wg9a64u+3caap8v+vpEtydB4uTGQVutgShR6ZkkSBwFEkeBxMn1oGzenqO2QpYEiRs2QUe7W1tDgsRRIHEUSNzpC/S43eXu3P46fYHUDXsX56WaIhIkjgKJo0DiZL6Do/rL9nt/T4kEAQAAAACk/AI7JRLEEv5mBAAAAABJRU5ErkJggg=="),
+        151:png("iVBORw0KGgoAAAANSUhEUgAAAGgAAABoCAYAAAAdHLWhAAAB0ElEQVR4nO3d3VHDMBBFYYtJQ5RCKxRCK5SSkswLy2QcEmPL8p5lzvfEAz/SXO0uCUGZJkmSJEmSJEmS6No8z3P2IrZorbWer6+235fsBei5S3zQeTCHO/rgV9mvFQT3c4yiN9NOVpyk3tnzy/ctsV8rCO7u+Dw6WdfP96ELeX37WK5j+l7H0CNO368VBHdZ/5SxsionxM9ZVlKsa3QlrbGC4O4qiH6iqtvaMawgOAOCMyC41d+Uznqc8N8fB+3dnxUEZ0BwBgT35/5O79VbVdmPFQRnQHAGBLe5r1fp3Y9UW78VBGdAcAYEt7ufV+vl1dYbrCA4A4IzILju57fovZ2+vjVWEJwBwRkQ3GF/Y6H1etp69rKC4AwIzoDgDn/NWXbvD9VnT7CC4AwIzoDghr3uOWsWLVWdPcEKgjMgOAOCG/6f1FmzqPrsCVYQnAHBGRDcaVc9Zd2J0yv7JhQrCM6A4AwI7vTrBqvMouzZE6wgOAOCMyC4tCtvqbOIMnuCFQRnQHAGBJd+7TplFtFmT7CC4AwIzoDg0mdQoL+HQhYrCM6A4AwIDtFnb2W9MxZt9gQrCM6A4AwIDtVvb539jsG02ROsIEmSJEmSJEmS1OkLoP8lv0i+vC8AAAAASUVORK5CYII=")
+    ]
+
+    private static func multiply(_ image: UIImage,_ rgb: Int) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size:image.size,format:format).image { ctx in
+            let rect = CGRect(origin:.zero,size:image.size)
+            image.draw(in:rect)
+            rgba(rgb).setFill()
+            ctx.fill(rect,blendMode:.multiply)
+            image.draw(in:rect,blendMode:.destinationIn,alpha:1)
+        }
+    }
+    static let blueStars = strips.map { multiply($0,0x5cc8ff) }
+    static let redStars = strips.map { multiply($0,0xff4040) }
+    private static let shadows = rims.map { multiply($0,0x606060) }
+
+    static func plate(_ r: CGRect,_ tint: Int,card: Bool = false) {
+        let i = card ? 0:1
+        func paint(_ image: UIImage,_ rect: CGRect) {
+            if rect.width == image.size.width { image.draw(in:rect); return }
+            // Only the horizontal middle stretches. Keep the six-unit ends.
+            let strips: [(Int,Int,CGFloat,CGFloat)] = [(0,6,0,6),(6,21,6,rect.width-12),(27,6,rect.width-6,6)]
+            for (x,w,start,width) in strips {
+                let crop = image.cgImage!.cropping(to:box(CGFloat(x),0,CGFloat(w),34))!
+                UIImage(cgImage:crop).draw(in:box(rect.minX+start,rect.minY,width,34))
+            }
+        }
+        paint(shadows[i],r)
+        paint(rims[i],r.offsetBy(dx:2,dy:-2))
+        paint(fills[i].withTintColor(rgba(tint),renderingMode:.alwaysOriginal),r)
+    }
+
+    static func heading(_ title: String) {
+        let glyphs = title.unicodeScalars.compactMap { metrics[Int($0.value)] }
+        var x = 240-CGFloat(glyphs.reduce(0) { $0+$1[3] })/2
+        for g in glyphs {
+            let source = box(CGFloat(g[0]),CGFloat(g[1]),CGFloat(g[2]),19)
+            if let glyph = sheet.cgImage!.cropping(to:source) {
+                UIImage(cgImage:glyph).draw(at:CGPoint(x:x+CGFloat(g[4]),y:6.5))
+            }
+            x += CGFloat(g[3])
+        }
+    }
+
+    static func label(_ name: String,_ center: CGPoint,width: CGFloat = 94,outline: Int? = nil) {
+        guard let text = FieldType.label(name.uppercased()).image else { return }
+        let scale = min(1,width/text.size.width)
+        let w = text.size.width*scale, h = text.size.height*scale
+        let rect = box(center.x-w/2,center.y-h/2,w,h)
+        if let outline {
+            let ink = text.withTintColor(rgba(outline),renderingMode:.alwaysOriginal)
+            for d: CGFloat in [-0.6,0.6] {
+                ink.draw(in:rect.offsetBy(dx:d,dy:0))
+                ink.draw(in:rect.offsetBy(dx:0,dy:d))
+            }
+        }
+        text.draw(in:rect)
+    }
+
+    // The captured opening roster has different half-star totals from
+    // several of the older community teams. These are display values only.
+    static let opening: [Int:(Int,Int)] = [
+        61:(7,8),64:(8,8),138:(8,8),139:(6,6),140:(7,7),141:(7,7),142:(8,8),143:(7,7),
+        144:(8,8),145:(7,7),146:(7,8),147:(8,8),148:(7,7),149:(7,8),150:(8,8),151:(7,7)
+    ]
+    static func ratings(_ team: School) -> (Int,Int) {
+        if let rating = opening[team.id] { return rating }
+        let chart = DepthChart(Campus.roster(team.id))
+        return (chart.rating(offense:true),chart.rating(offense:false))
+    }
+
+    static func draw(_ team: School, name: String, mark: UIImage?, rect: CGRect, rating: (Int,Int)) {
+        plate(rect,team.color,card:true)
+        let center = CGPoint(x:rect.midX,y:rect.minY+12.24)
+        let image = marks[team.id] ?? mark
+        image?.draw(in:box(center.x-7.9104,center.y-7.9104,15.8208,15.8208),blendMode:.normal,alpha:0.70)
+        let r = 255-((team.trim>>16)&255), g = 255-((team.trim>>8)&255), b = 255-(team.trim&255)
+        let outline = r*r+g*g+b*b <= 10000 ? team.color:team.trim
+        label(name,center,outline:outline)
+        blueStars[rating.0].draw(at:CGPoint(x:rect.minX+11.8,y:rect.minY+18))
+        redStars[rating.1].draw(at:CGPoint(x:rect.minX+54.2,y:rect.minY+18))
+    }
+}
+
+extension Desk {
+    func teamGrid(_ members: [School],title: String,conference: String,page: Int = 0,
+                  current: Int? = nil,change: @escaping ()->Void,back: @escaping ()->Void,
+                  done: @escaping (Int)->Void) {
+        screen(TeamCardArt.background)
+        let shown = Array(members.dropFirst(page*16).prefix(16))
+        let group = box(190,32,103.125,34), arrow = box(8,232,33,34)
+        let scale = min(view.bounds.width/480,view.bounds.height/270)
+        let lines = max(9,floor((270*scale).rounded()/9)*9)
+        let dpr = min(view.contentScaleFactor,810/lines)
+        let n = max(1,floor((270*scale*dpr).rounded()/9))
+        let fit = min(1,9*n/(dpr*270*scale))
+        func fitted(_ rect: CGRect) -> CGRect {
+            box(240+(rect.minX-240)*fit,135+(rect.minY-135)*fit,rect.width*fit,rect.height*fit)
+        }
+        func button(_ name: String,_ rect: CGRect,_ action: @escaping ()->Void) -> UIButton {
+            let b = UIButton(type:.custom)
+            b.frame = fitted(rect)
+            b.accessibilityLabel = name
+            b.addAction(UIAction { _ in Audio.shared.cue("click",0.18); action() },for:.touchUpInside)
+            b.addAction(UIAction { [weak b] _ in b?.backgroundColor = UIColor.white.withAlphaComponent(0.19) },for:[.touchDown,.touchDragEnter])
+            b.addAction(UIAction { [weak b] _ in b?.backgroundColor = .clear },for:[.touchDragExit,.touchUpOutside,.touchCancel,.touchUpInside])
+            board.addSubview(b)
+            return b
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let size = CGSize(width:16*n,height:9*n)
+        let art = UIGraphicsImageRenderer(size:size,format:format).image { output in
+            let cg = output.cgContext
+            cg.interpolationQuality = .none
+            cg.setShouldAntialias(false)
+            cg.scaleBy(x:n/30,y:n/30)
+            rgba(TeamCardArt.background).setFill()
+            cg.fill(box(0,0,480,270))
+            TeamCardArt.heading(title)
+            TeamCardArt.plate(group,0xb59e65)
+            TeamCardArt.label(conference,CGPoint(x:242.5625,y:48),width:96)
+            TeamCardArt.plate(arrow,TeamCardArt.background)
+            TeamCardArt.arrow.draw(in:box(9.5,232,32,32))
+            for (i,team) in shown.enumerated() {
+                let count = min(4,shown.count-4*(i/4))
+                let x = 25+55*(4-count)+110*(i%4)
+                let rect = box(CGFloat(x),CGFloat(75+38*(i/4)),106,34)
+                let name = NFL.clubs[team.id]?.team.team ?? team.name
+                let rating = TeamCardArt.ratings(team)
+                TeamCardArt.draw(team,name:name,mark:mark(team.id),rect:rect,rating:rating)
+                let b = button(name,rect) { done(team.id) }
+                b.tag = team.id
+                b.accessibilityValue = "Offense \(Double(rating.0)/2), defense \(Double(rating.1)/2)"
+                if team.id == current { b.accessibilityTraits.insert(.selected) }
+            }
+        }
+        let surface = UIImageView(image:art)
+        surface.frame = fitted(board.bounds)
+        surface.layer.magnificationFilter = .nearest
+        surface.layer.minificationFilter = .nearest
+        board.insertSubview(surface,at:0)
+        let tab = button(conference,group,change)
+        tab.accessibilityHint = "Change conference"
+        _ = button("arrow.left",arrow,back)
+        if shown.isEmpty { text("NO SCHOOLS FOUND",box(40,105,400,30)) }
+        func show(_ index: Int) {
+            self.teamGrid(members,title:title,conference:conference,page:index,current:current,
+                          change:change,back:back,done:done)
+        }
+        if members.count > 16 {
+            if page > 0 { key("PREV",box(80,232,85,28)) { show(page-1) } }
+            text("\(page+1) / \((members.count+15)/16)",box(182,232,116,27))
+            if (page+1)*16 < members.count { key("NEXT",box(317,232,85,28)) { show(page+1) } }
+        }
+    }
+}
+
 private enum ExhibitionArt {
     static let title = UIImage(data:Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAGkAAAATCAYAAACTOyOdAAAA1ElEQVR42u1ZQQ7DIAwj0/7/Ze+yXlBQY5JtTWdfKhUMTY1JEDbeADBYmFmauzN/BfdX8e5wH0O4PCRSAzwdOyJgXZtegbC9LZqYfcCy3Mp4vZicccPzzuPJSQ1gK+Ujq+Pok+G6liL67nIr4/XG2PlXqzY5qVNOEvIAAMb10Xwtkb6dX6ZtL1JASKQPuKnFdseUl3dxBytOpHA6nioc/rVwuKNb2FxTebyQkzodZpnEN6ufOXxWrDYmH5x9e1W8Z32YeeWkTk7SfdJ1uXJSA0ikBngBRhe2NW/npLsAAAAASUVORK5CYII=")!)!
     static let buttons = ["iVBORw0KGgoAAAANSUhEUgAAAEoAAAAiCAYAAAD4d09GAAAAoUlEQVR42u3asQ3DIBRF0fcoPFA2ggUySxaAjTJQGtzEDrZ+YpeRfG8FojuC6mPt6r130ZptS1IC6XeLiSOk6XZHSNLr+VjXaX8IUmyRJCnnzJM7KIF0EgoCoIACCiiggCKggAIKKKCAAoqAAgoooIACioACCqg/ghrHyFdvtPA4AK21ohNk25sbVUpBJUCS3r9ZGKt/r7X2+R+1bChGkqQZ6a0qX/4GEdQAAAAASUVORK5CYII=","iVBORw0KGgoAAAANSUhEUgAAAEoAAAAiCAYAAAD4d09GAAAAg0lEQVR42u3asQ0CMRBFwb8OKIjGqIXGKIjEREirs08iIEHMi+wNR868ifTN6n2Yc04cDaaq+n1A2nc0qT64XG+Ekjwf9+VlDUhrO4uB5bNAgQIFChQoUAIFChQoUKBACRQoUKBAgRIoUKBA/RBU/0b+93YWlVjSOKtvtIzjQCtSkrwARUAdPtZFqXgAAAAASUVORK5CYII=","iVBORw0KGgoAAAANSUhEUgAAACEAAAAiCAYAAADRcLDBAAAAiUlEQVR42u3YsRGAIAwF0P8pHMiNYAFncQHYyIFssBIxR2u4834qOIq8S6oPYarWWuFUJAkAYRag78cRYFm3zwHnsbdzsI8eANsnAECM0XUNtsJswHAdQgghhBBCCCGEEEIIIcSvEX0884qB7MNPztl9CiT5mkRKyR3QUvmsKFhKef4n7ssMAABc+JgqX5DZI1IAAAAASUVORK5CYII=","iVBORw0KGgoAAAANSUhEUgAAACEAAAAiCAYAAADRcLDBAAAAbklEQVR42u3YsQ2AMBBD0fgKBmIxZmExBqI5CoR0hFBiUfyrkjR+itI4rTHn6FpkZtpCJdV9uAGjPNWDaV4+B+zb+riRcALecuIPDxMECBAgQIAAAQIECBAgbIhaz1w18NbK3YW4b+Yxqurur4EDbzYdPhQ1wN8AAAAASUVORK5CYII="].map { UIImage(data:Data(base64Encoded:$0)!)! }
@@ -361,7 +578,9 @@ extension Desk {
             let x = (464-w*CGFloat(n))/2+CGFloat(i%cols)*w
             key(g,box(x+3,CGFloat(row)*h,w-6,h-5),nil,8,list) {
                 let members = all.filter { hs ? $0.state == g:$0.conference == g }
-                self.pickList(members,g,0,back:{ self.pick(hs,title,level:level,back:back,done:done) },done:done)
+                let groups = { self.pick(hs,title,level:level,back:back,done:done) }
+                if hs { self.highSchoolList(members,g,0,back:groups,done:done) }
+                else { self.teamGrid(members,title:title,conference:g,change:groups,back:groups,done:done) }
             }
         }
         key("SEARCH ALL",box(155,232,163,28)) {
@@ -371,13 +590,18 @@ extension Desk {
             a.addAction(UIAlertAction(title:"Search",style:.default) { _ in
                 let query = a.textFields?.first?.text ?? ""
                 let found = (hs ? Campus.schools:Campus.colleges).filter { ($0.name+" "+$0.mascot+" "+$0.abbr).localizedCaseInsensitiveContains(query) }
-                self.pickList(found,"SEARCH",0,back:{self.pick(hs,title,level:level,back:back,done:done)},done:done)
+                let groups = { self.pick(hs,title,level:level,back:back,done:done) }
+                if hs { self.highSchoolList(found,"SEARCH",0,back:groups,done:done) }
+                else {
+                    self.teamGrid(found.sorted { $0.name < $1.name },title:title,conference:"SEARCH",
+                                  change:groups,back:groups,done:done)
+                }
             })
             self.present(a,animated:true)
         }
         key("RANDOM",box(367,232,98,28),sand) { if let s = all.randomElement() { done(s.id) } }
     }
-    func pickList(_ all: [School],_ group: String,_ page: Int,back: @escaping () -> Void,done: @escaping (Int)->Void) {
+    func highSchoolList(_ all: [School],_ group: String,_ page: Int,back: @escaping () -> Void,done: @escaping (Int)->Void) {
         screen(); header(group,back)
         let filtered = all.sorted { $0.name < $1.name }
         if all.isEmpty { text("NO SCHOOLS FOUND",box(25,100,430,48)) }
@@ -386,12 +610,12 @@ extension Desk {
             let b = key("",r,nil,8,nil) { done(t.id) }
             logo(t.id,box(6,6,29,29),b)
             text(t.name.uppercased(),box(39,5,100,16),8,white,b)
-            text(t.high ? t.state+" "+t.mascot : "OFF \(t.offense) DEF \(t.defense)",box(38,22,102,13),7,dim,b)
+            text(t.state+" "+t.mascot,box(38,22,102,13),7,dim,b)
             b.accessibilityLabel = t.name
         }
-        if page>0 { key("PREV",box(80,232,85,28)) { self.pickList(all,group,page-1,back:back,done:done) } }
+        if page>0 { key("PREV",box(80,232,85,28)) { self.highSchoolList(all,group,page-1,back:back,done:done) } }
         text("\(page+1) / \(max(1,(all.count+11)/12))",box(182,232,116,27))
-        if (page+1)*12<all.count { key("NEXT",box(317,232,85,28)) { self.pickList(all,group,page+1,back:back,done:done) } }
+        if (page+1)*12<all.count { key("NEXT",box(317,232,85,28)) { self.highSchoolList(all,group,page+1,back:back,done:done) } }
     }
     private func selectLeague(_ league: ExhibitionLeague) {
         exhibitionLeague = league
@@ -414,7 +638,6 @@ extension Desk {
         text(nfl ? "NFL EXHIBITION":"EXHIBITION GAME",box(60,4,360,25),16)
         if nfl {
             for side in 0...1 {
-                logo(teams[side],box(side == 0 ? 78:374,3,28,28))
                 let division = Campus.team(teams[side]).conference.uppercased()
                 text(division,box(side == 0 ? 77:307,31,96,11),7,dim)
             }
@@ -432,7 +655,10 @@ extension Desk {
                     self.rosters[i] = Campus.roster(id); self.exhibition()
                 }
                 if nfl { self.nflPicker(i,choose) }
-                else { self.pick(highMode,"EXHIBITION GAME",back:{ self.exhibition() },done:choose) }
+                else {
+                    let heading = highMode ? "EXHIBITION GAME":(i == 0 ? "EXHIBITION - AWAY":"EXHIBITION - HOME")
+                    self.pick(highMode,heading,back:{ self.exhibition() },done:choose)
+                }
             }
             let roster = key("ROSTER",box(x,129,63,31)) { self.rosterPage(i,false) }
             if !humans[i] {

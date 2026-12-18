@@ -97,30 +97,13 @@ enum NFLArt {
 }
 
 extension Desk {
-    func nflPicker(_ side: Int,_ choose: @escaping (Int)->Void) {
-        screen()
-        header("NFL TEAMS") { self.exhibition() }
-        for (half,conference) in ["AFC","NFC"].enumerated() {
-            let start = CGFloat(9+234*half)
-            panel(box(start,32,228,20),half == 0 ? 0x921429:0x0755a0)
-            text(conference,box(start,32,228,20),11)
-            for (col,direction) in ["East","North","South","West"].enumerated() {
-                let x = start+CGFloat(col*57)
-                text(direction.uppercased(),box(x,53,57,15),8,dim)
-                let division = conference+" "+direction
-                let members = NFL.teams.values.filter { $0.conference == division }.sorted { $0.id < $1.id }
-                for (row,team) in members.enumerated() {
-                    let selected = team.id == teams[side]
-                    let tile = key("",box(x+2,CGFloat(69+row*39),52,35),selected ? gold:nil) { choose(team.id) }
-                    tile.accessibilityLabel = NFL.clubs[team.id]!.team.team
-                    tile.accessibilityTraits = selected ? [.button,.selected]:.button
-                    logo(team.id,box(13,0,26,24),tile)
-                    text(team.abbr,box(0,23,52,11),8,selected ? ink:white,tile)
-                }
-            }
-        }
-        let current = NFL.clubs[teams[side]]!.team.team
-        text("P\(side+1)   "+current.uppercased(),box(51,233,298,28),10)
+    func nflPicker(_ side: Int,_ choose: @escaping (Int)->Void,conference: String? = nil) {
+        let group = conference ?? NFL.clubs[teams[side]]!.team.conference
+        let members = NFL.ids.compactMap { NFL.teams[$0] }.filter { $0.conference.hasPrefix(group+" ") }
+        let title = side == 0 ? "EXHIBITION - AWAY":"EXHIBITION - HOME"
+        let change = { self.nflPicker(side,choose,conference:group == "AFC" ? "NFC":"AFC") }
+        teamGrid(members,title:title,conference:group,current:teams[side],
+                 change:change,back:{ self.exhibition() },done:choose)
         key("RANDOM",box(367,232,98,28),sand) { choose(Int.random(in:NFL.ids)) }
     }
 
@@ -234,10 +217,40 @@ extension Desk {
         prefs.weather = 0
         exhibition(true)
         precondition(exhibitionLeague == .college)
+        func openSEC(_ side: Int) {
+            let changes = board.subviews.compactMap { $0 as? UIButton }.filter { $0.accessibilityLabel == "CHANGE TEAM" }
+            changes[side].sendActions(for:.touchUpInside)
+            let scroll = board.subviews.compactMap { $0 as? UIScrollView }.first!
+            let group = scroll.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "SEC" }
+            group!.sendActions(for:.touchUpInside)
+            let cards = board.subviews.compactMap { $0 as? UIButton }.filter { $0.tag > 0 }
+            precondition(cards.map { $0.tag } == [61,64]+Array(138...151))
+            precondition(cards.allSatisfy { $0.bounds.width > 100 && $0.bounds.height > 32 })
+            precondition(!board.subviews.contains { $0.accessibilityLabel == "NEXT" })
+        }
+        openSEC(0)
+        grab("100-sec-away")
+        tap("Vanderbilt")
+        precondition(teams == [151,35])
+        openSEC(1)
+        grab("101-sec-home")
+        tap("Texas")
+        precondition(teams == [151,64])
+        exhibition(true)
         tap("SWITCH TO NFL")
         precondition(teams == [900004,900011] && kits == [1,0])
         grab("90-nfl-exhibition")
-        tap("CHANGE TEAM"); grab("91-nfl-picker"); tap("Buffalo Bills")
+        tap("CHANGE TEAM")
+        let afc = board.subviews.compactMap { $0 as? UIButton }.filter { NFL.ids.contains($0.tag) }
+        precondition(afc.map { $0.tag } == Array(900000...900015))
+        grab("91-nfl-picker")
+        tap("AFC")
+        let nfc = board.subviews.compactMap { $0 as? UIButton }.filter { NFL.ids.contains($0.tag) }
+        precondition(nfc.map { $0.tag } == Array(900016...900031))
+        grab("102-nfc-picker")
+        tap("Tampa Bay Buccaneers")
+        precondition(teams == [900031,900011])
+        tap("CHANGE TEAM"); tap("NFC"); tap("Buffalo Bills")
         precondition(teams == [900000,900011] && rosters[0][0].name == "Josh Allen")
         tap("AWAY"); precondition(kits == [0,0])
         tap("HOME"); precondition(kits == [2,0])

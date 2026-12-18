@@ -5,6 +5,16 @@ import ImageIO
 
 @main
 enum OfflineChecks {
+    // The release-mode Swift runtime can terminate on a precondition without
+    // printing a stack. Keep the failing fixture location in the Actions log.
+    static func precondition(_ passed: Bool, _ message: String = "", line: Int = #line) {
+        if !passed {
+            let note = "Offline.swift:\(line) failed \(message)\n"
+            FileHandle.standardError.write(Data(note.utf8))
+            fatalError(note)
+        }
+    }
+
     static func checkBallSkills() {
         // Midpoint sampling covers the shipped tables without random failures.
         let expected = [
@@ -898,7 +908,7 @@ enum OfflineChecks {
         precondition(PassAssignments.force(6.99,cap:0.82) == 0 && PassAssignments.force(18,cap:0.82) == 0.5)
         for call in 0...4 {
             var play = PassingDrill(concept:5,live:true,yard:40,contest:true,scheme:call)
-            play.touchDown(.zero)
+            play.touchDown(.zero); play.drag(Point(-55,0))
             play.advance(1.5)
             precondition(play.phase == .aiming)
             for i in 0...1 {
