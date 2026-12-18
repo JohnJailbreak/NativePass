@@ -124,7 +124,9 @@ private enum TeamCardArt {
         }
         paint(shadows[i],r)
         paint(rims[i],r.offsetBy(dx:2,dy:-2))
-        paint(fills[i].withTintColor(rgba(tint),renderingMode:.alwaysOriginal),r)
+        // Cropping a tinted UIImage's CGImage loses the deferred tint.
+        // Bake the color into the pixels before slicing the middle strip.
+        paint(multiply(fills[i],tint),r)
     }
 
     static func heading(_ title: String) {
@@ -186,11 +188,11 @@ extension Desk {
         screen(TeamCardArt.background)
         let shown = Array(members.dropFirst(page*16).prefix(16))
         let group = box(190,32,103.125,34), arrow = box(8,232,33,34)
-        let scale = min(view.bounds.width/480,view.bounds.height/270)
-        let lines = max(9,floor((270*scale).rounded()/9)*9)
-        let dpr = min(view.contentScaleFactor,810/lines)
-        let n = max(1,floor((270*scale*dpr).rounded()/9))
-        let fit = min(1,9*n/(dpr*270*scale))
+        // Keep a 1456 × 819 backing surface on all devices. The reference
+        // frame spans 390 of 393 points vertically, centered in the viewport.
+        // The layer's contentScaleFactor can be 1 even on a Retina screen.
+        let n: CGFloat = 91
+        let fit: CGFloat = 390.0/393.0
         func fitted(_ rect: CGRect) -> CGRect {
             box(240+(rect.minX-240)*fit,135+(rect.minY-135)*fit,rect.width*fit,rect.height*fit)
         }
@@ -217,7 +219,7 @@ extension Desk {
             cg.fill(box(0,0,480,270))
             TeamCardArt.heading(title)
             TeamCardArt.plate(group,0xb59e65)
-            TeamCardArt.label(conference,CGPoint(x:242.5625,y:48),width:96)
+            TeamCardArt.label(conference,CGPoint(x:242.5,y:49),width:96)
             TeamCardArt.plate(arrow,TeamCardArt.background)
             TeamCardArt.arrow.draw(in:box(9.5,232,32,32))
             for (i,team) in shown.enumerated() {
@@ -233,6 +235,23 @@ extension Desk {
                 if team.id == current { b.accessibilityTraits.insert(.selected) }
             }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        // A white plate can leave a working but invisible conference label.
+        let sample = art.cgImage!.cropping(to:box(606,115,250,55))!
+        let flags = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let colors = CGContext(data:nil,width:250,height:55,bitsPerComponent:8,bytesPerRow:1000,
+                               space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:flags)!
+        colors.draw(sample,in:box(0,0,250,55))
+        let bytes = colors.data!.assumingMemoryBound(to:UInt8.self)
+        var goldPixels = 0, letters = 0
+        withExtendedLifetime(colors) {
+            for i in stride(from:0,to:55000,by:4) {
+                if bytes[i] == 181 && bytes[i+1] == 158 && bytes[i+2] == 101 { goldPixels += 1 }
+                if min(bytes[i],bytes[i+1],bytes[i+2]) > 240 { letters += 1 }
+            }
+        }
+        precondition(goldPixels > 5500 && letters > 50,"Missing conference plate or title")
+        #endif
         let surface = UIImageView(image:art)
         surface.frame = fitted(board.bounds)
         surface.layer.magnificationFilter = .nearest
