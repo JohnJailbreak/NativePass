@@ -571,7 +571,16 @@ enum OfflineChecks {
         precondition(FieldRatings.curve(6) == 6 && abs(FieldRatings.curve(10)-8.0833333) < 0.00001)
         precondition(FieldRatings.band("WR",9) > FieldRatings.band("TE",9))
         precondition(abs(FieldRatings.cpuFactor(2,secondary:true)-1.15) < 0.00001)
-        var field = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4)
+        // The straight-line coast measurement needs the MLB and QB on
+        // the same hash. Spread Gun now follows the offset RB before the snap.
+        var field = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4,formation:3)
+        precondition(field.coverage[2].pos.y == field.qb.pos.y)
+        var angled = PassingDrill(live:true,yard:40,contest:true,difficulty:2,scheme:4)
+        let gap = abs(angled.coverage[2].pos.y-angled.qb.pos.y)
+        precondition(gap == 58)
+        angled.select(2); angled.snapCPU(run:false,release:180)
+        angled.releaseControl(Point(-24,0)); angled.advance(47.0/60)
+        precondition(angled.coast == 0 && abs(angled.coverage[2].pos.y-angled.qb.pos.y) < gap)
         field.dress(offense:chart,defense:changed,cpuOffense:true,cpuDefense:false,difficulty:1)
         precondition(field.athletes != nil)
         let wr = chart.receivers[0]
