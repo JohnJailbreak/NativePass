@@ -1316,6 +1316,15 @@ enum OfflineChecks {
         var pass = Flight(ground:center,heading:Point(1,0),speed:5,vertical:-1,height:19)
         precondition(pass.defensiveArrival?.frames == 1 && pass.defensiveArrival?.spot == Point(1005,240))
         pass.vertical = 9; precondition(pass.defensiveArrival == nil)
+        for side in [-1.0,1.0] {
+            let near = Point(1000+side*400,240+side*155)
+            let wide = Flight(ground:near,heading:Point(0,side),speed:12,vertical:-1,height:19)
+            precondition(wide.defensiveArrival?.spot == Point(near.x,240+side*160))
+            // The offensive flight stays live through the last eight units.
+            var moving = wide
+            moving.step()
+            precondition((160...168).contains(abs(moving.ground.y-240)))
+        }
         for (base,expected) in [(7,17),(14,24),(22,32)] {
             precondition(DefenderMotion.runDelay(base:base,stamina:5,qb:false,roll:0,scale:1) == expected)
             precondition(DefenderMotion.runDelay(base:base,stamina:5,qb:false,roll:0.999,scale:1) == expected+7)

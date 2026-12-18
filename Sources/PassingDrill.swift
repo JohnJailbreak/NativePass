@@ -70,7 +70,9 @@ struct Flight {
             if vz <= 0 && h <= 18 {
                 let travel = speed*(1-pow(0.986,Double(frame)))/(1-0.986)
                 let pos = ground+heading*travel
-                return (Point(min(2485,max(115,pos.x)),min(408,max(72,pos.y))),frame)
+                // Defenders aim eight units inside the live sidelines.
+                // The reference field's 140...460 maps to Swift 80...400.
+                return (Point(min(2485,max(115,pos.x)),min(400,max(80,pos.y))),frame)
             }
         }
         return nil
