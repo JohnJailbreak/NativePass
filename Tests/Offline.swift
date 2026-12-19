@@ -124,6 +124,30 @@ enum OfflineChecks {
             for _ in 0..<500 { slow.tick() }
             precondition(slow.outcome == .blocked,"No pressure on kick "+String(kind))
         }
+        let visitors = DepthChart(Campus.roster(141)), home = DepthChart(Campus.roster(35))
+        for unit in [home.puntUnit(receiving:false),visitors.puntUnit(receiving:true)] {
+            let ids = unit.compactMap { $0?.id }
+            precondition(unit.count == 11 && Set(ids).count == ids.count)
+        }
+        var returns = [Double]()
+        for leg in 1...10 {
+            var k = SpecialTeams(punt:true,yard:28,skill:8,strength:leg,difficulty:1,cpu:true)
+            k.assignKickers(home,visitors)
+            var engaged = false
+            for _ in 0..<320 {
+                let pr = k.returner
+                k.tick()
+                precondition((pr-k.returner).length < 3,"Punt returner jumped to the catch")
+                if k.partner.contains(where:{ $0 >= 0 }) { engaged = true }
+                if k.phase == .returning { break }
+            }
+            precondition(k.phase == .returning && engaged && k.returner == k.ball)
+            let caught = k.returner.x
+            for _ in 0..<730 where k.phase == .returning { k.tick() }
+            precondition(k.phase == .done && k.returner.x < caught)
+            returns.append((caught-k.returner.x)/20)
+        }
+        print("Straight punt return yards for ten leg ratings",returns.map { Int($0.rounded()) })
         print("Special teams timing, aim, flight, coverage, returns and scoring passed")
     }
     static func kickoffChecks() throws {

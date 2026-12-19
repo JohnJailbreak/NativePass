@@ -1340,8 +1340,7 @@ extension Desk {
         let p = scene.result, side = match.side
         if let test = fieldTest {
             whistleMessage(p)
-            if p.tookKnee && !p.returning { resultStrip("QB KNEEL") }
-            else if p.result == .keeper || p.result == .complete { resultStrip(String(p.gained)+" YD") }
+            if !p.tookKnee && (p.result == .keeper || p.result == .complete) { resultStrip(String(p.gained)+" YD") }
             scoreBug()
             continueArea { self.runFieldTest(test) }
             fieldControls()
@@ -1680,6 +1679,7 @@ extension Desk {
         }
         if play.outOfBounds { resultStrip("OUT OF BOUNDS"); return }
         switch play.result {
+        case .keeper where play.tookKnee: resultStrip("QB KNEEL")
         case .miss, .breakup: resultStrip("INCOMPLETE")
         case .out, .kickOut: resultStrip("OUT OF BOUNDS")
         case .sack: resultStrip("SACKED!",color:0xff0000,flash:true)

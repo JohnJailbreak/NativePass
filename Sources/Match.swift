@@ -536,7 +536,10 @@ struct Match: Codable {
         let isTD = result == .touchdown
         let wasTry = tryPlay
         let index = side
-        let note = isTD ? (wasTry ? "TWO POINTS" : "TOUCHDOWN") : (play.handoff && result == .keeper ? "RUSH":result.rawValue)
+        let note: String
+        if isTD { note = wasTry ? "TWO POINTS":"TOUCHDOWN" }
+        else if play.tookKnee { note = "QB KNEEL" }
+        else { note = play.handoff && result == .keeper ? "RUSH":result.rawValue }
         record(note + (play.carrier != nil || result == .sack ? "  \(y) YD" : ""))
         if wasTry {
             if isTD { score[side] += 2 }

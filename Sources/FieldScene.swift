@@ -876,7 +876,7 @@ final class FieldScene: SKScene, ObservableObject {
             }
         }
         if highlight && !defending { ring(7,model.receivers[4].pos,0x74a4ff,44,1) }
-        if contest && !air && !dead && !spilled && visibleArt {
+        if contest && !air && !dead && !spilled && visibleArt && (!pick || model.chaser != nil) {
             ring(defending ? 7:6,model.ballSpot,0xffffff,32,0.68)
         }
         // All eleven original offensive players can make the stop, including
