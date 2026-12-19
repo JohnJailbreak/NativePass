@@ -97,14 +97,21 @@ enum NFLArt {
 }
 
 extension Desk {
-    func nflPicker(_ side: Int,_ choose: @escaping (Int)->Void,conference: String? = nil) {
-        let group = conference ?? NFL.clubs[teams[side]]!.team.conference
-        let members = NFL.ids.compactMap { NFL.teams[$0] }.filter { $0.conference.hasPrefix(group+" ") }
+    func nflPicker(_ side: Int,_ choose: @escaping (Int)->Void) {
         let title = side == 0 ? "EXHIBITION - AWAY":"EXHIBITION - HOME"
-        let change = { self.nflPicker(side,choose,conference:group == "AFC" ? "NFC":"AFC") }
-        teamGrid(members,title:title,conference:group,current:teams[side],
-                 change:change,back:{ self.exhibition() },done:choose)
-        key("RANDOM",box(367,232,98,28),sand) { choose(Int.random(in:NFL.ids)) }
+        let c = menuPage(base:TeamCardArt.background,layout:.teamPicker)
+        c.art { _ in TeamCardArt.heading(title) }
+        c.label("SELECT CONFERENCE",240,59,9,0xafc5dd)
+        for (i,conference) in ["AFC","NFC"].enumerated() {
+            let button = c.key(conference,box(138,CGFloat(86+60*i),204,47),nil,14) {
+                let ids = NFL.ids.filter { NFL.clubs[$0]?.team.conference == conference }
+                self.teamGrid(ids.compactMap { NFL.teams[$0] },title:title,conference:nil,
+                              current:self.teams[side],back:{ self.nflPicker(side,choose) },done:choose)
+                self.key("RANDOM",box(367,232,98,28),sand) { choose(Int.random(in:NFL.ids)) }
+            }
+            button.accessibilityHint = side == 0 ? "Choose the away team":"Choose the home team"
+        }
+        c.tile("arrow.left",box(10,232,31,32),art:{ $0.back() }) { self.exhibition() }
     }
 
     // Live labels keep the ordinary scoring animation, running clock and
@@ -217,9 +224,13 @@ extension Desk {
         prefs.weather = 0
         exhibition(true)
         precondition(exhibitionLeague == .college)
-        func openSEC(_ side: Int) {
+        func changeTeam(_ side: Int) {
             let changes = board.subviews.compactMap { $0 as? UIButton }.filter { $0.accessibilityLabel == "CHANGE TEAM" }
+            precondition(changes.count == 2)
             changes[side].sendActions(for:.touchUpInside)
+        }
+        func openSEC(_ side: Int) {
+            changeTeam(side)
             let scroll = board.subviews.compactMap { $0 as? UIScrollView }.first!
             let group = scroll.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == "SEC" }
             group!.sendActions(for:.touchUpInside)
@@ -240,17 +251,45 @@ extension Desk {
         tap("SWITCH TO NFL")
         precondition(teams == [900004,900011] && kits == [1,0])
         grab("90-nfl-exhibition")
-        tap("CHANGE TEAM")
-        let afc = board.subviews.compactMap { $0 as? UIButton }.filter { NFL.ids.contains($0.tag) }
-        precondition(afc.map { $0.tag } == Array(900000...900015))
-        grab("91-nfl-picker")
+        func checkConferences() {
+            let buttons = board.subviews.compactMap { $0 as? UIButton }
+            precondition(buttons.compactMap { $0.accessibilityLabel } == ["AFC","NFC","arrow.left"])
+            precondition(buttons[0].frame == box(138,86,204,47) && buttons[1].frame == box(138,146,204,47))
+            precondition(buttons.allSatisfy { board.hitTest($0.center,with:nil) === $0 })
+        }
+        func checkGrid(_ ids: ClosedRange<Int>) {
+            let buttons = board.subviews.compactMap { $0 as? UIButton }
+            let cards = buttons.filter { NFL.ids.contains($0.tag) }
+            precondition(cards.map { $0.tag } == Array(ids))
+            precondition(buttons.filter { !NFL.ids.contains($0.tag) }.compactMap { $0.accessibilityLabel }
+                         == ["arrow.left","RANDOM"])
+            precondition(abs(cards[0].frame.minY-55.61) < 0.1)
+            precondition(cards.allSatisfy { board.hitTest($0.center,with:nil) === $0 })
+        }
+        changeTeam(0)
+        checkConferences()
+        grab("144-nfl-away")
         tap("AFC")
-        let nfc = board.subviews.compactMap { $0 as? UIButton }.filter { NFL.ids.contains($0.tag) }
-        precondition(nfc.map { $0.tag } == Array(900016...900031))
+        checkGrid(900000...900015)
+        grab("91-nfl-picker")
+        tap("arrow.left")
+        checkConferences()
+        tap("NFC")
+        checkGrid(900016...900031)
         grab("102-nfc-picker")
         tap("Tampa Bay Buccaneers")
         precondition(teams == [900031,900011])
-        tap("CHANGE TEAM"); tap("NFC"); tap("Buffalo Bills")
+        changeTeam(1)
+        checkConferences()
+        grab("145-nfl-home")
+        tap("NFC"); checkGrid(900016...900031)
+        tap("arrow.left"); tap("arrow.left")
+        precondition(teams == [900031,900011])
+        changeTeam(1); tap("NFC"); tap("Dallas Cowboys")
+        precondition(teams == [900031,900016])
+        changeTeam(1); tap("AFC"); tap("Pittsburgh Steelers")
+        precondition(teams == [900031,900011])
+        changeTeam(0); tap("AFC"); tap("Buffalo Bills")
         precondition(teams == [900000,900011] && rosters[0][0].name == "Josh Allen")
         tap("AWAY"); precondition(kits == [0,0])
         tap("HOME"); precondition(kits == [2,0])

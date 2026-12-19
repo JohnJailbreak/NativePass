@@ -4,9 +4,10 @@ extension Desk {
     // Menu artwork and buttons share a transform. Other screens keep their
     // original viewport and Tile renderer, including all three exhibitions.
     func menuPage(_ title: String = "", base: Int = MenuCanvas.navy, topBack: Bool = false,
+                  layout: MenuCanvas.Layout = .menu,
                   caller: String = #function, back: (() -> Void)? = nil) -> MenuCanvas {
         screen(base,caller:caller)
-        let canvas = MenuCanvas(board,bounds:view.bounds,base:base)
+        let canvas = MenuCanvas(board,bounds:view.bounds,base:base,layout:layout)
         menuCanvas = canvas
         view.insertSubview(canvas,belowSubview:board)
         board.backgroundColor = .clear

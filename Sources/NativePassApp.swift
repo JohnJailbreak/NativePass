@@ -181,7 +181,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     var venue: Int?, kickState: SpecialTeams?
     var kickView: KickLayer?
     var fieldTest: FieldTest?
-    var restoreField: (() -> Void)?
+    var practiceSession: (build: PracticeBuild, restore: () -> Void)?
     var leftward: Bool { prefs.scheme == 2 ? match.attacksLeft : prefs.scheme == 1 }
     var inGame: Bool { pitch.superview != nil && !pitch.isHidden }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -254,7 +254,7 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     }
     func fitBoard() {
         let size = view.bounds.size
-        let s = menuCanvas == nil ? min(size.width/480,size.height/270):MenuCanvas.scale(size)
+        let s = menuCanvas?.layout.scale(size) ?? min(size.width/480,size.height/270)
         guard s > 0 else { return }
         menuCanvas?.frame = view.bounds
         board.transform = CGAffineTransform(scaleX:s,y:s)
