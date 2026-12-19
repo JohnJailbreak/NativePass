@@ -731,7 +731,9 @@ final class FieldScene: SKScene, ObservableObject {
     private func showCarrier(_ index: Int, _ runner: Runner, down: Bool, age: Int, away: Bool = false) {
         let t = model.ticks, afterCatch = t-model.caughtAt
         let pos = runner.pos, facing = runner.facing
-        if model.result == .touchdown || model.pickSix {
+        if model.tookKnee {
+            showPlayer(index,pos,"kneel",facing:facing,away:away)
+        } else if model.result == .touchdown || model.pickSix {
             // Visual follow-through only. Keep the spot, scoring distance
             // and replay model at the crossing while the runner slows down.
             let direction = model.pickSix ? -1.0:1.0
@@ -1030,14 +1032,16 @@ final class FieldScene: SKScene, ObservableObject {
         }
         marker.isHidden = !air || replaying || defending
         marker.position = (model.landing - Point(16, 0)).cg
-        let showBall = spilled || (model.flight != nil && model.carrier == nil && !dead)
+        let visibleBall = model.spill ?? (dead ? model.deadPass(at:settle):model.flight)
+        let showBall = spilled || (visibleBall != nil && model.carrier == nil)
         football.isHidden = !showBall
         ballShadow.isHidden = !showBall
-        if showBall, let f = model.spill ?? model.flight {
+        if showBall, let f = visibleBall {
             setPose(football, art.pose(art.ballKey, frame: f.tick / 3))
             football.position = (f.ground + Point(0, max(0, f.height))).cg
             ballShadow.position = f.ground.cg
             football.zRotation = CGFloat(atan2(f.heading.y * f.speed + f.vertical, f.heading.x * f.speed))
+            if dead && !spilled { football.zRotation += CGFloat(f.tick)*0.23 }
         }
         if contest {
             // Keep the default passing lane clear of the UIKit pause button.

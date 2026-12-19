@@ -1026,7 +1026,8 @@ struct SpecialTeams {
                 effort = (target-p).length < 12 ? 0:(block.slot == nil ? 1:0.95)
             }
             let heading = (target-p).unit
-            let impulse = Point(heading.x,heading.y*0.75)*(acceleration*effort)
+            let pushForce: Double = acceleration * effort
+            let impulse = Point(heading.x*pushForce,heading.y*0.75*pushForce)
             speed[i] = (speed[i]+impulse)*0.94
             let step = p+speed[i]
             unit[i] = Point(max(115,min(2485,step.x)),max(72,min(408,step.y)))

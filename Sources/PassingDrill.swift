@@ -47,6 +47,27 @@ struct Flight {
         tick += 1
     }
 
+    // Resolve the down once. Replays and the live whistle animate a copy,
+    // so a bounce never creates a second chance to catch a dead pass.
+    func afterWhistle(_ age: Int) -> Flight {
+        var f = self, bounce = 0
+        for frame in 0...max(0,min(100,age)) {
+            if frame > 0 { f.step() }
+            if f.height <= 1 && f.vertical <= 0 {
+                f.height = 1
+                f.vertical *= -0.5
+                let fraction = SkillMove.roll(tick,bounce,4)
+                f.heading = f.heading.rotated(degrees:60*fraction-30)
+                f.speed *= 0.30+0.12*fraction
+                bounce += 1
+                if f.vertical < 0.10 { f.vertical = 0 }
+                if f.speed < 0.5 { f.speed = 0 }
+                if f.vertical == 0 && f.speed == 0 { break }
+            }
+        }
+        return f
+    }
+
     static func distance(_ speed: Double, _ vz: Double, _ height: Double) -> Double {
         var v = speed, z = vz, h = height, distance = 0.0
         for _ in 0..<300 {
@@ -1736,6 +1757,11 @@ struct PassingDrill {
     private(set) var coverage: [Runner]
     private(set) var pull: Pull?
     private(set) var flight: Flight?
+    func deadPass(at age: Int) -> Flight? {
+        guard phase == .dead, carrier == nil, !returning,
+              result == .miss || result == .breakup || result == .out else { return nil }
+        return flight?.afterWhistle(age)
+    }
     private(set) var aim: Flight?
     private(set) var dots = [Flight]()
     private(set) var landing = Point.zero
@@ -1891,12 +1917,21 @@ struct PassingDrill {
         phase = .inFlight
     }
 
+    private(set) var tookKnee = false
     var canKneel: Bool {
-        guard let k = kickoff else { return false }
-        return phase == .running && !k.leftEndZone && ballSpot.x <= 300
+        guard phase == .running, interceptor == nil, wrap == nil else { return false }
+        if let k = kickoff {
+            return !k.leftEndZone && ballSpot.x+2 < 300 && (72...408).contains(ballSpot.y)
+        }
+        return contested && carrier == -1 && !handoff && defender == nil && passer == nil &&
+            ballSpot.x < scrimmage-30 && Self.goal-ballSpot.x > 100
     }
     mutating func kneel() {
-        if canKneel { end(.touchback) }
+        guard canKneel else { return }
+        tookKnee = true
+        runnerVelocity(runnerMotion*0.1)
+        let held = ballSpot+Point(2,-4)
+        if returning { end(.touchback) } else { end(.keeper,at:held) }
     }
 
     private mutating func returnTick() {
@@ -2200,17 +2235,17 @@ struct PassingDrill {
             if contested { sidestep *= 0.925 }
             cutTick = ticks; evade = 9
         } else if interceptor == nil ? flick.x > 0 : flick.x < 0 {
+            if canKneel { kneel(); return }
             let limit = carryStrength >= 8 ? 2:1
             if contested && !returning && interceptor == nil && defender == nil && trucksUsed < limit &&
                 coverage.indices.contains(where: { motion[$0].down == 0 && !blocked($0) && SkillMove.headOn(coverage[$0].pos-ballSpot) }) {
                 truck = 20; trucksUsed += 1
             } else {
-                if canKneel { kneel(); return }
                 dive = SkillMove.diveTicks
                 runnerVelocity(Point(v.x*1.9,v.y*1.7))
             }
         } else {
-            if canKneel { kneel(); return }
+            if returning && canKneel { kneel(); return }
             stutter = SkillMove.stutterTicks
             runnerVelocity(Point(v.x*0.1,v.y))
         }

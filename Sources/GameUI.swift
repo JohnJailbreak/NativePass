@@ -574,6 +574,7 @@ extension Desk {
         },for:.touchUpInside)
         board.addSubview(start)
         kickArt(start,label)
+        continueArea { [weak start] in start?.sendActions(for:.touchUpInside) }
     }
     private func kickArt(_ button: UIButton,_ caption: String,_ sprite: String = "fieldgoalbtn",_ frame: Int = 0) {
         button.layer.borderWidth = 0; button.backgroundColor = .clear
@@ -594,7 +595,7 @@ extension Desk {
             self.timer?.invalidate(); self.timer = nil
             action()
         }
-        continueArea(immediate:true,proceed)
+        continueArea(proceed)
         pauseControl { [weak self] in
             guard let self, !finished else { return }
             finished = true
@@ -723,7 +724,7 @@ extension Desk {
             calls = 3; stagePage(1300)
             let title = quarter > 4 ? "Overtime" : "End of "+["1st","2nd","3rd","4th"][quarter-1]+" quarter"
             banner(title)
-            pitchButton("Continue",box(192,180,96,32)) { self.possession(side,self.match.quarter) }
+            continueArea { self.possession(side,self.match.quarter) }
         } else if side != match.side && match.stage == .scrimmage {
             calls = 3; stagePage(300+match.exactBall*20)
             let school = Campus.team(teams[match.side])
@@ -736,13 +737,11 @@ extension Desk {
             }
         } else { advance() }
     }
-    func continueArea(immediate: Bool = false,_ action: @escaping ()->Void) {
-        blockedUntil = CACurrentMediaTime()+(immediate ? 0:0.24)
+    func continueArea(_ action: @escaping ()->Void) {
         let area = UIButton(frame:board.convert(view.bounds,from:view))
         area.accessibilityLabel = "Continue"
         area.addAction(UIAction { [weak self,weak area] _ in
-            guard let self, let area, area.superview === self.board, area.isEnabled,
-                  CACurrentMediaTime() >= self.blockedUntil else { return }
+            guard let self, let area, area.superview === self.board, area.isEnabled else { return }
             area.isEnabled = false
             action()
         },for:.touchUpInside)
