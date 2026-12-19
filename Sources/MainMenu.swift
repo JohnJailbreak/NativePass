@@ -100,7 +100,13 @@ extension Desk {
         c.key("SLOT \(current%5+1) ▸ SWITCH",box(44,190,166,26)) { self.slotPage(senior) }
         careerTile(c,box(250,48,104,84))
         c.tile("Play Exhibition",box(362,48,104,84),art:{ pen in
-            MenuInk.pair?.draw(in:box(24.65,11.8,54.8,26))
+            if let pair = MenuInk.pair {
+                // SVG images center their intrinsic aspect ratio inside the frame.
+                let frame = box(24.65,11.8,54.8,26)
+                let scale = min(frame.width/pair.size.width,frame.height/pair.size.height)
+                let w = pair.size.width*scale, h = pair.size.height*scale
+                pair.draw(in:box(frame.midX-w/2,frame.midY-h/2,w,h))
+            }
             pen.label("PLAY",52,43,16)
             pen.label("EXHIBITION",52,65,8,sub)
         }) { self.exhibition(true) }

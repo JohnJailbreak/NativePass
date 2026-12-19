@@ -148,12 +148,16 @@ struct MenuInk {
         cg.setFillColor(rgba(color).withAlphaComponent(alpha).cgColor)
         cg.fill(r)
     }
-    func polygon(_ points: [(CGFloat,CGFloat)], _ color: Int) {
+    func polygon(_ points: [(CGFloat,CGFloat)], _ color: Int, holes: [[(CGFloat,CGFloat)]] = []) {
         cg.beginPath()
         cg.addLines(between:points.map { CGPoint(x:$0.0,y:$0.1) })
         cg.closePath()
+        for hole in holes {
+            cg.addLines(between:hole.map { CGPoint(x:$0.0,y:$0.1) })
+            cg.closePath()
+        }
         cg.setFillColor(rgba(color).cgColor)
-        cg.fillPath()
+        cg.fillPath(using:holes.isEmpty ? .winding:.evenOdd)
     }
     func step(_ r: CGRect, _ color: Int) {
         let l = r.minX, t = r.minY, a = r.maxX, b = r.maxY
@@ -305,7 +309,9 @@ struct MenuInk {
         polygon([(5,1),(21,1),(21,3),(25,3),(25,10),(24,10),(24,12),(22,12),(22,14),
                  (19,14),(19,15),(17,15),(17,16),(15,16),(15,20),(19,20),(19,21),(20,21),
                  (20,25),(6,25),(6,21),(7,21),(7,20),(11,20),(11,16),(9,16),(9,15),
-                 (7,15),(7,14),(4,14),(4,12),(2,12),(2,10),(1,10),(1,3),(5,3)],MenuCanvas.yellow)
+                 (7,15),(7,14),(4,14),(4,12),(2,12),(2,10),(1,10),(1,3),(5,3)],MenuCanvas.yellow,
+                holes:[[(3,5),(3,9),(4,9),(4,11),(6,11),(6,9),(5,9),(5,5)],
+                       [(21,5),(21,9),(20,9),(20,11),(22,11),(22,9),(23,9),(23,5)]])
         cg.restoreGState()
     }
     func logIcon() {
