@@ -1,5 +1,7 @@
 # The art of Heisman 27
 
+[OpenBowl by @JohnJailbreak](../../README.md) · [Reuse and optional credit](../../README.md#reuse)
+
 Browse the artwork behind the offline game. All images here open outside Xcode. The app uses its own resource banks and Swift data, so changing a file in this gallery has no effect on gameplay.
 
 [![Florida State field](Fields/FBS/ACC/Florida%20State.png)](Fields/FBS/ACC/Florida%20State.png)
@@ -30,4 +32,4 @@ From the repository root, run `python3 -m pip install Pillow` and `python3 Tools
 
 ### Credits and use
 
-See the [project credits](../../README.md#credits). This folder contains reference material from RBC 27 and its contributors. Artwork, music, typefaces and school marks remain with their respective owners. Check the applicable permissions before reusing them in another project.
+See the [project credits](../../README.md#credits). This folder contains reference material from RBC 27 and its contributors. Artwork, music, typefaces and school marks remain with their respective owners. See [reuse](../../README.md#reuse) for the scope of the project license.

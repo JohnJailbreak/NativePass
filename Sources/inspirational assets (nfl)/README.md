@@ -1,5 +1,7 @@
 # NFL Exhibition artwork
 
+[OpenBowl by @JohnJailbreak](../../README.md) · [Reuse and optional credit](../../README.md#reuse)
+
 [![Pittsburgh home field](Fields/NFL/AFC/North/Pittsburgh%20Steelers.png)](Fields/NFL)
 
 Use [NFL.tsv](NFL.tsv) to look up each club's field, marks and colors. The team UID joins this gallery to [the rosters](TeamData/Players.csv). All 32 home fields are the original 1300 × 237 PNGs from the supplied December 18, 2026 display export. The export identifies RBC 27 build b90baa6457b8181f18d2307e68150a398fef1fce.

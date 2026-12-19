@@ -3,12 +3,14 @@
 </p>
 
 <h1 align="center">Heisman 27</h1>
+<p align="center"><strong>OpenBowl by <a href="https://github.com/JohnJailbreak">@JohnJailbreak</a></strong></p>
 <p align="center"><strong>College football in pixels. Play both sides of the ball, offline.</strong><br>
 OpenBowl is the home of Heisman 27, an unofficial Swift adaptation of RBC 27 for iPhone and iPad. In active development.</p>
 
 <p align="center">
   <a href="https://github.com/JohnJailbreak/OpenBowl/releases/latest"><img alt="Download the most recent unsigned build" src="https://img.shields.io/github/v/release/JohnJailbreak/OpenBowl?label=unsigned%20IPA&amp;color=217650"></a>
   <a href="https://github.com/JohnJailbreak/OpenBowl/actions/workflows/ios.yml"><img alt="iOS build and tests" src="https://github.com/JohnJailbreak/OpenBowl/actions/workflows/ios.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="BSD Zero Clause License" src="https://img.shields.io/badge/license-0BSD-176b54"></a>
   <img alt="iOS 16 and later" src="https://img.shields.io/badge/iOS-16%2B-25364b">
 </p>
 
@@ -18,6 +20,8 @@ OpenBowl is the home of Heisman 27, an unofficial Swift adaptation of RBC 27 for
   <a href="Docs/Defense.png"><img src="Docs/Defense.png" alt="Texas at Florida State, with Cover 1 selected at midfield" width="49%"></a>
   <a href="Docs/Kickoff.png"><img src="Docs/Kickoff.png" alt="Florida at Florida State, kicking off in the snow" width="49%"></a>
 </p>
+
+<p align="center"><a href="#reuse">Reuse the project</a> · <a href="https://github.com/JohnJailbreak/OpenBowl/discussions">Discussions</a> · <a href="https://github.com/JohnJailbreak/OpenBowl/issues/new/choose">Report a bug</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
 ## Pick a game
 
@@ -130,10 +134,26 @@ Recording runs locally in release builds. Three rotating files retain up to 1.5 
 
 ## Building from Windows
 
-Commit source changes to GitHub. The [iOS workflow](.github/workflows/ios.yml) uses GitHub-hosted macOS runners for the Swift tests, Xcode build and IPA packaging. A successful main build publishes the unsigned IPA to Releases. Sign it for your iPhone using your usual sideloading method. A local Mac is optional.
+Use **Fork** to propose changes or **Use this template** to start an independent project. Commit changes in your own copy and enable Actions there if needed. The [iOS workflow](.github/workflows/ios.yml) uses GitHub-hosted macOS runners for the Swift tests, Xcode build and IPA packaging. A successful main build publishes the unsigned IPA to Releases. Sign it for your iPhone using your usual sideloading method. A local Mac is optional.
 
 The project targets landscape iOS 16 or newer. See [PORTING.md](PORTING.md) for the current limitations and how to test changes.
 
+## Reuse
+
+You can copy a single file, build a commercial game, change the code, or redistribute your own version. The [BSD Zero Clause license](LICENSE) requires no payment, attribution, license notice, permission request or publication of your changes.
+
+This permission covers OpenBowl’s code, documentation, data and assets to the full extent that JohnJailbreak can license them. GitHub and others may use the public code to train, evaluate and improve AI models. Separate third-party terms and trademark rights still apply where relevant. The project is unofficial.
+
+Optional credit for a release page or a game’s credits screen is **[OpenBowl by @JohnJailbreak](https://github.com/JohnJailbreak/OpenBowl)**. GitHub’s **Cite this repository** option uses [CITATION.cff](CITATION.cff).
+
+## Community
+
+Ask a [question](https://github.com/JohnJailbreak/OpenBowl/discussions/categories/q-a), suggest an [idea](https://github.com/JohnJailbreak/OpenBowl/discussions/categories/ideas), or [show what you made](https://github.com/JohnJailbreak/OpenBowl/discussions/categories/show-and-tell). For an issue in the game, [report a bug or a data correction](https://github.com/JohnJailbreak/OpenBowl/issues/new/choose). Please [report security problems privately](SECURITY.md).
+
+Anyone can propose a change from a fork. [@JohnJailbreak](https://github.com/JohnJailbreak) reviews proposals and is the only person who can change branches or merge code in this repository. See [how to contribute](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Credits
+
+**OpenBowl and the Heisman 27 Swift adaptation** are maintained by [@JohnJailbreak](https://github.com/JohnJailbreak).
 
 RBC 27 by Owen C (TFM), Kee Whi and the field, scoreboard and community roster contributors. Retro Bowl College by New Star Games and Five Aces Publishing, with original code and design by Simon Read and artwork by @pixelnfl. The game assets, school marks and typefaces belong to their respective owners.
