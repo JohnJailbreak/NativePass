@@ -63,7 +63,7 @@ enum OfflineChecks {
         cross.change(3); precondition(abs(cross.vector(left:true).y-1) < 0.001)
         var fg = SpecialTeams(punt:false,yard:75,skill:8,strength:9,difficulty:1)
         precondition(fg.phase == .power)
-        for _ in 0..<56 { fg.tick() }
+        for _ in 0..<35 { fg.tick() }
         precondition(fg.power >= 50)
         fg.tap(); precondition(fg.phase == .direction); fg.tap()
         var windy = fg
@@ -80,21 +80,21 @@ enum OfflineChecks {
         match.series(75); match.resolveKick(fg)
         precondition(match.side == 1 && match.stage == .receive && match.score == [3,0])
         var low = SpecialTeams(punt:false,yard:58,skill:8,strength:4,difficulty:1)
-        for _ in 0..<67 { low.tick() }
+        for _ in 0..<46 { low.tick() }
         precondition(low.power == 0)
         low.tap(); precondition(low.phase == .snap)
         for _ in 0..<300 { low.tick() }
         precondition(low.outcome == .short)
         for strength in 1...10 {
             var p = SpecialTeams(punt:true,yard:20,skill:10,strength:strength,difficulty:1)
-            p.tap(.zero); precondition(p.phase == .coverage)
-            let choice = p.coverage[strength%3]
-            p.tap(choice); precondition(p.phase == .direction && p.selected == strength%3)
-            p.tap(); precondition(p.phase == .power)
-            for _ in 0..<51 { p.tick() }
+            precondition(p.phase == .power)
+            for _ in 0..<39 { p.tick() }
             precondition(p.power == 55)
+            p.tap(); precondition(p.phase == .direction)
             p.tap()
             for _ in 0..<39 { p.tick() }
+            p.tap(p.coverage[strength%3])
+            precondition(p.selected == strength%3)
             let expected = 35+Double(strength-1)*20/9
             precondition(abs((p.landing.x-p.line)/20-expected) < 0.01)
             var duration = 0
@@ -108,6 +108,22 @@ enum OfflineChecks {
         precondition(punt.outcome == .touchback)
         match.series(53); match.resolveKick(punt)
         precondition(match.side == 0 && match.ball == 20 && match.downs == 1)
+        for kind in 0...2 {
+            var slow = SpecialTeams(punt:kind == 2,yard:kind == 2 ? 35:83,skill:7,strength:7,difficulty:1,pat:kind == 1)
+            slow.power = 53; slow.holdingPower = true; slow.tap()
+            let before = slow.unit
+            for _ in 0..<60 { slow.tick() }
+            precondition(slow.liveTicks == 0 && slow.unit == before)
+            slow.holdingPower = false
+            for _ in 0..<16 { slow.tick() }
+            precondition(slow.phase == .direction && slow.unit[11].x < before[11].x)
+            var quick = slow
+            quick.aim = 0; quick.tap()
+            for _ in 0..<30 { quick.tick() }
+            precondition(quick.phase == .flight)
+            for _ in 0..<500 { slow.tick() }
+            precondition(slow.outcome == .blocked,"No pressure on kick "+String(kind))
+        }
         print("Special teams timing, aim, flight, coverage, returns and scoring passed")
     }
     static func kickoffChecks() throws {
@@ -198,7 +214,7 @@ enum OfflineChecks {
         var punt = SpecialTeams(punt:true,yard:33,skill:10,strength:6,difficulty:1)
         for _ in 0..<3600 { punt.tick() }
         precondition(punt.liveTicks == 0)
-        punt.tap(punt.coverage[0]); punt.tap(); punt.tap()
+        punt.tap(); punt.tap()
         for _ in 0..<1200 { punt.tick() }
         var puntMatch = Match()
         puntMatch.series(33); puntMatch.resolveKick(punt)
@@ -626,7 +642,7 @@ enum OfflineChecks {
             precondition(kick.rushers.count == 6 && kick.safeties.count == 2 && kick.jammers.count == 2)
             precondition(kick.protection.count == 7 && kick.pursuit.count+kick.coverage.count == 11)
             let start = kick
-            kick.tap(kick.coverage[1]); kick.tap(); kick.power = 40; kick.tap()
+            kick.power = 40; kick.tap(); kick.tap()
             for _ in 0..<18 { kick.tick() }
             precondition(kick.coverage[0].x > start.coverage[0].x && kick.rushers[5].x < start.rushers[5].x)
             for _ in 0..<100 { kick.tick() }
@@ -1225,7 +1241,7 @@ enum OfflineChecks {
         for sign in [-1.0,1.0] {
             for spot in [27,47,83] {
                 var k = SpecialTeams(punt:true,yard:spot,skill:10,strength:10,difficulty:1)
-                k.tap(k.coverage[0]); k.aim = -sign*(spot == 47 ? 99:225); k.tap(); k.power = 55; k.tap()
+                k.power = 55; k.tap(); k.aim = -sign*(spot == 47 ? 99:225); k.tap()
                 var previous = k.ball
                 for _ in 0..<310 where k.phase != .done {
                     previous = k.ball; k.tick()

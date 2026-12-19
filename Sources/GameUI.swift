@@ -1403,9 +1403,9 @@ extension Desk {
         let skills = team.starters[punter ? 23:22].traits
         var state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],
                                  difficulty:prefs.difficulty,cpu:cpu,hash:match.hashOffset ?? 0,
-                                 fraction:match.spotFraction ?? 0)
+                                 fraction:match.spotFraction ?? 0,pat:!punt && match.stage == .conversion)
+        state.assignKickers(team,DepthChart(rosters[1-match.side]))
         if punt {
-            state.assignKickers(team,DepthChart(rosters[1-match.side]))
             if cpu { state.awaitPunt(Campus.team(teams[match.side]).name) }
         }
         if !punt, let wind = match.wind { state.wind = wind; state.leftward = leftward }
@@ -2141,8 +2141,7 @@ extension Desk {
                         self.match.series(28); self.match.broadcast = .espn; self.kick(true)
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
                             grab("12-punt")
-                            let selection = self.kickState!.coverage[1]
-                            self.kickState!.tap(selection)
+                            self.kickState?.power = 41; self.kickState?.tap()
                             precondition(self.kickState?.phase == .direction)
                             self.timer?.invalidate()
                             self.kickState?.aim = 56
@@ -2152,7 +2151,7 @@ extension Desk {
                             // corresponding players. Give both layers a render pass.
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
                                 grab("39-punt-aim")
-                                self.kickState?.tap(); self.kickState?.power = 41; self.kickState?.tap()
+                                self.kickState?.tap()
                                 for _ in 0..<109 { self.kickState!.tick() }
                                 self.scene.specialFrame(self.kickState!)
                                 self.kickView?.setNeedsDisplay()
@@ -2392,6 +2391,7 @@ final class KickLayer: UIView {
         guard let k = desk.kickState, !k.cpu || k.phase == .returning else { return }
         finger = touch; origin = touch.location(in:self)
         anchor = .zero; previous = k.heading; began = touch.timestamp; travel = 0
+        if k.phase == .power { desk.kickState?.holdingPower = true }
         desk.kickState?.tap(p)
         if let k = desk.kickState {
             GameDiagnostics.shared.event("INPUT","kick tick=\(k.ticks) phase=\(k.phase) power=\(k.power) aim=\(k.aim) selected=\(k.selected)")
@@ -2410,6 +2410,7 @@ final class KickLayer: UIView {
         } else { desk.kickState?.manual = v }
     }
     private func clear() {
+        host?.kickState?.holdingPower = false
         host?.kickState?.manual = .zero; origin = nil; finger = nil
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -2433,7 +2434,7 @@ final class KickLayer: UIView {
     override func draw(_ rect: CGRect) {
         guard let desk = host, let k = desk.kickState, let c = UIGraphicsGetCurrentContext() else { return }
         let scale = min(bounds.width/480,bounds.height/270)
-        if k.phase == .direction || (k.punt && k.phase == .power) {
+        if k.phase == .direction {
             let origin = desk.scene.kickPixel(k.kicker)
             func edge(_ offset: Double) -> CGPoint {
                 let v = Point(k.axis,-offset).unit
@@ -2469,7 +2470,7 @@ final class KickLayer: UIView {
         }
         c.translateBy(x:bounds.midX-240*scale,y:bounds.midY-135*scale)
         c.scaleBy(x:scale,y:scale)
-        if !k.cpu && (k.phase == .power || (!k.punt && k.phase == .direction)) {
+        if !k.cpu && (k.phase == .power || k.phase == .direction) {
             c.setFillColor(UIColor.black.cgColor)
             c.fill(box(112,32,256,32))
             let filled = CGFloat(min(100,k.power*2))*2.52
