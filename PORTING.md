@@ -1,6 +1,6 @@
 # Heisman 27 porting notes
 
-**Current release** — [Heisman 27 0.19.0, build 78.1](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-78.1) (bundle 21). The GitHub repository is now OpenBowl. The app remains Heisman 27. Keep the NativePass scheme, executable, bundle identifier and storage keys for existing users. This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [Heisman 27 0.20.0, build 80.1](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-80.1) (bundle 22). The GitHub repository is now OpenBowl. The app remains Heisman 27. Keep the NativePass scheme, executable, bundle identifier and storage keys for existing users. This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -147,12 +147,16 @@ The gameplay checks also run scripted Texas–Florida State and Denver–Pittsbu
 
 ## Session log
 
-### December 19, 2026 · Heisman 27 0.20.0 · Credits, NFL selection and practice builds · bundle 22
+### December 19, 2026 · Heisman 27 0.20.0 · Credits, NFL selection and practice builds · build 80.1 · bundle 22
 
 - Based on dd87080. Implemented the supplied Credits 2, updated NFL Exhibition 3 and Practice Field 3 layouts in Swift. The single in-game credit is John Jailbreak. The project acknowledgments remain in the README.
 - The conference selector uses the team grid scale for both drawing and touches. The card rows start at y=55 in NFL and y=75 in College. Back preserves the side being edited. Random still draws from all 32 teams.
 - Practice Field lists the five reference releases. Only 75.1 introduced drills. Opening the build grid leaves the pending match alone. Selecting the build captures the setup, and leaving the drill list restores it. Play → Practice still opens passing practice.
-- Added simulator assertions for both Credits entry points, both NFL sides, the absence of the conference control, all five release buttons, all 13 scenarios and the two Back steps. Checked the supplied coordinates and source diff locally. Next verify compilation, simulator captures and an installed device build.
+- Added simulator assertions for both Credits entry points, both NFL sides, the absence of the conference control, all five release buttons, all 13 scenarios and the two Back steps. [Branch 79.1](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50500568117) passed gameplay and season checks, iOS compilation, the iPhone 16 simulator and unsigned packaging. The run produced 128 screenshots.
+- Compared the native captures with renders of the supplied HTML. At 2048 × 946, 99.43% of Credits pixels and 98.67% of build selector pixels matched exactly. At 852 × 393, 95.04% matched on the away conference selector. The team cards retain native bitmap lettering and sampling, so the edges differ from the SVG preview. Reviewed both NFL grids, both conference selectors and the drill menu.
+- Compared with 77.1. The College and NFL matchup screens, SEC away and home grids, Home and Play matched pixel for pixel. The High School matchup differed by one RGB level in 99 pixels. The Extras version label changed.
+- [PR 21](https://github.com/JohnJailbreak/OpenBowl/pull/21) merged as a2094d5 with the tested tree. [Main 80.1](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50501986632) passed the Swift and season checks, compiled the app and published the [unsigned IPA](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-80.1). Verified the release tag, archive integrity, arm64 executable, version and bundle identifier. All 174 payload files matched 79.1 byte for byte. The main IPA SHA-256 is `5637d14e37f2ed7c41489ce6374d66109cd1b70a13d0adb08fe785e5d86fb386`.
+- No physical iPhone test yet. On device, try the 0.55-second hold and a quick tap on Export Debug Log, then confirm Back from Build 75.1 restores the previous matchup. The simulator invoked the practice action directly after checking the recognizer.
 
 ### December 19, 2026 · Heisman 27 0.19.0 · Native menus · build 78.1 · bundle 21
 
