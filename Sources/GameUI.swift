@@ -348,6 +348,111 @@ final class PulseMeter: UIView {
     }
 }
 
+enum FieldTest: String, CaseIterable {
+    case wheel = "RB WHEEL", short = "4TH & 2", pass = "PROTECTION"
+    case blitz = "RUSH THE QB", pick = "PICK RETURN", bounce = "INCOMPLETE"
+    case pat = "EXTRA POINT", fieldGoal = "FIELD GOAL", punt = "PUNT"
+    case returnPunt = "PUNT RETURN", qb = "QB KNEEL", receive = "KICK KNEEL"
+    case quarter = "QUARTER CARD"
+
+    var hint: String {
+        switch self {
+        case .wheel: return "HOLD A PASS TO WATCH THE TURN"
+        case .short: return "TEST THE OUTSIDE RECEIVER"
+        case .pass: return "HOLD A PASS AGAINST THE BLITZ"
+        case .blitz: return "PICK A DEFENDER AND RUSH"
+        case .pick: return "STEER THE RED RETURNER"
+        case .bounce: return "WATCH THE BOUNCE AFTER THE WHISTLE"
+        case .pat, .fieldGoal, .punt: return "TAP POWER THEN AIM  ·  WAIT TO TEST A BLOCK"
+        case .returnPunt: return "TAP TO START  ·  STEER AFTER THE CATCH"
+        case .qb: return "DIVE BEFORE REACHING THE LINE"
+        case .receive: return "DIVE BEFORE LEAVING THE END ZONE"
+        case .quarter: return "TAP ANYWHERE"
+        }
+    }
+}
+
+extension Desk {
+    @objc func holdForPractice(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began, press.view?.superview === board else { return }
+        openFieldTests()
+    }
+
+    // Preserve an unsaved exhibition setup too. No practice transition
+    // should enter advance(), resolve a drive, or write a program slot.
+    func openFieldTests() {
+        guard restoreField == nil else { return }
+        let setup = (match,teams,kits,humans,rosters,stadiumID,ballKind)
+        let play = (concept,calls,coverage,disguise,defensive,passed,stopAtWhistle)
+        restoreField = { [weak self] in
+            guard let self else { return }
+            (self.match,self.teams,self.kits,self.humans,self.rosters,self.stadiumID,self.ballKind) = setup
+            (self.concept,self.calls,self.coverage,self.disguise,self.defensive,self.passed,self.stopAtWhistle) = play
+        }
+        teams = [141,35]; kits = [1,0]; stadiumID = 1; ballKind = 0
+        rosters = teams.map { Campus.roster($0) }
+        linked = false; drill = false
+        scene.art = uniforms()
+        scene.stadium(Campus.team(teams[1]),weather:0,visitors:Campus.team(teams[0]))
+        fieldTests()
+    }
+    func fieldTests() {
+        fieldTest = nil; kickState = nil; resumeMessage = nil
+        scene.home(); screen()
+        header("PRACTICE FIELD") {
+            self.restoreField?(); self.restoreField = nil
+            self.home(3)
+        }
+        for (index,test) in FieldTest.allCases.enumerated() {
+            let col = CGFloat(index%3), row = CGFloat(index/3)
+            let x = 15+col*152, y = 52+row*41
+            let button = key(test.rawValue,box(x,y,146,34),test == .quarter ? sand:nil,9) {
+                self.runFieldTest(test)
+            }
+            button.accessibilityHint = test.hint
+        }
+        text("ONE PLAY  ·  RETRY ANYTIME  ·  NO SAVE",box(167,216,298,34),8,dim)
+    }
+    private func fieldControls() {
+        guard let test = fieldTest else { return }
+        key("DRILLS",box(8,3,70,24),0x101e32,8) { self.fieldTests() }
+        key("RETRY",box(402,3,70,24),0x101e32,8) { self.runFieldTest(test) }
+        let hint = panel(box(86,222,308,18),0,0.76)
+        hint.isUserInteractionEnabled = false
+        text(test.hint,box(4,1,300,16),8,white,hint)
+    }
+    func runFieldTest(_ test: FieldTest) {
+        guard restoreField != nil else { return }
+        fieldTest = test; kickState = nil; resumeMessage = nil
+        timer?.invalidate(); timer = nil
+        match = Match(minutes:2,receive:0)
+        match.series(test == .short ? 78:32)
+        defensive = test == .blitz || test == .pick
+        if defensive || test == .returnPunt { match.side = 1 }
+        humans = [true,false]
+        calls = 0; coverage = 0; disguise = -1; passed = false; stopAtWhistle = false
+        GameDiagnostics.shared.event("PRACTICE",test.rawValue)
+        switch test {
+        case .quarter:
+            match.quarter = 2
+            possession(0,1)
+        case .pat, .fieldGoal:
+            match.series(test == .pat ? 97:74)
+            if test == .pat { match.stage = .conversion }
+            kick(false)
+        case .punt, .returnPunt:
+            match.downs = 4
+            kick(true,cpu:test == .returnPunt)
+        default:
+            if test == .short { match.downs = 4; match.line = match.ball+2; match.quarter = 2; match.clock = 40 }
+            let name = test == .wheel ? "Post wheel":"Slant wheel"
+            concept = PassingDrill.playNames.firstIndex(of:name) ?? 0
+            snap(returning:test == .receive,change:false)
+        }
+        if test == .quarter || kickState != nil { fieldControls() }
+    }
+}
+
 extension Desk {
     func clearPulse() {
         pulseTraceKey = -1
@@ -724,7 +829,10 @@ extension Desk {
             calls = 3; stagePage(1300)
             let title = quarter > 4 ? "Overtime" : "End of "+["1st","2nd","3rd","4th"][quarter-1]+" quarter"
             banner(title)
-            continueArea { self.possession(side,self.match.quarter) }
+            continueArea {
+                if self.fieldTest == .quarter { self.fieldTests() }
+                else { self.possession(side,self.match.quarter) }
+            }
         } else if side != match.side && match.stage == .scrimmage {
             calls = 3; stagePage(300+match.exactBall*20)
             let school = Campus.team(teams[match.side])
@@ -753,7 +861,7 @@ extension Desk {
             concept = Playbook.choose(down:match.downs,need:match.distance,yard:match.ball,avoiding:concept,
                                       calls:defensive ? context.calls:CoverageHistory(),level:prefs.difficulty)
         }
-        let formation = change ? Int.random(in:0..<10):scene.result.formation
+        let formation = fieldTest != nil ? 0:(change ? Int.random(in:0..<10):scene.result.formation)
         let side = match.side
         let offense = DepthChart(rosters[side]), defense = DepthChart(rosters[1-side])
         let ratings = offense.starters[0].traits
@@ -766,22 +874,39 @@ extension Desk {
         if defensive && change {
             coverage = context.coverage()
         }
-        let pattern = defensive ? coverage:context.coverage()
+        let pattern: Int
+        if defensive { pattern = coverage }
+        else if fieldTest == .pass { pattern = 0 }
+        else if fieldTest == .short { pattern = 4 }
+        else if fieldTest != nil { pattern = 2 }
+        else { pattern = context.coverage() }
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
                                  accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0,
-                                 fraction:match.spotFraction ?? 0)
+                                 fraction:match.spotFraction ?? 0,shortYardage:match.downs >= 3 && match.distance <= 3)
         model.dress(offense:offense,defense:defense,cpuOffense:!humans[side],
                     cpuDefense:!humans[1-side],difficulty:prefs.difficulty)
         if returning {
             model.dressKickoff(offense,defense)
             let leg = defense.starters[22].traits
-            model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
-                              aim:Int.random(in:-100...100)-9,edge:edge,reversed:leftward)
+            if fieldTest == .receive {
+                model.receiveKick(strength:7,skill:7,power:39,aim:0,reversed:leftward)
+                for _ in 0..<500 where model.phase == .inFlight { model.advance(1.0/60) }
+            } else {
+                model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
+                                  aim:Int.random(in:-100...100)-9,edge:edge,reversed:leftward)
+            }
+        }
+        switch fieldTest {
+        case .pick: model.practiceInterception()
+        case .bounce: model.practiceMiss()
+        case .qb:
+            model.touchDown(.zero); model.drag(Point(-55,0)); model.drag(.zero); model.lift(.zero)
+        default: break
         }
         passed = false; stopAtWhistle = false
         scene.leftward = leftward
-        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context)
+        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context,forcePass:fieldTest == .blitz)
         GameDiagnostics.shared.event("LINEUP","side=\(side) edge=\(edge) coverage=\(pattern) disguise=\(disguise) " +
             "arm=\(ratings[1]) accuracy=\(ratings[0]) speed=\(pace) \(match.diagnosticState)")
         liveHUD()
@@ -1055,7 +1180,7 @@ extension Desk {
         pitch.preferredFramesPerSecond = 60
         scene.cameraZoom = prefs.cameraZoom == true
         scene.timeScale = prefs.slow ? 0.73:1
-        pauseControl()
+        if fieldTest != nil { fieldControls() } else { pauseControl() }
         if drill { return }
         followCrowd()
         scoreBug()
@@ -1211,6 +1336,15 @@ extension Desk {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
         followCrowd()
         let p = scene.result, side = match.side
+        if let test = fieldTest {
+            whistleMessage(p)
+            if p.tookKnee && !p.returning { resultStrip("QB KNEEL") }
+            else if p.result == .keeper || p.result == .complete { resultStrip(String(p.gained)+" YD") }
+            scoreBug()
+            continueArea { self.runFieldTest(test) }
+            fieldControls()
+            return
+        }
         let running = match.canStopClock(after:p)
         if !humans[side] && match.wantsTimeout(after:p) { takeTimeout(side) }
         let whistle = max(0,match.clock-p.clockSeconds)
@@ -1308,6 +1442,7 @@ extension Desk {
     }
 
     func pausePage() {
+        if fieldTest != nil { fieldTests(); return }
         GameDiagnostics.shared.event("PAUSE","playing=\(playing) replay=\(scene.replaying) tick=\(scene.result.ticks) \(match.diagnosticState)")
         if playing { Audio.shared.cue("timeout",0.35) }
         scene.pauseGame()
@@ -1472,7 +1607,11 @@ extension Desk {
         timer?.invalidate(); timer = nil; layer.isUserInteractionEnabled = false
         if !k.punt { Audio.shared.cue(k.outcome == .good ? "audience_fg":"audience_dis",0.55) }
         let side = match.side, quarter = match.quarter
-        if k.outcome != .tackled { resultStrip(k.resultText) }
+        if k.outcome != .tackled || fieldTest != nil { resultStrip(k.resultText) }
+        if let test = fieldTest {
+            continueArea { self.runFieldTest(test) }
+            return
+        }
         let finish: () -> Void = { [weak self] in
             guard let self, self.kickState != nil else { return }
             let previous = self.match

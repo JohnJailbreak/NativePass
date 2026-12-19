@@ -179,6 +179,8 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
     private var lastViewport = CGSize.zero
     var venue: Int?, kickState: SpecialTeams?
     var kickView: KickLayer?
+    var fieldTest: FieldTest?
+    var restoreField: (() -> Void)?
     var leftward: Bool { prefs.scheme == 2 ? match.attacksLeft : prefs.scheme == 1 }
     var inGame: Bool { pitch.superview != nil && !pitch.isHidden }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -516,11 +518,15 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             }
             let debugTile = key("",box(14,140,222,84)) { self.debugLogPage() }
             debugTile.accessibilityLabel = "Export Debug Log"
+            let hold = UILongPressGestureRecognizer(target:self,action:#selector(holdForPractice(_:)))
+            hold.minimumPressDuration = 0.55
+            hold.cancelsTouchesInView = true
+            debugTile.addGestureRecognizer(hold)
             if let icon = UIImage(systemName:"doc.text.magnifyingglass") {
                 photo(icon.withTintColor(rgba(gold),renderingMode:.alwaysOriginal),box(97,7,28,28),debugTile)
             }
             text("EXPORT DEBUG LOG",box(4,37,214,22),12,white,debugTile)
-            text("GAMEPLAY · PERFORMANCE",box(4,62,214,14),8,dim,debugTile)
+            text("HOLD FOR PRACTICE FIELD",box(4,62,214,14),8,dim,debugTile)
             frame("COMMUNITY",box(244,144,222,80))
             key("KO-FI",box(256,160,198,26)) { self.community(0) }
             key("DISCORD",box(256,192,198,26)) { self.community(1) }

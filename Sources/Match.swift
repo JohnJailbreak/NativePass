@@ -72,7 +72,7 @@ extension PassingDrill {
         }
         let protection = [6,7,9,10].enumerated().map { j,slot -> PassBlock in
             let ol = offense.starters[slot].traits
-            return PassBlock(skill:ol[0],power:ol[1],defender:contact(line[j],cpuSide:cpuDefense),level:difficulty)
+            return PassBlock(skill:ol[0],power:ol[1],defender:contact(line[j],cpuSide:cpuDefense),level:cpuOffense ? 3-difficulty:difficulty)
         }
         let reads = shell.map { p in
             let scale = cpuDefense ? cpu:1

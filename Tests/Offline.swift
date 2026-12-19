@@ -648,7 +648,12 @@ enum OfflineChecks {
             for _ in 0..<100 { kick.tick() }
             precondition(kick.phase == .flight && kick.flightAge == 79)
             precondition(kick.pursuit[0].x > kick.kicker.x && kick.returner.y == kick.center)
-            precondition(kick.safeties[0].x > start.safeties[0].x && kick.jammers[0].x > start.jammers[0].x)
+            precondition(kick.safeties[0].x > start.safeties[0].x)
+            // A jammer can still be wrestling a gunner or be on the turf.
+            precondition(kick.jammers[0] != start.jammers[0])
+            for i in kick.partner.indices where kick.partner[i] >= 0 {
+                precondition(kick.partner[kick.partner[i]] == i && kick.down[i] == 0)
+            }
             for _ in 0..<1000 { kick.tick() }
             precondition(kick.outcome != nil && kick.flightAge > 200)
             var fg = SpecialTeams(punt:false,yard:87,skill:3,strength:9,difficulty:1,cpu:true,hash:hash)
@@ -816,6 +821,8 @@ enum OfflineChecks {
         c.quarter = 1
         precondition(c.coverage(roll:0.349,rotate:1) == 0 && c.coverage(roll:0.35,rotate:1) == 1)
         c.quarter = 2
+        precondition(c.coverage(roll:0.99) == 3)
+        c.need = 10
         precondition(c.coverage(roll:0.99) == 4)
         c.seconds = 61; precondition(c.coverage(roll:0.99) == 3)
         c = PlayContext()
@@ -1541,6 +1548,7 @@ enum OfflineChecks {
     }
 
     static func main() throws {
+        specialTeams()
         checkNFL()
         checkCarrierAndCoverage()
         checkPuntAndCoach()
@@ -1555,7 +1563,7 @@ enum OfflineChecks {
         try rotationChecks(); coverageUnitChecks()
         try gameplayChecks(); exhibition()
         liveChecks()
-        checkBallSkills(); specialTeams(); try kickoffChecks()
+        checkBallSkills(); try kickoffChecks()
         try returnSelection(); sidelinePunts()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {

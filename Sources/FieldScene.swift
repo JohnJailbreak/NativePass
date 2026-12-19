@@ -161,7 +161,7 @@ final class FieldScene: SKScene, ObservableObject {
         currentLight = light
     }
 
-    func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, context: PlayContext = PlayContext()) {
+    func play(_ play: PassingDrill, side: Int, defense: Bool, line: Double, labels: [String], steer: Bool, context: PlayContext = PlayContext(), forcePass: Bool = false) {
         special = false
         model = play
         contest = true
@@ -173,7 +173,7 @@ final class FieldScene: SKScene, ObservableObject {
         concept = play.concept
         names = labels
         cpuContext = context
-        cpuRun = defense && Double.random(in:0..<1) >= context.passChance
+        cpuRun = defense && !forcePass && Double.random(in:0..<1) >= context.passChance
         screen = .playing
         begin()
     }
@@ -481,7 +481,6 @@ final class FieldScene: SKScene, ObservableObject {
         }
         for (i,route) in model.routes.enumerated() {
             var points = route.points
-            if i == 4 && contest { points[1] = model.takeoff }
             // Wobble a copy in room coordinates. Catch targets and route
             // reads continue to use the unmodified receiver paths.
             if routeNoise >= 0.03 && points.count > 1 {
