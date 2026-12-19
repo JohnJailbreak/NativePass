@@ -1,5 +1,16 @@
 # Heisman 27 release notes
 
+## 0.18.0
+
+### Practice Field, live kick rush and pass protection
+
+- Hold **Extras → Export Debug Log** for half a second to open 13 one-play drills. Use **Retry** or **Drills** at any time. A short tap still opens debug export.
+- Tap anywhere to advance gameplay title cards, including the end of a quarter.
+- Tap for power, release to start the rush and tap again to aim a punt, extra point or field goal. Defenders can block a late kick.
+- Punt return blockers jam, peel back, engage and recover. A red ring follows you on punt, kickoff and interception returns.
+- The running back follows the blue wheel path. Receivers turn through cuts more reliably, corners play tighter on short conversion downs, and the center picks up inside pressure on passes.
+- Incompletions bounce after the whistle. A dive gesture deep behind the line as QB or on a kickoff in your own end zone takes a knee.
+
 ## 0.17.0
 
 ### Team selection, returns and pass coverage

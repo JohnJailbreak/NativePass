@@ -63,7 +63,7 @@ enum OfflineChecks {
         cross.change(3); precondition(abs(cross.vector(left:true).y-1) < 0.001)
         var fg = SpecialTeams(punt:false,yard:75,skill:8,strength:9,difficulty:1)
         precondition(fg.phase == .power)
-        for _ in 0..<56 { fg.tick() }
+        for _ in 0..<35 { fg.tick() }
         precondition(fg.power >= 50)
         fg.tap(); precondition(fg.phase == .direction); fg.tap()
         var windy = fg
@@ -80,21 +80,21 @@ enum OfflineChecks {
         match.series(75); match.resolveKick(fg)
         precondition(match.side == 1 && match.stage == .receive && match.score == [3,0])
         var low = SpecialTeams(punt:false,yard:58,skill:8,strength:4,difficulty:1)
-        for _ in 0..<67 { low.tick() }
+        for _ in 0..<46 { low.tick() }
         precondition(low.power == 0)
         low.tap(); precondition(low.phase == .snap)
         for _ in 0..<300 { low.tick() }
         precondition(low.outcome == .short)
         for strength in 1...10 {
             var p = SpecialTeams(punt:true,yard:20,skill:10,strength:strength,difficulty:1)
-            p.tap(.zero); precondition(p.phase == .coverage)
-            let choice = p.coverage[strength%3]
-            p.tap(choice); precondition(p.phase == .direction && p.selected == strength%3)
-            p.tap(); precondition(p.phase == .power)
-            for _ in 0..<51 { p.tick() }
+            precondition(p.phase == .power)
+            for _ in 0..<39 { p.tick() }
             precondition(p.power == 55)
+            p.tap(); precondition(p.phase == .direction)
             p.tap()
             for _ in 0..<39 { p.tick() }
+            p.tap(p.coverage[strength%3])
+            precondition(p.selected == strength%3)
             let expected = 35+Double(strength-1)*20/9
             precondition(abs((p.landing.x-p.line)/20-expected) < 0.01)
             var duration = 0
@@ -108,6 +108,46 @@ enum OfflineChecks {
         precondition(punt.outcome == .touchback)
         match.series(53); match.resolveKick(punt)
         precondition(match.side == 0 && match.ball == 20 && match.downs == 1)
+        for kind in 0...2 {
+            var slow = SpecialTeams(punt:kind == 2,yard:kind == 2 ? 35:83,skill:7,strength:7,difficulty:1,pat:kind == 1)
+            slow.power = 53; slow.holdingPower = true; slow.tap()
+            let before = slow.unit
+            for _ in 0..<60 { slow.tick() }
+            precondition(slow.liveTicks == 0 && slow.unit == before)
+            slow.holdingPower = false
+            for _ in 0..<16 { slow.tick() }
+            precondition(slow.phase == .direction && slow.unit[11].x < before[11].x)
+            var quick = slow
+            quick.aim = 0; quick.tap()
+            for _ in 0..<30 { quick.tick() }
+            precondition(quick.phase == .flight)
+            for _ in 0..<500 { slow.tick() }
+            precondition(slow.outcome == .blocked,"No pressure on kick "+String(kind))
+        }
+        let visitors = DepthChart(Campus.roster(141)), home = DepthChart(Campus.roster(35))
+        for unit in [home.puntUnit(receiving:false),visitors.puntUnit(receiving:true)] {
+            let ids = unit.compactMap { $0?.id }
+            precondition(unit.count == 11 && Set(ids).count == ids.count)
+        }
+        var returns = [Double]()
+        for leg in 1...10 {
+            var k = SpecialTeams(punt:true,yard:28,skill:8,strength:leg,difficulty:1,cpu:true)
+            k.assignKickers(home,visitors)
+            var engaged = false
+            for _ in 0..<320 {
+                let pr = k.returner
+                k.tick()
+                precondition((pr-k.returner).length < 3,"Punt returner jumped to the catch")
+                if k.partner.contains(where:{ $0 >= 0 }) { engaged = true }
+                if k.phase == .returning { break }
+            }
+            precondition(k.phase == .returning && engaged && k.returner == k.ball)
+            let caught = k.returner.x
+            for _ in 0..<730 where k.phase == .returning { k.tick() }
+            precondition(k.phase == .done && k.returner.x < caught)
+            returns.append((caught-k.returner.x)/20)
+        }
+        print("Straight punt return yards for ten leg ratings",returns.map { Int($0.rounded()) })
         print("Special teams timing, aim, flight, coverage, returns and scoring passed")
     }
     static func kickoffChecks() throws {
@@ -198,7 +238,7 @@ enum OfflineChecks {
         var punt = SpecialTeams(punt:true,yard:33,skill:10,strength:6,difficulty:1)
         for _ in 0..<3600 { punt.tick() }
         precondition(punt.liveTicks == 0)
-        punt.tap(punt.coverage[0]); punt.tap(); punt.tap()
+        punt.tap(); punt.tap()
         for _ in 0..<1200 { punt.tick() }
         var puntMatch = Match()
         puntMatch.series(33); puntMatch.resolveKick(punt)
@@ -606,14 +646,19 @@ enum OfflineChecks {
                 for _ in 0..<frames { swipe.advance(1/Double(hz)) }
                 swipe.advance(Double(duration)/60-Double(frames)/Double(hz))
                 let travel = (swipe.coverage[2].pos.x-origin)*dir/20
-                precondition(swipe.coast == 0 && abs(travel - (dir < 0 ? 3.015385214 : 2.231962648)) < 1e-6)
+                precondition(swipe.coast == 0)
+                if swipe.centerMark == 2 {
+                    precondition(dir < 0 && travel > 0 && travel < 3.015386 && swipe.blocked(2))
+                } else {
+                    precondition(abs(travel - (dir < 0 ? 3.015385214 : 2.231962648)) < 1e-6)
+                }
                 var run = field
                 let start = run.coverage[2].pos
                 run.snapCPU(run:false,release:180); run.control(Point(160*dir,0),floated:true)
                 for _ in 0..<hz { run.advance(1/Double(hz)) }
                 trajectories.append((run.coverage[2].pos.x-start.x)*dir/20)
             }
-            precondition(trajectories[0] > 2 && trajectories[0] < 7 && Set(trajectories).count == 1)
+            precondition(trajectories[0] > (dir < 0 ? 0:2) && trajectories[0] < 7 && Set(trajectories).count == 1)
             print("Rated MLB 1s, 30/60/120 Hz, direction",dir,trajectories)
         }
         print("Role depth, old JSON, new save round trip, eligibility, reserve XP and individual snap ratings passed")
@@ -626,13 +671,18 @@ enum OfflineChecks {
             precondition(kick.rushers.count == 6 && kick.safeties.count == 2 && kick.jammers.count == 2)
             precondition(kick.protection.count == 7 && kick.pursuit.count+kick.coverage.count == 11)
             let start = kick
-            kick.tap(kick.coverage[1]); kick.tap(); kick.power = 40; kick.tap()
+            kick.power = 40; kick.tap(); kick.tap()
             for _ in 0..<18 { kick.tick() }
             precondition(kick.coverage[0].x > start.coverage[0].x && kick.rushers[5].x < start.rushers[5].x)
             for _ in 0..<100 { kick.tick() }
             precondition(kick.phase == .flight && kick.flightAge == 79)
             precondition(kick.pursuit[0].x > kick.kicker.x && kick.returner.y == kick.center)
-            precondition(kick.safeties[0].x > start.safeties[0].x && kick.jammers[0].x > start.jammers[0].x)
+            precondition(kick.safeties[0].x > start.safeties[0].x)
+            // A jammer can still be wrestling a gunner or be on the turf.
+            precondition(kick.jammers[0] != start.jammers[0])
+            for i in kick.partner.indices where kick.partner[i] >= 0 {
+                precondition(kick.partner[kick.partner[i]] == i && kick.down[i] == 0)
+            }
             for _ in 0..<1000 { kick.tick() }
             precondition(kick.outcome != nil && kick.flightAge > 200)
             var fg = SpecialTeams(punt:false,yard:87,skill:3,strength:9,difficulty:1,cpu:true,hash:hash)
@@ -800,6 +850,8 @@ enum OfflineChecks {
         c.quarter = 1
         precondition(c.coverage(roll:0.349,rotate:1) == 0 && c.coverage(roll:0.35,rotate:1) == 1)
         c.quarter = 2
+        precondition(c.coverage(roll:0.99) == 3)
+        c.need = 10
         precondition(c.coverage(roll:0.99) == 4)
         c.seconds = 61; precondition(c.coverage(roll:0.99) == 3)
         c = PlayContext()
@@ -1225,7 +1277,7 @@ enum OfflineChecks {
         for sign in [-1.0,1.0] {
             for spot in [27,47,83] {
                 var k = SpecialTeams(punt:true,yard:spot,skill:10,strength:10,difficulty:1)
-                k.tap(k.coverage[0]); k.aim = -sign*(spot == 47 ? 99:225); k.tap(); k.power = 55; k.tap()
+                k.power = 55; k.tap(); k.aim = -sign*(spot == 47 ? 99:225); k.tap()
                 var previous = k.ball
                 for _ in 0..<310 where k.phase != .done {
                     previous = k.ball; k.tick()
@@ -1372,6 +1424,20 @@ enum OfflineChecks {
             medians.append(median)
         }
         precondition(medians == medians.sorted(by:>))
+        var manual = [Int]()
+        for level in 0...3 {
+            var times = [Int]()
+            for formation in Playbook.formations.indices {
+                var p = PassingDrill(live:true,yard:32,contest:true,difficulty:3-level,scheme:0,formation:formation)
+                p.dress(offense:offense,defense:defense,cpuOffense:true,cpuDefense:false,difficulty:level)
+                p.select(2); p.snapCPU(run:false); p.control(Point(-45,0))
+                p.advance(10)
+                precondition(p.result == .sack && p.ticks > 60)
+                times.append(p.ticks)
+            }
+            manual.append(times.sorted()[5])
+        }
+        print("Held CPU quarterback against a manual inside rush, medians in ticks",manual)
         print("Kickoff cards, extended routes, stride and high catches passed. Held QB medians in ticks",medians)
     }
     static func checkCarrierAndCoverage() {
@@ -1524,7 +1590,69 @@ enum OfflineChecks {
         print("NFL exhibition cycle, 8 divisions, 32 clubs, 768 players, 186 uniforms and unit ratings passed")
     }
 
+    static func practiceChecks() {
+        let play = PassingDrill(live:true,yard:32,contest:true,scheme:2)
+        var qb = play
+        qb.touchDown(.zero); qb.drag(Point(-55,0)); qb.drag(.zero); qb.lift(.zero)
+        precondition(qb.canKneel)
+        qb.moveRunner(Point(40,0))
+        precondition(qb.tookKnee && qb.result == .keeper && qb.exactGain < 0 && !qb.diving)
+        var game = Match(); game.series(32); game.resolve(qb)
+        precondition(game.stats[0].sacks == 0 && game.stats[1].sacks == 0)
+        var kick = play
+        kick.receiveKick(strength:7,skill:7,power:39,aim:0)
+        for _ in 0..<500 where kick.phase == .inFlight { kick.advance(1.0/60) }
+        precondition(kick.canKneel)
+        kick.moveRunner(Point(40,0))
+        precondition(kick.tookKnee && kick.result == .touchback)
+        var pick = play
+        pick.practiceInterception()
+        precondition(pick.phase == .running && pick.interceptor == 3 && !pick.canKneel)
+        var miss = play
+        miss.practiceMiss(); miss.advance(2)
+        precondition(miss.result == .miss && miss.phase == .dead)
+        let air = miss.deadPass(at:12)!
+        precondition(air.height > 1 && miss.deadPass(at:12)!.ground == air.ground)
+        precondition(miss.deadPass(at:100)!.height == 1 && qb.deadPass(at:10) == nil)
+        var blitz = PassingDrill(live:true,yard:32,contest:true,scheme:0)
+        blitz.dress(offense:DepthChart(Campus.roster(141)),defense:DepthChart(Campus.roster(35)),
+                    cpuOffense:true,cpuDefense:false,difficulty:1)
+        blitz.select(2); blitz.snapCPU(run:false,release:180); blitz.control(Point(-32,0))
+        blitz.advance(0.8)
+        precondition(blitz.centerMark == 2 && blitz.blocked(2) && blitz.phase == .aiming)
+        let concept = PassingDrill.playNames.firstIndex(of:"Post wheel")!
+        for flip in [false,true] {
+            for formation in Playbook.formations.indices {
+                let wheel = PassingDrill(concept:concept,live:true,yard:32,contest:true,formation:formation,flipped:flip)
+                let route = wheel.routes[4]
+                precondition(route.name == "wheel" && route.points.count == 4)
+                var back = wheel.receivers[4]
+                for _ in 0..<155 { back.follow(route,acceleration:0.14) }
+                precondition(back.waypoint >= 3 && abs(back.pos.y-route.points[2].y) < 18)
+                for scheme in 0...4 {
+                    var short = PassingDrill(concept:concept,live:true,yard:78,contest:true,scheme:scheme,
+                                            formation:formation,flipped:flip,shortYardage:true)
+                    short.touchDown(.zero); short.drag(Point(-55,0))
+                    for i in 0..<2 {
+                        let r = short.assignments.primary[i]
+                        precondition(r >= 0 && short.coverage[i].pos.x-short.scrimmage <= 44)
+                    }
+                    short.advance(0.55)
+                    for i in 0..<2 {
+                        let r = short.assignments.primary[i]
+                        let gap = short.coverage[i].pos.x-short.receivers[r].pos.x
+                        precondition(gap < 75,"Outside cushion "+String(gap))
+                    }
+                }
+            }
+        }
+        let late = PlayContext(down:4,need:2,yard:78,quarter:2,seconds:40)
+        precondition(late.coverage(roll:0.999) != 4)
+        print("Practice interception, kneels, rebound, inside blitz, 20 wheels and 100 short-yardage shells passed")
+    }
     static func main() throws {
+        practiceChecks()
+        specialTeams()
         checkNFL()
         checkCarrierAndCoverage()
         checkPuntAndCoach()
@@ -1539,7 +1667,7 @@ enum OfflineChecks {
         try rotationChecks(); coverageUnitChecks()
         try gameplayChecks(); exhibition()
         liveChecks()
-        checkBallSkills(); specialTeams(); try kickoffChecks()
+        checkBallSkills(); try kickoffChecks()
         try returnSelection(); sidelinePunts()
         precondition(CGFont(CGDataProvider(data:Pack.operatorFont as CFData)!) != nil)
         for data in [Pack.cover,Pack.marks] {
@@ -1565,6 +1693,14 @@ enum OfflineChecks {
                         precondition(snap.routes.count == 5 && snap.coverage.count == 7)
                         for route in snap.routes {
                             precondition(route.points.count >= 2)
+                            if yard == 50 {
+                                var receiver = Runner(route.points[0])
+                                for _ in 0..<900 {
+                                    receiver.follow(route,acceleration:0.14)
+                                    if receiver.waypoint == route.points.count { break }
+                                }
+                                precondition(receiver.waypoint == route.points.count,route.name+" in formation "+String(formation))
+                            }
                             precondition(route.points.allSatisfy { (100...2500).contains($0.x) && (72...408).contains($0.y) })
                         }
                         layouts += 1

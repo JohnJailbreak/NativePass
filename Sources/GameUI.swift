@@ -348,6 +348,114 @@ final class PulseMeter: UIView {
     }
 }
 
+enum FieldTest: String, CaseIterable {
+    case wheel = "RB WHEEL", short = "4TH & 2", pass = "PROTECTION"
+    case blitz = "RUSH THE QB", pick = "PICK RETURN", bounce = "INCOMPLETE"
+    case pat = "EXTRA POINT", fieldGoal = "FIELD GOAL", punt = "PUNT"
+    case returnPunt = "PUNT RETURN", qb = "QB KNEEL", receive = "KICK KNEEL"
+    case quarter = "QUARTER CARD"
+
+    var hint: String {
+        switch self {
+        case .wheel: return "HOLD A PASS TO WATCH THE TURN"
+        case .short: return "TEST THE OUTSIDE RECEIVER"
+        case .pass: return "HOLD A PASS AGAINST THE BLITZ"
+        case .blitz: return "PICK A DEFENDER AND RUSH"
+        case .pick: return "STEER THE RED RETURNER"
+        case .bounce: return "WATCH THE BOUNCE AFTER THE WHISTLE"
+        case .pat, .fieldGoal, .punt: return "TAP POWER THEN AIM  ·  WAIT TO TEST A BLOCK"
+        case .returnPunt: return "TAP TO START  ·  STEER AFTER THE CATCH"
+        case .qb: return "DIVE BEFORE REACHING THE LINE"
+        case .receive: return "DIVE BEFORE LEAVING THE END ZONE"
+        case .quarter: return "TAP ANYWHERE"
+        }
+    }
+}
+
+extension Desk {
+    @objc func holdForPractice(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began, press.view?.superview === board else { return }
+        openFieldTests()
+    }
+
+    // Preserve an unsaved exhibition setup too. No practice transition
+    // should enter advance(), resolve a drive, or write a program slot.
+    func openFieldTests() {
+        guard restoreField == nil else { return }
+        let setup = (match,teams,kits,humans,rosters,stadiumID,ballKind)
+        let play = (concept,calls,coverage,disguise,defensive,passed,stopAtWhistle)
+        restoreField = { [weak self] in
+            guard let self else { return }
+            (self.match,self.teams,self.kits,self.humans,self.rosters,self.stadiumID,self.ballKind) = setup
+            (self.concept,self.calls,self.coverage,self.disguise,self.defensive,self.passed,self.stopAtWhistle) = play
+        }
+        teams = [141,35]; kits = [1,0]; stadiumID = 1; ballKind = 0
+        rosters = teams.map { Campus.roster($0) }
+        linked = false; drill = false
+        scene.art = uniforms()
+        scene.stadium(Campus.team(teams[1]),weather:0,visitors:Campus.team(teams[0]))
+        fieldTests()
+    }
+    func fieldTests() {
+        fieldTest = nil; kickState = nil; resumeMessage = nil
+        scene.home(); screen()
+        header("PRACTICE FIELD") {
+            self.restoreField?(); self.restoreField = nil
+            self.home(3)
+        }
+        for (index,test) in FieldTest.allCases.enumerated() {
+            let col = CGFloat(index%3), row = CGFloat(index/3)
+            let x = test == .quarter ? 167:15+col*152, y = 52+row*41
+            let button = key(test.rawValue,box(x,y,146,34),test == .quarter ? sand:nil,9) {
+                self.runFieldTest(test)
+            }
+            button.accessibilityHint = test.hint
+        }
+        text("ONE PLAY  ·  RETRY ANYTIME  ·  NO SAVE",box(30,27,420,18),8,dim)
+    }
+    private func fieldControls() {
+        guard let test = fieldTest else { return }
+        key("DRILLS",box(8,3,70,24),0x101e32,8) { self.fieldTests() }
+        key("RETRY",box(402,3,70,24),0x101e32,8) { self.runFieldTest(test) }
+        // Reserve the top for the meter on kicks. On scrimmage plays the
+        // bottom edge can contain the near receiver and the route arrow.
+        let meter = test == .fieldGoal || test == .pat || test == .punt
+        let hint = panel(box(86,meter ? 222:34,308,18),0,0.76)
+        hint.isUserInteractionEnabled = false
+        text(test.hint,box(4,1,300,16),8,white,hint)
+    }
+    func runFieldTest(_ test: FieldTest) {
+        guard restoreField != nil else { return }
+        fieldTest = test; kickState = nil; resumeMessage = nil
+        timer?.invalidate(); timer = nil
+        match = Match(minutes:2,receive:0)
+        match.series(test == .short ? 78:32)
+        defensive = test == .blitz || test == .pick
+        if defensive || test == .returnPunt { match.side = 1 }
+        humans = [true,false]
+        calls = 0; coverage = 0; disguise = -1; passed = false; stopAtWhistle = false
+        GameDiagnostics.shared.event("PRACTICE",test.rawValue)
+        switch test {
+        case .quarter:
+            match.quarter = 2
+            possession(0,1)
+        case .pat, .fieldGoal:
+            match.series(test == .pat ? 97:74)
+            if test == .pat { match.stage = .conversion }
+            kick(false)
+        case .punt, .returnPunt:
+            match.downs = 4
+            kick(true,cpu:test == .returnPunt)
+        default:
+            if test == .short { match.downs = 4; match.line = match.ball+2; match.quarter = 2; match.clock = 40 }
+            let name = test == .wheel ? "Post wheel":"Slant wheel"
+            concept = PassingDrill.playNames.firstIndex(of:name) ?? 0
+            snap(returning:test == .receive,change:false)
+        }
+        if test == .quarter || kickState != nil { fieldControls() }
+    }
+}
+
 extension Desk {
     func clearPulse() {
         pulseTraceKey = -1
@@ -574,6 +682,7 @@ extension Desk {
         },for:.touchUpInside)
         board.addSubview(start)
         kickArt(start,label)
+        continueArea { [weak start] in start?.sendActions(for:.touchUpInside) }
     }
     private func kickArt(_ button: UIButton,_ caption: String,_ sprite: String = "fieldgoalbtn",_ frame: Int = 0) {
         button.layer.borderWidth = 0; button.backgroundColor = .clear
@@ -594,7 +703,7 @@ extension Desk {
             self.timer?.invalidate(); self.timer = nil
             action()
         }
-        continueArea(immediate:true,proceed)
+        continueArea(proceed)
         pauseControl { [weak self] in
             guard let self, !finished else { return }
             finished = true
@@ -679,7 +788,7 @@ extension Desk {
             text(Campus.team(teams[old]).name.uppercased(),box(16,33,448,30),16,gold)
             text(match.score[old] > prev[old] ? "SCORE  +\(match.score[old]-prev[old])":"GAME UPDATE",box(20,73,440,23),12)
             for (i,line) in match.log.prefix(4).enumerated() { text(line,box(20,104+CGFloat(i)*19,440,18),8,dim) }
-            key("CONTINUE",box(158,192,164,31),sand) { self.advance() }
+            continueArea { self.advance() }
             scoreBug(); return
         }
         if !cpu, let decision = match.kickChoice {
@@ -723,7 +832,10 @@ extension Desk {
             calls = 3; stagePage(1300)
             let title = quarter > 4 ? "Overtime" : "End of "+["1st","2nd","3rd","4th"][quarter-1]+" quarter"
             banner(title)
-            pitchButton("Continue",box(192,180,96,32)) { self.possession(side,self.match.quarter) }
+            continueArea {
+                if self.fieldTest == .quarter { self.fieldTests() }
+                else { self.possession(side,self.match.quarter) }
+            }
         } else if side != match.side && match.stage == .scrimmage {
             calls = 3; stagePage(300+match.exactBall*20)
             let school = Campus.team(teams[match.side])
@@ -736,13 +848,11 @@ extension Desk {
             }
         } else { advance() }
     }
-    func continueArea(immediate: Bool = false,_ action: @escaping ()->Void) {
-        blockedUntil = CACurrentMediaTime()+(immediate ? 0:0.24)
+    func continueArea(_ action: @escaping ()->Void) {
         let area = UIButton(frame:board.convert(view.bounds,from:view))
         area.accessibilityLabel = "Continue"
         area.addAction(UIAction { [weak self,weak area] _ in
-            guard let self, let area, area.superview === self.board, area.isEnabled,
-                  CACurrentMediaTime() >= self.blockedUntil else { return }
+            guard let self, let area, area.superview === self.board, area.isEnabled else { return }
             area.isEnabled = false
             action()
         },for:.touchUpInside)
@@ -754,7 +864,7 @@ extension Desk {
             concept = Playbook.choose(down:match.downs,need:match.distance,yard:match.ball,avoiding:concept,
                                       calls:defensive ? context.calls:CoverageHistory(),level:prefs.difficulty)
         }
-        let formation = change ? Int.random(in:0..<10):scene.result.formation
+        let formation = fieldTest != nil ? 0:(change ? Int.random(in:0..<10):scene.result.formation)
         let side = match.side
         let offense = DepthChart(rosters[side]), defense = DepthChart(rosters[1-side])
         let ratings = offense.starters[0].traits
@@ -767,22 +877,40 @@ extension Desk {
         if defensive && change {
             coverage = context.coverage()
         }
-        let pattern = defensive ? coverage:context.coverage()
+        let pattern: Int
+        if defensive { pattern = coverage }
+        else if fieldTest == .pass { pattern = 0 }
+        else if fieldTest == .short { pattern = 4 }
+        else if fieldTest != nil { pattern = 2 }
+        else { pattern = context.coverage() }
         var model = PassingDrill(concept:concept,strength:ratings[1],live:true,extended:prefs.extended,
                                  yard:match.ball,contest:true,difficulty:difficulty,scheme:pattern,showing:defensive ? disguise:-1,
                                  accuracy:ratings[0],speed:pace,edge:edge,formation:formation,flipped:match.downs%2==0,hash:match.hashOffset ?? 0,
-                                 fraction:match.spotFraction ?? 0)
+                                 fraction:match.spotFraction ?? 0,shortYardage:match.downs >= 3 && match.distance <= 3)
         model.dress(offense:offense,defense:defense,cpuOffense:!humans[side],
                     cpuDefense:!humans[1-side],difficulty:prefs.difficulty)
         if returning {
             model.dressKickoff(offense,defense)
             let leg = defense.starters[22].traits
-            model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
-                              aim:Int.random(in:-100...100)-9,edge:edge,reversed:leftward)
+            if fieldTest == .receive {
+                model.receiveKick(strength:7,skill:7,power:39,aim:0,reversed:leftward)
+                for _ in 0..<500 where model.phase == .inFlight { model.advance(1.0/60) }
+            } else {
+                model.receiveKick(strength:leg[1],skill:leg[0],power:Int.random(in:39...55),
+                                  aim:Int.random(in:-100...100)-9,edge:edge,reversed:leftward)
+            }
+        }
+        switch fieldTest {
+        case .pick: model.practiceInterception()
+        case .bounce: model.practiceMiss()
+        case .qb:
+            model.touchDown(.zero); model.drag(Point(-55,0)); model.drag(.zero); model.lift(.zero)
+        default: break
         }
         passed = false; stopAtWhistle = false
         scene.leftward = leftward
-        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context)
+        scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context,forcePass:fieldTest == .blitz)
+        if fieldTest != nil { scene.waitForRunner() }
         GameDiagnostics.shared.event("LINEUP","side=\(side) edge=\(edge) coverage=\(pattern) disguise=\(disguise) " +
             "arm=\(ratings[1]) accuracy=\(ratings[0]) speed=\(pace) \(match.diagnosticState)")
         liveHUD()
@@ -906,7 +1034,7 @@ extension Desk {
         let short = String(words.first?.prefix(1) ?? "")+"."+String(words.last ?? "")
         let value = short+" "+detail
         if playerLabel == nil {
-            let row = panel(box(274-scene.size.width/2,15,270,18),0,0)
+            let row = panel(box(fieldTest == nil ? 274-scene.size.width/2:96,15,270,18),0,0)
             row.isUserInteractionEnabled = false
             let stat = text(value,box(1,1,253,17),8,white,row,.left)
             stat.layer.shadowOpacity = 1; stat.layer.shadowColor = rgba(Campus.team(teams[who]).color).cgColor
@@ -934,7 +1062,7 @@ extension Desk {
 
     private func clockControl() {
         let side = defensive ? 1-match.side:match.side
-        guard !drill, !stopAtWhistle, clockButton == nil, humans[side], !match.ot,
+        guard fieldTest == nil, !drill, !stopAtWhistle, clockButton == nil, humans[side], !match.ot,
               match.stage == .scrimmage, !scene.result.returning, scene.result.interceptor == nil,
               match.timeouts[side] > 0, match.clock > scene.elapsed else { return }
         let b = UIButton(frame:box(leftward ? 384-clockInset:clockInset,48,96,32))
@@ -1056,7 +1184,7 @@ extension Desk {
         pitch.preferredFramesPerSecond = 60
         scene.cameraZoom = prefs.cameraZoom == true
         scene.timeScale = prefs.slow ? 0.73:1
-        pauseControl()
+        if fieldTest == nil { pauseControl() }
         if drill { return }
         followCrowd()
         scoreBug()
@@ -1079,6 +1207,7 @@ extension Desk {
             }
         } else if scene.result.interceptor != nil { turnoverControls(scene.result) }
         else if defensive { switchControl() }
+        fieldControls()
         timer = Timer.scheduledTimer(withTimeInterval:0.045,repeats:true) { [weak self] _ in self?.watchPlay() }
     }
     private var defensiveInset: CGFloat {
@@ -1212,6 +1341,14 @@ extension Desk {
         screen(navy,field:true); pitch.isUserInteractionEnabled = false
         followCrowd()
         let p = scene.result, side = match.side
+        if let test = fieldTest {
+            whistleMessage(p)
+            if !p.tookKnee && (p.result == .keeper || p.result == .complete) { resultStrip(String(p.gained)+" YD") }
+            scoreBug()
+            continueArea { self.runFieldTest(test) }
+            fieldControls()
+            return
+        }
         let running = match.canStopClock(after:p)
         if !humans[side] && match.wantsTimeout(after:p) { takeTimeout(side) }
         let whistle = max(0,match.clock-p.clockSeconds)
@@ -1309,6 +1446,7 @@ extension Desk {
     }
 
     func pausePage() {
+        if fieldTest != nil { fieldTests(); return }
         GameDiagnostics.shared.event("PAUSE","playing=\(playing) replay=\(scene.replaying) tick=\(scene.result.ticks) \(match.diagnosticState)")
         if playing { Audio.shared.cue("timeout",0.35) }
         scene.pauseGame()
@@ -1403,17 +1541,17 @@ extension Desk {
         let skills = team.starters[punter ? 23:22].traits
         var state = SpecialTeams(punt:punt,yard:match.ball,skill:skills[0],strength:skills[1],
                                  difficulty:prefs.difficulty,cpu:cpu,hash:match.hashOffset ?? 0,
-                                 fraction:match.spotFraction ?? 0)
+                                 fraction:match.spotFraction ?? 0,pat:!punt && match.stage == .conversion)
+        state.assignKickers(team,DepthChart(rosters[1-match.side]))
         if punt {
-            state.assignKickers(team,DepthChart(rosters[1-match.side]))
             if cpu { state.awaitPunt(Campus.team(teams[match.side]).name) }
         }
         if !punt, let wind = match.wind { state.wind = wind; state.leftward = leftward }
         stagePage(state.line)
         kickState = state
         GameDiagnostics.shared.event("KICK","start punt=\(punt) cpu=\(cpu) left=\(leftward) wind=\(state.wind.speed),\(state.wind.direction) \(match.diagnosticState)")
-        if !cpu && !punt {
-            windPanel(kicking:true)
+        if !cpu && !punt { windPanel(kicking:true) }
+        if !cpu && !punt && fieldTest == nil {
             let pat = match.stage == .conversion
             let back = pitchButton("",box(leftward ? 8:376,68,96,32)) {
                 guard self.kickState?.phase == .power else { return }
@@ -1473,7 +1611,11 @@ extension Desk {
         timer?.invalidate(); timer = nil; layer.isUserInteractionEnabled = false
         if !k.punt { Audio.shared.cue(k.outcome == .good ? "audience_fg":"audience_dis",0.55) }
         let side = match.side, quarter = match.quarter
-        if k.outcome != .tackled { resultStrip(k.resultText) }
+        if k.outcome != .tackled || fieldTest != nil { resultStrip(k.resultText) }
+        if let test = fieldTest {
+            continueArea { self.runFieldTest(test) }
+            return
+        }
         let finish: () -> Void = { [weak self] in
             guard let self, self.kickState != nil else { return }
             let previous = self.match
@@ -1540,7 +1682,12 @@ extension Desk {
         }
         if play.outOfBounds { resultStrip("OUT OF BOUNDS"); return }
         switch play.result {
-        case .miss, .breakup: resultStrip("INCOMPLETE")
+        case .keeper where play.tookKnee: resultStrip("QB KNEEL")
+        case .miss, .breakup:
+            let message = resultStrip("INCOMPLETE")
+            // Keep the rebound visible near the bottom sideline, including
+            // normal games with the camera at its widest setting.
+            if play.ballSpot.y < 205 { message.frame.origin.y = 58 }
         case .out, .kickOut: resultStrip("OUT OF BOUNDS")
         case .sack: resultStrip("SACKED!",color:0xff0000,flash:true)
         case .pick:
@@ -1667,7 +1814,33 @@ extension Desk {
                 }
             }
             grab("01-title"); self.home(); grab("02-home")
-            tap("EXTRAS"); grab("69-extras"); tap("Export Debug Log"); grab("70-debug-log")
+            tap("EXTRAS"); grab("69-extras")
+            let debug = self.board.subviews.first { $0.accessibilityLabel == "Export Debug Log" }!
+            precondition(debug.gestureRecognizers?.contains { $0 is UILongPressGestureRecognizer } == true)
+            let savedTeams = self.teams, savedBall = self.match.ball
+            self.openFieldTests(); grab("110-practice")
+            let choices = self.board.subviews.compactMap { $0 as? UIButton }
+            for (i,b) in choices.enumerated() {
+                precondition(choices.prefix(i).allSatisfy { !$0.frame.intersects(b.frame) })
+            }
+            for test in FieldTest.allCases {
+                tap(test.rawValue)
+                precondition(self.fieldTest == test && self.inGame)
+                if test == .quarter {
+                    let edge = self.board.convert(CGPoint(x:3,y:100),from:self.view)
+                    precondition(self.board.hitTest(edge,with:nil)?.accessibilityLabel == "Continue")
+                    tap("Continue")
+                } else {
+                    tap("RETRY")
+                    if test == .qb || test == .receive { precondition(self.scene.result.canKneel) }
+                    if test == .pick { precondition(self.scene.result.interceptor != nil) }
+                    tap("DRILLS")
+                }
+                precondition(self.fieldTest == nil && self.kickState == nil)
+            }
+            tap("arrow.left")
+            precondition(self.restoreField == nil && self.teams == savedTeams && self.match.ball == savedBall)
+            tap("Export Debug Log"); grab("70-debug-log")
             let cancelled = try! self.prepareDebugLog(), cancelledFile = self.logFile!
             precondition(FileManager.default.fileExists(atPath:cancelledFile.path))
             self.documentPickerWasCancelled(cancelled)
@@ -2141,8 +2314,7 @@ extension Desk {
                         self.match.series(28); self.match.broadcast = .espn; self.kick(true)
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
                             grab("12-punt")
-                            let selection = self.kickState!.coverage[1]
-                            self.kickState!.tap(selection)
+                            self.kickState?.power = 41; self.kickState?.tap()
                             precondition(self.kickState?.phase == .direction)
                             self.timer?.invalidate()
                             self.kickState?.aim = 56
@@ -2152,7 +2324,7 @@ extension Desk {
                             // corresponding players. Give both layers a render pass.
                             DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
                                 grab("39-punt-aim")
-                                self.kickState?.tap(); self.kickState?.power = 41; self.kickState?.tap()
+                                self.kickState?.tap()
                                 for _ in 0..<109 { self.kickState!.tick() }
                                 self.scene.specialFrame(self.kickState!)
                                 self.kickView?.setNeedsDisplay()
@@ -2297,7 +2469,30 @@ extension Desk {
                     }
                 }
             }
-            self.checkNFL(tap,grab) { referenceScreens { returnScreens() } }
+            func practiceScreens(_ n: Int = 0) {
+                let tests: [FieldTest] = [.wheel,.short,.pick,.pat,.punt,.quarter,.bounce,.receive]
+                guard n < tests.count else {
+                    self.fieldTests(); tap("arrow.left")
+                    self.checkNFL(tap,grab) { referenceScreens { returnScreens() } }
+                    return
+                }
+                let test = tests[n]
+                self.runFieldTest(test)
+                if var kick = self.kickState {
+                    self.timer?.invalidate()
+                    kick.power = 53; kick.tap()
+                    for _ in 0..<32 { kick.tick() }
+                    precondition(kick.phase == .direction && kick.unit[11].x < kick.line+20)
+                    self.kickState = kick; self.scene.specialFrame(kick)
+                    self.kickView?.setNeedsDisplay()
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+(test == .bounce ? 0.55:0.28)) {
+                    grab(String(111+n)+"-"+test.rawValue.lowercased().replacingOccurrences(of:" ",with:"-"))
+                    practiceScreens(n+1)
+                }
+            }
+            self.openFieldTests()
+            practiceScreens()
             func kickoffChecks() {
                 self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
                 self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false
@@ -2392,6 +2587,7 @@ final class KickLayer: UIView {
         guard let k = desk.kickState, !k.cpu || k.phase == .returning else { return }
         finger = touch; origin = touch.location(in:self)
         anchor = .zero; previous = k.heading; began = touch.timestamp; travel = 0
+        if k.phase == .power { desk.kickState?.holdingPower = true }
         desk.kickState?.tap(p)
         if let k = desk.kickState {
             GameDiagnostics.shared.event("INPUT","kick tick=\(k.ticks) phase=\(k.phase) power=\(k.power) aim=\(k.aim) selected=\(k.selected)")
@@ -2410,6 +2606,7 @@ final class KickLayer: UIView {
         } else { desk.kickState?.manual = v }
     }
     private func clear() {
+        host?.kickState?.holdingPower = false
         host?.kickState?.manual = .zero; origin = nil; finger = nil
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -2433,7 +2630,7 @@ final class KickLayer: UIView {
     override func draw(_ rect: CGRect) {
         guard let desk = host, let k = desk.kickState, let c = UIGraphicsGetCurrentContext() else { return }
         let scale = min(bounds.width/480,bounds.height/270)
-        if k.phase == .direction || (k.punt && k.phase == .power) {
+        if k.phase == .direction {
             let origin = desk.scene.kickPixel(k.kicker)
             func edge(_ offset: Double) -> CGPoint {
                 let v = Point(k.axis,-offset).unit
@@ -2469,7 +2666,7 @@ final class KickLayer: UIView {
         }
         c.translateBy(x:bounds.midX-240*scale,y:bounds.midY-135*scale)
         c.scaleBy(x:scale,y:scale)
-        if !k.cpu && (k.phase == .power || (!k.punt && k.phase == .direction)) {
+        if !k.cpu && (k.phase == .power || k.phase == .direction) {
             c.setFillColor(UIColor.black.cgColor)
             c.fill(box(112,32,256,32))
             let filled = CGFloat(min(100,k.power*2))*2.52
