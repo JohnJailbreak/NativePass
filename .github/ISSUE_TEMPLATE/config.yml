@@ -6,6 +6,6 @@ contact_links:
   - name: Suggest a feature
     url: https://github.com/JohnJailbreak/OpenBowl/discussions/categories/ideas
     about: Share an idea or discuss a gameplay change.
-  - name: Report a security problem privately
-    url: https://github.com/JohnJailbreak/OpenBowl/security/advisories/new
-    about: Send sensitive reports directly to the maintainer.
+  - name: Show what you made
+    url: https://github.com/JohnJailbreak/OpenBowl/discussions/categories/show-and-tell
+    about: Share a fork, tool or design with the OpenBowl community.
