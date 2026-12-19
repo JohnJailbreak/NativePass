@@ -339,14 +339,14 @@ extension Desk {
         button(10,232,"") { self.exhibition() }.accessibilityLabel = "arrow.left"
     }
     func options(_ back: @escaping ()->Void) {
-        screen(); text("OPTIONS",box(22,4,436,24),15); symbol("arrow.left",8,3,back)
+        let c = menuPage("OPTIONS",topBack:true,back:back)
         let titles = ["QUARTER","DIFFICULTY","DEFENSE","PASS STYLE","DRAG TO RUN","KICK RETURNS","WEATHER","NAMES","REPLAYS","VIBRATION","GAME SPEED","HELP"]
         let yn = { (b: Bool) in b ? "ON":"OFF" }
-        let values = ["\(prefs.minutes) MIN",["EASY","NORMAL","HARD","EXTREME"][prefs.difficulty],yn(prefs.defense),prefs.extended ? "EXTENDED":"ORIGINAL",yn(prefs.steer),yn(prefs.returns),["CLEAR","RAIN","SNOW","NIGHT"][prefs.weather],yn(prefs.labels),prefs.replayTitle,yn(prefs.vibration),prefs.slow ? "SLOW":"NORMAL","CONTROLS"]
+        let values = ["\(prefs.minutes) MIN",["EASY","NORMAL","HARD","EXTREME"][prefs.difficulty],yn(prefs.defense),prefs.extended ? "EXTENDED":"ORIGINAL",yn(prefs.steer),yn(prefs.returns),["CLEAR","RAIN","SNOW","NIGHT"][prefs.weather],yn(prefs.labels),prefs.replayTitle.replacingOccurrences(of:"EVERY\nPLAY",with:"ALL"),yn(prefs.vibration),prefs.slow ? "SLOW":"NORMAL","CONTROLS"]
         for i in titles.indices {
-            let x = CGFloat(i/6)*224+17, y = CGFloat(i%6)*31+33
-            text(titles[i],box(x,y,110,24),8,white,nil,.left)
-            key(values[i],box(x+115,y,93,24),blue) {
+            let x = CGFloat(i/6)*224+17, y = CGFloat(i%6)*31+34
+            c.label(titles[i],x,y+8,8,white,.left,limit:109)
+            let b = c.key(values[i],box(x+115,y,93,24),0x2466a9) {
                 switch i {
                 case 0: self.prefs.minutes = self.prefs.minutes%3+1
                 case 1: self.prefs.difficulty = (self.prefs.difficulty+1)%4
@@ -363,14 +363,16 @@ extension Desk {
                 }
                 self.savePrefs(); self.options(back)
             }
+            b.accessibilityValue = values[i]
+            b.accessibilityLabel = titles[i]
         }
-        text("DRIVE DIRECTION",box(17,223,110,24),8,white,nil,.left)
-        key(["RIGHT","LEFT","BOTH"][bound(prefs.scheme,0,2)],box(132,223,93,24),blue) {
+        c.label("DRIVE DIRECTION",17,231,8,white,.left,limit:109)
+        c.key(["RIGHT","LEFT","BOTH"][bound(prefs.scheme,0,2)],box(132,223,93,24),0x2466a9) {
             self.prefs.scheme = (self.prefs.scheme+1)%3
             self.savePrefs(); self.options(back)
         }
-        text("STADIUM PULSE",box(241,223,110,24),8,white,nil,.left)
-        key(yn(prefs.stadiumPulse != false),box(356,223,93,24),blue) {
+        c.label("STADIUM PULSE",241,231,8,white,.left,limit:109)
+        c.key(yn(prefs.stadiumPulse != false),box(356,223,93,24),0x2466a9) {
             self.prefs.stadiumPulse = self.prefs.stadiumPulse == false
             self.savePrefs(); self.options(back)
         }
@@ -386,80 +388,95 @@ extension Desk {
             ["Punts, field goals and extra points","use the same taps. Tap to set power.","Release to start the rush. Tap to aim","before a defender blocks the kick.","After a punt, tap a player to pursue.","On returns, follow the red ring."],
             ["Play or simulate one week at a time.","Recruit weekly. Higher interest helps.","Host a visit at home from week five.","Train players and watch their GPA.","Upgrade facilities with coaching credits.","Use the portal before Signing Day."],
             ["Create a high school quarterback.","Play ten senior games to draw attention.","Yards, scores and accuracy raise grades.","Visit up to three colleges, one per week.","A strong game helps you earn offers.","Choose your school on Signing Day."]]
-        screen(); header("HOW TO PLAY") { if let back = back { back() } else { self.home(3) } }
-        frame(topics[page],box(27,43,426,170))
-        for (j,line) in copy[page].enumerated() { text(line,box(33,54+CGFloat(j)*25,414,20),9) }
-        key("PREV",box(100,230,80,29)) { self.guide((page+topics.count-1)%topics.count,back) }
-        text("\(page+1) / \(topics.count)",box(193,232,94,24))
-        key("NEXT",box(300,230,80,29)) { self.guide((page+1)%topics.count,back) }
+        let c = menuPage("HOW TO PLAY") { if let back { back() } else { self.home(3) } }
+        c.outline(topics[page],box(27,43,426,170))
+        for (j,line) in copy[page].enumerated() {
+            c.label(line.uppercased(),240,60+CGFloat(j)*25,9,white,limit:404)
+        }
+        c.key("PREV",box(100,230,80,29)) { self.guide((page+topics.count-1)%topics.count,back) }
+        c.label("\(page+1) / \(topics.count)",240,241)
+        c.key("NEXT",box(300,230,80,29)) { self.guide((page+1)%topics.count,back) }
     }
     func credits() {
-        screen(); header("CREDITS") { self.home(self.activeTab) }
-        frame("RBC 27",box(22,40,436,87))
-        text("OWEN C (TFM)  ·  CREATOR & PROJECT LEAD\nKEE WHI  ·  DEVELOPER\nTFM AND JJ  ·  SCOREBOARDS\nRBC 27 FIELD AND COMMUNITY ROSTER TEAMS",box(30,48,420,72),9)
-        frame("RETRO BOWL COLLEGE",box(22,144,436,71))
-        text("NEW STAR GAMES  ·  SIMON READ\nART BY @PIXELNFL  ·  MUSIC BY HEATLEY BROS\nFIVE ACES PUBLISHING AND JOHN HOLDEN",box(30,151,420,57),9)
-        text("HEISMAN 27 \(GameDiagnostics.version)  ·  UNOFFICIAL SWIFT PORT",box(54,234,412,24),8,gold)
+        let c = menuPage("CREDITS") { self.home(self.activeTab) }
+        c.outline("HEISMAN 27",box(22,45,436,68))
+        c.label("OPENBOWL",240,60,14)
+        c.label("BY @JOHNJAILBREAK",240,88,9,MenuCanvas.yellow)
+        c.outline("ACKNOWLEDGMENTS",box(22,134,436,76))
+        c.label("OWEN C · KEE WHI · TFM AND JJ",240,147)
+        c.label("FIELD AND COMMUNITY ROSTER TEAMS",240,163)
+        c.label("NEW STAR GAMES · SIMON READ · @PIXELNFL",240,179)
+        c.label("HEATLEY BROS · FIVE ACES PUBLISHING · JOHN HOLDEN",240,195)
+        c.label("HEISMAN 27 · \(GameDiagnostics.version)",240,244,8,MenuCanvas.secondary)
     }
     func trophies() {
-        screen(); header("TROPHY ROOM") { self.home(3) }
+        let c = menuPage("TROPHY ROOM") { self.home(3) }
+        c.outline("RECORDS",box(18,46,444,170))
         var rows = [String]()
         for (i,slot) in slots.enumerated() {
             guard let p = slot?.program else { continue }
-            rows.append("SLOT \(i+1)   \(p.team.name)   \(p.record)   \(p.totals.yards) PASS YDS")
+            let mode = p.career ? "CAREER":"DYNASTY"
+            rows.append("SLOT \(i%5+1)   \(mode)   \(p.team.name)   \(p.record)   \(p.totals.yards) PASS YDS")
             rows += p.history
             if p.signed != 0 { rows.append("SIGNED WITH "+Campus.team(p.signed).name) }
         }
-        if rows.isEmpty { text("START A DYNASTY OR CAREER TO SET RECORDS",box(20,100,440,52),9,dim) }
-        let list = scroll(box(16,38,448,181),rows.count)
-        for (i,r) in rows.enumerated() { text(r,box(0,26*CGFloat(i),445,25),9,r.contains("CHAMPIONS") ? gold:white,list) }
+        if rows.isEmpty {
+            c.label("START A DYNASTY OR CAREER TO SET RECORDS",240,126,8,MenuCanvas.secondary)
+        } else {
+            let list = scroll(box(24,55,432,156),rows.count)
+            for (i,r) in rows.enumerated() { text(r.uppercased(),box(0,26*CGFloat(i),432,25),8,r.contains("CHAMPIONS") ? gold:white,list) }
+        }
     }
     func slotPage(_ senior: Bool,_ manage: Bool = false) {
-        screen(); header(manage ? "SAVES & BACKUPS" : (senior ? "QB CAREER":"DYNASTY")) { self.home(self.activeTab) }
-        key("DYNASTY",box(80,31,150,23),senior ? navy:sand) { self.slotPage(false,manage) }
-        key("CAREER",box(246,31,150,23),senior ? sand:navy) { self.slotPage(true,manage) }
+        let title = manage ? "SAVES & BACKUPS" : (senior ? "QB CAREER":"DYNASTY")
+        let c = menuPage(title) { self.home(self.activeTab) }
+        c.key("DYNASTY",box(80,31,150,23),senior ? c.base:sand) { self.slotPage(false,manage) }
+        c.key("CAREER",box(246,31,150,23),senior ? sand:c.base) { self.slotPage(true,manage) }
         for row in 0..<5 {
             let i = row+(senior ? 5:0), y = CGFloat(row)*32+62
             let p = slots[i]?.program
-            let desc = p.map { "\($0.team.name.uppercased())  \($0.record)  Y\($0.year)  \($0.stageTitle)" } ?? "EMPTY  ·  NEW GAME"
-            let b = key("",box(19,y,manage ? 284:440,26),i==current ? blue:nil) { self.openSlot(i) }
-            text("\(i+1)",box(4,0,24,26),9,gold,b)
-            if let program = p { logo(program.school,box(32,3,20,20),b) }
-            text(desc,box(57,0,b.bounds.width-65,26),8,white,b,.left)
+            let desc = p.map { "\($0.team.name.uppercased())  \($0.record)  Y\($0.year)  \($0.stageTitle)" } ?? "EMPTY · NEW GAME"
+            let w: CGFloat = manage ? 284:440
+            let logo = p.flatMap { mark($0.school) }
+            c.tile("Slot \(row+1) "+desc,box(19,y,w,26),fill:i == current ? 0x2466a9:c.base,art:{ pen in
+                pen.label(String(row+1),16,9,9,MenuCanvas.yellow)
+                if let p { pen.mark(p.team,logo,box(32,3,20,20)) }
+                pen.label(desc,57,9,8,white,.left,limit:w-63)
+            }) { self.openSlot(i) }
             if manage {
                 if p != nil {
-                    key("EXPORT",box(310,y,76,26)) { self.exportSave(i) }
-                    key("RESET",box(393,y,67,26),0x983134) {
-                        self.notify("Reset slot \(i+1)?","This erases this save on this device.","Reset") {
+                    c.key("EXPORT",box(310,y,76,26)) { self.exportSave(i) }
+                    c.key("RESET",box(393,y,67,26),0x96313a) {
+                        self.notify("Reset slot \(row+1)?","This erases this save on this device.","Reset") {
                             do {
                                 try FileManager.default.removeItem(at:Storage.url(i)); self.slots[i] = nil; self.slotPage(senior,true)
                             } catch { self.notify("RESET FAILED",error.localizedDescription) }
                         }
                     }
                 } else {
-                    key("IMPORT",box(310,y,150,26)) { self.importIndex = i; self.importCareer = senior; self.loadPicker() }
+                    c.key("IMPORT",box(310,y,150,26)) { self.importIndex = i; self.importCareer = senior; self.loadPicker() }
                 }
             }
         }
-        if manage { text("HEISMAN 27 JSON  ·  IMPORT INTO AN EMPTY SLOT",box(51,231,421,30),8,dim) }
-        else { key("SAVES & BACKUPS",box(149,231,185,29)) { self.slotPage(senior,true) } }
+        if manage { c.label("HEISMAN 27 JSON · IMPORT INTO AN EMPTY SLOT",240,244,8,MenuCanvas.secondary) }
+        else { c.key("SAVES & BACKUPS",box(149,231,185,29)) { self.slotPage(senior,true) } }
     }
     func debugLogPage() {
-        screen(); header("EXPORT DEBUG LOG") { self.home(3) }
+        let c = menuPage("EXPORT DEBUG LOG") { self.home(3) }
         let stats = GameDiagnostics.shared.summary()
-        frame("THIS SESSION",box(18,43,444,67))
+        c.outline("THIS SESSION",box(18,43,444,67))
         let counts = [stats.events,stats.plays,stats.slow,stats.errors]
-        for (i,label) in ["EVENTS","PLAYS","GAPS > 50 MS","ERRORS"].enumerated() {
-            let x = CGFloat(20+i*110)
-            text(String(counts[i]),box(x,56,110,24),14,gold)
-            text(label,box(x,81,110,16),8,white)
+        for (i,name) in ["EVENTS","PLAYS","GAPS > 50 MS","ERRORS"].enumerated() {
+            let x = CGFloat(75+i*110)
+            c.label(String(counts[i]),x,60,14,MenuCanvas.yellow)
+            c.label(name,x,85)
         }
         let status = stats.memoryOnly ? "STORAGE ERROR · SAVE BEFORE QUITTING":"RECENT SESSIONS · SAVED ON THIS DEVICE"
-        text(status,box(12,121,456,18),9,stats.memoryOnly ? gold:dim)
-        text("Plays, controls, frame timing, settings and device details",box(10,145,460,15),8)
-        text("No player names or save files. Nothing is sent automatically.",box(10,164,460,15),8)
-        key("SAVE TO FILES",box(124,192,232,34),gold,11) { self.exportDebugLog() }
-        key("CLEAR LOG",box(350,235,112,26),muted,8) {
+        c.label(status,240,130,9,stats.memoryOnly ? MenuCanvas.yellow:MenuCanvas.secondary)
+        c.label("PLAYS, CONTROLS, FRAME TIMING, SETTINGS AND DEVICE DETAILS",240,152,8,white,limit:452)
+        c.label("NO PLAYER NAMES OR SAVES. NOTHING IS SENT AUTOMATICALLY.",240,171,8,white,limit:452)
+        c.key("SAVE TO FILES",box(124,192,232,34),MenuCanvas.yellow,11,ink:0x141414) { self.exportDebugLog() }
+        c.key("CLEAR LOG",box(350,235,112,26),0x383a40) {
             self.notify("CLEAR DEBUG LOG?","Remove all local log history and restart the counters? Your saves and exported files will stay intact.","Clear") {
                 do {
                     try GameDiagnostics.shared.clear()
@@ -472,7 +489,7 @@ extension Desk {
                 }
             }
         }
-        text("HEISMAN 27 \(GameDiagnostics.version) · BUILD \(GameDiagnostics.build)",box(46,238,298,19),8,dim)
+        c.label("HEISMAN 27 \(GameDiagnostics.version) · BUILD \(GameDiagnostics.build)",185,244,8,MenuCanvas.secondary)
     }
     private var logFolder: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("NativePassLogExport",isDirectory:true)
@@ -653,7 +670,7 @@ extension Desk {
         }
         let nfl = exhibitionLeague == .nfl
         let highMode = exhibitionLeague == .highSchool
-        screen()
+        screen(MenuCanvas.navy)
         text(nfl ? "NFL EXHIBITION":"EXHIBITION GAME",box(60,4,360,25),16)
         if nfl {
             for side in 0...1 {

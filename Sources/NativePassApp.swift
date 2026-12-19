@@ -147,6 +147,7 @@ final class Tile: UIButton {
 
 final class Desk: UIViewController, UIDocumentPickerDelegate {
     let pulseMeter = PulseMeter()
+    weak var menuCanvas: MenuCanvas?
     let board = Overlay(frame:box(0,0,480,270))
     let pitch = SKView(frame:box(0,0,480,270))
     let scene = FieldScene(size:CGSize(width:480,height:270))
@@ -249,6 +250,13 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         }
         pitch.frame = view.bounds
         scene.fit(view.bounds.size)
+        fitBoard()
+    }
+    func fitBoard() {
+        let size = view.bounds.size
+        let s = menuCanvas == nil ? min(size.width/480,size.height/270):MenuCanvas.scale(size)
+        guard s > 0 else { return }
+        menuCanvas?.frame = view.bounds
         board.transform = CGAffineTransform(scaleX:s,y:s)
         board.center = CGPoint(x:view.bounds.midX,y:view.bounds.midY)
     }
@@ -269,6 +277,11 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         present(a,animated:true)
     }
     func screen(_ color: Int = navy,field: Bool = false,caller: String = #function) {
+        if let canvas = menuCanvas {
+            canvas.removeFromSuperview()
+            menuCanvas = nil
+            fitBoard()
+        }
         let page = caller.prefix { $0 != "(" }
         GameDiagnostics.shared.event("SCREEN","name=\(page) field=\(field) tab=\(activeTab)")
         clearPulse()
@@ -351,9 +364,13 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         s.showsVerticalScrollIndicator = true; s.indicatorStyle = .white
         s.delaysContentTouches = false; board.addSubview(s); return s
     }
+    static let communityLinks = ["https://ko-fi.com/thefloridamancustoms","https://discord.gg/wmXmG7zDSy","https://github.com/JohnJailbreak/OpenBowl/releases/latest"]
+    func toggleMenuSound() {
+        Audio.shared.enabled.toggle()
+        recordOptions()
+    }
     func community(_ index: Int) {
-        let links = ["https://ko-fi.com/thefloridamancustoms","https://discord.gg/wmXmG7zDSy","https://github.com/JohnJailbreak/OpenBowl/releases/latest"]
-        if let url = URL(string:links[index]) { UIApplication.shared.open(url) }
+        if let url = URL(string:Self.communityLinks[index]) { UIApplication.shared.open(url) }
     }
     func turf(_ r: CGRect,_ parent: UIView) {
         let home = parent !== board
@@ -366,19 +383,6 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
             if home && i%2 == 1 { panel(box(x,0,width,r.height),0x3a8435,1,v) }
             panel(box(x+width-1,0,1,r.height),white,home ? 0.75:1,v)
         }
-    }
-    private func qbCard(_ parent: Tile) {
-        let card = panel(box(parent.bounds.midX-17,6,34,34),0x5cc8ff,1,parent)
-        card.isUserInteractionEnabled = false
-        card.clipsToBounds = true
-        for i in -2...2 {
-            let band = panel(box(-18,14+CGFloat(i)*17,70,6),0x57bcf0,1,card)
-            band.transform = CGAffineTransform(rotationAngle: -.pi/4)
-        }
-        text("QB",box(3,1,22,12),8,white,card,.left)
-        text("CAREER",box(3,42,parent.bounds.width-6,22),16,white,parent)
-        text("DEMO",box(2,65,parent.bounds.width-4,14),8,0xffda55,parent)
-        parent.accessibilityLabel = "Quarterback Career demo"
     }
     func titlePage() {
         screen()
@@ -409,128 +413,5 @@ final class Desk: UIViewController, UIDocumentPickerDelegate {
         }
         text("SUPPORT THE GAME · JOIN THE COMMUNITY · PLAY OFFLINE",box(8,238,464,14),8,dim)
         text("HEISMAN 27 · \(GameDiagnostics.version)",box(270,255,204,12),8,dim,nil,.right)
-    }
-    func home(_ tab: Int = 0) {
-        linked = false; drill = false; activeTab = tab
-        let s = slots[current]?.program
-        screen(s?.team.color ?? navy)
-        panel(box(0,0,480,40),0,0.26)
-        photo(cover,box(12,8,24,24)); text("HEISMAN",box(42,7,101,26),14)
-        text("27",box(145,7,32,26),14,gold)
-        let xs: [CGFloat] = [196,264,328,404,474]
-        for (i,label) in ["HOME","PLAY","ONLINE","EXTRAS"].enumerated() {
-            let b = key(label,box(xs[i],9,xs[i+1]-xs[i]-6,22),i==tab ? 0x999da5:nil) { self.home(i) }
-            if i == 2 { b.isEnabled = false; b.alpha = 0.48 }
-        }
-        symbol("wrench.fill",5,230) { self.options { self.home(tab) } }
-        func audioToggle() {
-            symbol(Audio.shared.enabled ? "speaker.wave.2.fill":"speaker.slash.fill",443,230) {
-                Audio.shared.enabled.toggle(); self.recordOptions()
-                self.home(tab)
-            }
-        }
-        audioToggle()
-        if tab != 3 { key("CREDITS",box(200,232,80,30)) { self.credits() } }
-        if tab == 0 {
-            let careerSlot = current >= 5
-            let hero = key("",box(14,48,226,176)) { self.openSlot(self.current) }
-            let mode = careerSlot ? "CAREER":"DYNASTY"
-            let headline = (s == nil ? "NEW ":"CONTINUE ") + mode
-            hero.accessibilityLabel = headline
-            text(headline,box(0,4,226,12),8,dim,hero)
-            if let p = s { logo(p.school,box(12,18,44,42),hero) } else { photo(cover,box(12,18,44,42),hero) }
-            let name = s?.team.name.uppercased() ?? "WELCOME"
-            text(name,box(64,16,156,24),name.count > 9 ? 8:16,white,hero,.left)
-            let intro = careerSlot ? "YOUR SENIOR YEAR":"PICK A SCHOOL"
-            let tagline = careerSlot ? "OFFERS AWAIT":"BUILD A PROGRAM"
-            text(s.map { $0.record+"  "+$0.team.conference } ?? intro,box(64,37,152,14),8,white,hero,.left)
-            text(s.map { "YEAR \($0.year) · \($0.stageTitle)" } ?? tagline,box(64,51,154,12),8,dim,hero,.left)
-            let next = s.flatMap { $0.next?.other($0.school) }
-            if s == nil || next != nil { turf(box(8,70,210,50),hero) }
-            if let school = s?.school, let id = next {
-                logo(school,box(32,76,40,38),hero)
-                logo(id,box(154,76,40,38),hero)
-                text("NEXT · VS "+Campus.team(id).name.uppercased(),box(6,124,214,16),8,white,hero)
-            }
-            let call = next != nil ? "VS" : (s == nil ? "TAP TO START":"OPEN HUB")
-            let fieldLabel = text(call,box(8,79,210,32),16,white,hero)
-            fieldLabel.layer.shadowOffset = CGSize(width:1,height:1)
-            fieldLabel.layer.shadowOpacity = 1; fieldLabel.layer.shadowRadius = 0
-            key("SLOT \(current%5+1)  >  SWITCH",box(44,190,166,26)) { self.slotPage(careerSlot) }
-            qbCard(key("",box(250,48,104,84)) { self.slotPage(true) })
-            let ex = key("",box(362,48,104,84)) { self.exhibition(true) }
-            ex.accessibilityLabel = "Play Exhibition"
-            logo(64,box(25,9,26,26),ex); logo(71,box(53,9,26,26),ex)
-            text("PLAY",box(0,38,104,20),16,white,ex); text("EXHIBITION",box(3,62,98,13),8,dim,ex)
-            let online = key("",box(250,140,104,84),muted) {}
-            text("1v1",box(2,6,100,30),24,white,online)
-            text("ONLINE",box(2,38,100,20),16,white,online)
-            text("HEAD 2 HEAD",box(2,62,100,13),8,dim,online)
-            online.accessibilityLabel = "Online head to head unavailable"
-            online.isEnabled = false; online.alpha = 0.65
-            let mascot = key("",box(362,140,104,84),0x222222) {}
-            for x in [24,54] {
-                text("?",box(CGFloat(x),8,26,26),16,0x777777,mascot).backgroundColor = rgba(0x2c2c2c)
-            }
-            text("MASCOT\nMASHUP",box(2,37,100,25),9,0x8a8a8a,mascot)
-            text("COMING SOON",box(2,64,100,13),8,0x8a8a8a,mascot)
-            mascot.accessibilityLabel = "Mascot Mashup coming soon"
-            mascot.isEnabled = false
-            text(" NEW ",box(424,136,32,12),8,ink).backgroundColor = rgba(0xe8c86a)
-        } else if tab == 1 {
-            text("FRANCHISE",box(14,45,135,12),8,dim,nil,.left)
-            let dynasty = key("",box(14,58,222,84)) { self.slotPage(false) }
-            dynasty.accessibilityLabel = "Dynasty"
-            if let p = s, !p.career { logo(p.school,box(94,6,34,34),dynasty) }
-            else { photo(cover,box(94,6,34,34),dynasty) }
-            text("DYNASTY",box(2,42,218,22),16,white,dynasty)
-            text("BUILD A PROGRAM",box(2,65,218,14),8,dim,dynasty)
-            qbCard(key("",box(244,58,222,84)) { self.slotPage(true) })
-            text("QUICK PLAY",box(14,149,135,12),8,dim,nil,.left)
-            for (i,name) in ["EXHIBITION","MASCOT MASHUP"].enumerated() {
-                let b = key("",box(14+CGFloat(i)*230,162,222,62)) {
-                    if i==0 { self.exhibition(true) } else { self.practice() }
-                }
-                b.accessibilityLabel = name
-                if i==1 { b.isEnabled = false; b.alpha = 0.55 }
-                text(name,box(2,12,218,22),16,white,b)
-                text(i==0 ? "ANY TWO SCHOOLS, ONE GAME":"COMING SOON",box(2,36,218,14),8,dim,b)
-            }
-            text(" NEW ",box(424,158,32,12),8,ink).backgroundColor = rgba(0xe8c86a)
-            key("PRACTICE",box(58,232,100,30)) { self.practice() }
-        } else {
-            let labels = ["HOW TO\nPLAY","TROPHY\nROOM","SAVES &\nBACKUPS"]
-            for i in labels.indices {
-                let b = key("",box(14+CGFloat(i)*154,48,144,84)) {
-                    switch i {
-                    case 0: self.guide(0)
-                    case 1: self.trophies()
-                    default: self.slotPage(false,true)
-                    }
-                }
-                b.accessibilityLabel = labels[i].replacingOccurrences(of:"\n",with:" ")
-                if i==0 { text("?",box(2,6,140,30),24,white,b) }
-                else if let icon = UIImage(systemName:i==1 ? "trophy.fill":"line.3.horizontal") {
-                    photo(icon.withTintColor(i==1 ? rgba(gold):.white,renderingMode:.alwaysOriginal),box(59,8,26,26),b)
-                }
-                text(labels[i],box(2,36,140,26),9,white,b)
-                text(["CONTROLS · TIPS","RECORDS","IMPORT · EXPORT"][i],box(2,63,140,14),8,dim,b)
-            }
-            let debugTile = key("",box(14,140,222,84)) { self.debugLogPage() }
-            debugTile.accessibilityLabel = "Export Debug Log"
-            let hold = UILongPressGestureRecognizer(target:self,action:#selector(holdForPractice(_:)))
-            hold.minimumPressDuration = 0.55
-            hold.cancelsTouchesInView = true
-            debugTile.addGestureRecognizer(hold)
-            if let icon = UIImage(systemName:"doc.text.magnifyingglass") {
-                photo(icon.withTintColor(rgba(gold),renderingMode:.alwaysOriginal),box(97,7,28,28),debugTile)
-            }
-            text("EXPORT DEBUG LOG",box(4,37,214,22),12,white,debugTile)
-            text("HOLD FOR PRACTICE FIELD",box(4,62,214,14),8,dim,debugTile)
-            frame("COMMUNITY",box(244,144,222,80))
-            key("KO-FI",box(256,160,198,26)) { self.community(0) }
-            key("DISCORD",box(256,192,198,26)) { self.community(1) }
-            text("HEISMAN 27 · \(GameDiagnostics.version)",box(236,245,193,14),8,dim,nil,.right)
-        }
     }
 }
