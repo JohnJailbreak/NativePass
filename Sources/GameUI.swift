@@ -398,20 +398,20 @@ extension Desk {
     }
     func fieldTests() {
         fieldTest = nil; kickState = nil; resumeMessage = nil
-        scene.home(); screen()
-        header("PRACTICE FIELD") {
+        scene.home()
+        let c = menuPage("PRACTICE FIELD",topBack:true) {
             self.restoreField?(); self.restoreField = nil
             self.home(3)
         }
         for (index,test) in FieldTest.allCases.enumerated() {
             let col = CGFloat(index%3), row = CGFloat(index/3)
-            let x = test == .quarter ? 167:15+col*152, y = 52+row*41
-            let button = key(test.rawValue,box(x,y,146,34),test == .quarter ? sand:nil,9) {
+            let x = 15+col*152, y = 52+row*41
+            let button = c.key(test.rawValue,box(x,y,146,34),test == .quarter ? sand:nil,9) {
                 self.runFieldTest(test)
             }
             button.accessibilityHint = test.hint
         }
-        text("ONE PLAY  ·  RETRY ANYTIME  ·  NO SAVE",box(30,27,420,18),8,dim)
+        c.label("ONE PLAY · RETRY ANYTIME · NO SAVE",316,229,8,MenuCanvas.secondary)
     }
     private func fieldControls() {
         guard let test = fieldTest else { return }
@@ -575,19 +575,23 @@ extension Desk {
         }
     }
     func practice() {
-        screen(); drill = true; linked = false
-        header("PASSING PRACTICE") { self.home(1) }
-        frame("SETUP",box(53,58,374,108))
-        key("ROUTE\n"+PassingDrill.playNames[concept].uppercased(),box(65,80,118,52)) {
-            self.pickRoute()
+        drill = true; linked = false
+        let c = menuPage("PASSING PRACTICE") { self.home(1) }
+        c.outline("SETUP",box(53,58,374,108))
+        func choice(_ name: String,_ value: String,_ x: CGFloat,_ width: CGFloat,_ action: @escaping () -> Void) {
+            c.tile(name+" "+value,box(x,80,width,52),art:{ pen in
+                pen.label(name,width/2,13,8,MenuCanvas.secondary)
+                pen.label(value,width/2,31,8,white,limit:width-10)
+            },action:action)
         }
-        key("ARM\n\(arm) / 10",box(193,80,87,52)) { self.arm = self.arm%10+1; self.practice() }
-        key("STYLE\n"+(prefs.extended ? "EXTENDED":"ORIGINAL"),box(290,80,118,52)) {
+        choice("ROUTE",PassingDrill.playNames[concept].uppercased(),65,118) { self.pickRoute() }
+        choice("ARM","\(arm) / 10",193,87) { self.arm = self.arm%10+1; self.practice() }
+        choice("STYLE",prefs.extended ? "EXTENDED":"ORIGINAL",290,118) {
             self.prefs.extended.toggle(); self.savePrefs(); self.practice()
         }
-        text("PULL LEFT TO SNAP  ·  RELEASE TO THROW",box(50,139,380,19),8,dim)
+        c.label("PULL LEFT TO SNAP · RELEASE TO THROW",240,142,8,MenuCanvas.secondary)
         for (i,title) in ["DRILLS","LIVE"].enumerated() {
-            key(title,box(100+CGFloat(i)*150,190,130,38),sand,11) {
+            c.key(title,box(100+CGFloat(i)*150,190,130,38),sand,11) {
                 self.scene.art = FieldArt(); self.scene.concept = self.concept
                 self.scene.strength = self.arm; self.scene.extended = self.prefs.extended
                 self.scene.start(live:i==1); self.liveHUD()
@@ -1751,7 +1755,7 @@ extension Desk {
                     precondition(self.scoreLabel?.window != nil, "Missing score strip on "+name)
                     precondition(self.pitch.bounds.size == self.view.bounds.size, "Clipped pitch")
                 } else {
-                    precondition(self.board.subviews.count > 3, "Missing menu elements on "+name)
+                    precondition(self.board.subviews.count > 3 || (self.menuCanvas != nil && !self.board.subviews.isEmpty), "Missing menu elements on "+name)
                 }
                 self.view.layoutIfNeeded()
                 let size = self.view.bounds.size
@@ -1813,10 +1817,57 @@ extension Desk {
                     }
                 }
             }
-            grab("01-title"); self.home(); grab("02-home")
-            tap("EXTRAS"); grab("69-extras")
+            func captureMenu(_ name: String) {
+                guard let canvas = self.menuCanvas else { fatalError("Expected a menu") }
+                self.view.layoutIfNeeded()
+                let scale = MenuCanvas.scale(self.view.bounds.size)
+                precondition(abs(self.board.transform.a-scale) < 0.001)
+                let size = CGSize(width:2048,height:946)
+                let f = UIGraphicsImageRendererFormat()
+                f.scale = 1
+                f.opaque = true
+                let png = UIGraphicsImageRenderer(size:size,format:f).pngData { context in
+                    canvas.render(in:context.cgContext,size:size)
+                }
+                try! png.write(to:root.appendingPathComponent(name+".png"))
+            }
+            func checkMenuButton(_ name: String,_ expected: CGRect,_ enabled: Bool) {
+                let controls = self.board.subviews.compactMap { $0 as? MenuButton }
+                guard let b = controls.first(where: { $0.accessibilityLabel == name }) else { fatalError(name) }
+                precondition(b.frame == expected && b.isEnabled == enabled,name)
+                if enabled {
+                    precondition(self.board.hitTest(CGPoint(x:expected.midX,y:expected.midY),with:nil) === b,name)
+                } else {
+                    precondition(b.allControlEvents.isEmpty,name)
+                }
+            }
+            precondition(MenuInk.pair?.cgImage?.width == 177)
+            grab("01-title"); tap("Tap to start"); grab("02-home")
+            captureMenu("130-home")
+            checkMenuButton("ONLINE",box(328,9,70,22),false)
+            checkMenuButton("Online head to head unavailable",box(250,140,104,84),false)
+            checkMenuButton("Mascot Mashup unavailable",box(362,140,104,84),false)
+            checkMenuButton("Play Exhibition",box(362,48,104,84),true)
+            checkMenuButton("SLOT 1 ▸ SWITCH",box(44,190,166,26),true)
+            tap("SLOT 1 ▸ SWITCH"); grab("131-slots"); tap("arrow.left")
+            tap("PLAY"); grab("132-play-phone"); captureMenu("133-play")
+            checkMenuButton("Mascot Mashup unavailable",box(244,162,222,62),false)
+            checkMenuButton("PRACTICE",box(58,232,100,30),true)
+            tap("PRACTICE"); grab("134-passing"); tap("arrow.left")
+            tap("CREDITS"); grab("135-credits"); tap("arrow.left")
+            tap("EXTRAS"); grab("69-extras"); captureMenu("136-extras")
+            tap("HOW TO PLAY"); tap("NEXT"); tap("PREV"); tap("arrow.left")
+            tap("SAVES & BACKUPS"); tap("CAREER"); grab("137-backups"); tap("arrow.left")
+            checkMenuButton("Export Debug Log",box(14,140,222,84),true)
             let debug = self.board.subviews.first { $0.accessibilityLabel == "Export Debug Log" }!
-            precondition(debug.gestureRecognizers?.contains { $0 is UILongPressGestureRecognizer } == true)
+            let press = debug.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first
+            precondition(press?.minimumPressDuration == 0.55 && press?.cancelsTouchesInView == true)
+            let slot = self.slots[0]
+            self.slots[0] = Slot(program:Program(school:64,name:"Test"),match:nil)
+            self.home(); grab("138-saved")
+            tap("PLAY"); grab("139-saved-play")
+            self.slots[0] = slot
+            self.home(3)
             let savedTeams = self.teams, savedBall = self.match.ball
             self.openFieldTests(); grab("110-practice")
             let choices = self.board.subviews.compactMap { $0 as? UIButton }
@@ -1846,7 +1897,11 @@ extension Desk {
             self.documentPickerWasCancelled(cancelled)
             precondition(self.logPicker == nil && !FileManager.default.fileExists(atPath:cancelledFile.path))
             tap("arrow.left"); tap("HOME")
-            self.exhibition(true); self.ballKind = 2; self.exhibition(); grab("03-matchup")
+            tap("Play Exhibition")
+            precondition(self.menuCanvas == nil && self.backdrop == 0x0b3069)
+            let fit = min(self.view.bounds.width/480,self.view.bounds.height/270)
+            precondition(abs(self.board.transform.a-fit) < 0.001)
+            self.ballKind = 2; self.exhibition(); grab("03-matchup")
             tap("wrench.fill"); grab("47-exhibition-options")
             tap("WEATHER"); tap("TIME OF DAY")
             precondition(self.prefs.exhibitionWeather == 1 && self.prefs.exhibitionLight == 1)

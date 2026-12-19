@@ -1,5 +1,14 @@
 # Heisman 27 release notes
 
+## 0.19.0
+
+### A new look for the main menu
+
+- Home, Play and Extras use the new Heisman 27 layout, with stepped borders, pixel lettering and a striped field on your save card.
+- Online, head-to-head and Mascot Mashup are gray and disabled. Play still has a separate Practice button.
+- Tap **Extras → Export Debug Log** to save a log. Hold it for 0.55 seconds to open all 13 practice situations. The gold bar shows the hold time.
+- Exhibition keeps its controls and layout. Its background now matches the menu navy.
+
 ## 0.18.0
 
 ### Practice Field, live kick rush and pass protection

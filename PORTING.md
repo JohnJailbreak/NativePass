@@ -49,7 +49,7 @@ Names below refer to the supplied GameMaker build and its mod scripts. These are
 
 | Original source or data | Swift entry point | How it fits together |
 | --- | --- | --- |
-| `ui-kit.js`, `title-screen.js`, `home-screen.js` | [NativePassApp.swift](Sources/NativePassApp.swift) · `Desk`, `Tile`, `titlePage`, `home` | SwiftUI hosts a UIKit controller. Menu controls use a centered 480 × 270 board. The SpriteKit viewport fills the landscape window. Only interactive controls should intercept touches. The app button links to NativePass Releases. |
+| `ui-kit.js`, `title-screen.js`, `home-screen.js` | [NativePassApp.swift](Sources/NativePassApp.swift) · `Desk`, `Tile`, `titlePage`, `home` | SwiftUI hosts a UIKit controller. [MainMenu.swift](Sources/MainMenu.swift) uses a centered 480 × 270 board with a separate fit and [native Core Graphics artwork](Sources/MenuCanvas.swift). The SpriteKit viewport fills the landscape window. Only interactive controls should intercept touches. The app button links to NativePass Releases. |
 | `team-picker.js`, `settings.js`, `how-to-play.js`, `credits.js` | [Menus.swift](Sources/Menus.swift) · `pick`, `teamGrid`, `highSchoolList`, `exhibition`, `options`, `guide` | TeamCardArt renders up to 16 teams in conference order with half-star strips. NFL uses one row per division. The high school list keeps its original format. `exhibition` cycles through the saved ball and the team's available kits. `stadiumPicker` keeps separate venue choices for College and NFL. |
 | Supplied NFL display export and `NFL.json` | `ExhibitionLeague`, `NFL` in [College.swift](Sources/College.swift), `Desk.nflPicker`, `NFLArt` and `Desk.nflScore` in [NFLPresentation.swift](Sources/NFLPresentation.swift) | Open Exhibition in College. The next league is NFL, then High School, then College. Match each franchise UID to its lineup, colors and the [NFL gallery](Sources/inspirational%20assets%20%28nfl%29). Use the original home texture or compose a Super Bowl field. The broadcast layouts read live match state. |
 | `s_pause_options_init`, `pause.js`, `replays.js` | `Desk.pausePage`, `resumePausedGame`, `matchOptions`, `Preferences.shouldReplay` | Freeze the field or pending announcement, hide game controls and restore the same play. Tap the title for extra options. Controller rows are display-only on touch. Optional `cameraZoom` and `dynamicReplay` keys keep old preferences readable. Dynamic uses scores, picks, loose balls, runs over 15 yards and passes or returns over 25 as a heuristic. |
@@ -133,7 +133,7 @@ The serial writer rotates three 512 KiB files in Application Support/Diagnostics
 - When changing a save field, support older JSON and add a round-trip fixture. Use a fresh slot for destructive tests. The current backup format is version-specific.
 - Drive direction defaults to Right. Left reverses every play and Both follows the stadium ends. Drag to Run starts off on a fresh install. Existing saved settings are retained. The browser narrated the punt in the observed game. The native version keeps the interactive punt controls.
 - The reference builds differ. Treat the 510 throw cases as a numerical regression suite for a fresh arm. They cannot establish camera, collision, animation or touch parity.
-- The Play tab keeps Practice in the lower-right slot. Mascot Mashup is a disabled tile on Home. The online tab stays disabled. The Get the App button opens the native releases page.
+- The Play tab keeps Practice in the footer. Mascot Mashup is disabled on Home and Play. The online tab stays disabled. The Get the App button opens the native releases page.
 
 ## Verification
 
@@ -146,6 +146,13 @@ The serial writer rotates three 512 KiB files in Application Support/Diagnostics
 The gameplay checks also run scripted Texas–Florida State and Denver–Pittsburgh exhibitions with four one-minute quarters, repeated snaps, both control paths and automated special teams. They check completion and state invariants. Scores vary. Overtime is deliberately settled with kicks.
 
 ## Session log
+
+### December 19, 2026 · Heisman 27 0.19.0 · Native menus · bundle 21
+
+- Started from OpenBowl main at 8e20fb9. The owner supplied a standalone Heisman 27 menu preview. Its Home, Play and Extras layout maps to MainMenu.swift. MenuCanvas.swift fits the 480 × 270 design inside 508 × 292.5 units, draws the bundled Pixel Operator outlines and keeps hit testing in UIKit. MenuMatchup.png is the transparent Texas and Michigan graphic from the approved preview.
+- The menu uses the actual selected program, next opponent, saved preferences, version, backup files and diagnostic counters. The mock data does not ship. The default menu navy and the Exhibition background are both #0B3069. The Exhibition layout and in-game viewport keep their existing scale.
+- Added simulator checks for disabled buttons, save switching, navigation, the long press recognizer and restoring the regular Exhibition scale. Captures 130, 133 and 136 use the reference 2048 × 946 viewport. Use 02, 132 and 69 to inspect the live views. Compare 138 and 139 with an empty slot.
+- Next check the simulator artifacts, then the log tap and hold on a physical device. No hardware test yet.
 
 ### December 18, 2026 · Heisman 27 0.18.0 · Practice Field and live special teams · build 75.1 · bundle 20
 
