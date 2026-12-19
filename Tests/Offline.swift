@@ -622,14 +622,19 @@ enum OfflineChecks {
                 for _ in 0..<frames { swipe.advance(1/Double(hz)) }
                 swipe.advance(Double(duration)/60-Double(frames)/Double(hz))
                 let travel = (swipe.coverage[2].pos.x-origin)*dir/20
-                precondition(swipe.coast == 0 && abs(travel - (dir < 0 ? 3.015385214 : 2.231962648)) < 1e-6)
+                precondition(swipe.coast == 0)
+                if swipe.centerMark == 2 {
+                    precondition(dir < 0 && travel > 0 && travel < 3.015386 && swipe.blocked(2))
+                } else {
+                    precondition(abs(travel - (dir < 0 ? 3.015385214 : 2.231962648)) < 1e-6)
+                }
                 var run = field
                 let start = run.coverage[2].pos
                 run.snapCPU(run:false,release:180); run.control(Point(160*dir,0),floated:true)
                 for _ in 0..<hz { run.advance(1/Double(hz)) }
                 trajectories.append((run.coverage[2].pos.x-start.x)*dir/20)
             }
-            precondition(trajectories[0] > 2 && trajectories[0] < 7 && Set(trajectories).count == 1)
+            precondition(trajectories[0] > (dir < 0 ? 0:2) && trajectories[0] < 7 && Set(trajectories).count == 1)
             print("Rated MLB 1s, 30/60/120 Hz, direction",dir,trajectories)
         }
         print("Role depth, old JSON, new save round trip, eligibility, reserve XP and individual snap ratings passed")
@@ -1547,7 +1552,40 @@ enum OfflineChecks {
         print("NFL exhibition cycle, 8 divisions, 32 clubs, 768 players, 186 uniforms and unit ratings passed")
     }
 
+    static func practiceChecks() {
+        let play = PassingDrill(live:true,yard:32,contest:true,scheme:2)
+        var qb = play
+        qb.touchDown(.zero); qb.drag(Point(-55,0)); qb.drag(.zero); qb.lift(.zero)
+        precondition(qb.canKneel)
+        qb.moveRunner(Point(40,0))
+        precondition(qb.tookKnee && qb.result == .keeper && qb.exactGain < 0 && !qb.diving)
+        var game = Match(); game.series(32); game.resolve(qb)
+        precondition(game.stats[0].sacks == 0 && game.stats[1].sacks == 0)
+        var kick = play
+        kick.receiveKick(strength:7,skill:7,power:39,aim:0)
+        for _ in 0..<500 where kick.phase == .inFlight { kick.advance(1.0/60) }
+        precondition(kick.canKneel)
+        kick.moveRunner(Point(40,0))
+        precondition(kick.tookKnee && kick.result == .touchback)
+        var pick = play
+        pick.practiceInterception()
+        precondition(pick.phase == .running && pick.interceptor == 3 && !pick.canKneel)
+        var miss = play
+        miss.practiceMiss(); miss.advance(2)
+        precondition(miss.result == .miss && miss.phase == .dead)
+        let air = miss.deadPass(at:12)!
+        precondition(air.height > 1 && miss.deadPass(at:12)!.ground == air.ground)
+        precondition(miss.deadPass(at:100)!.height == 1 && qb.deadPass(at:10) == nil)
+        var blitz = PassingDrill(live:true,yard:32,contest:true,scheme:0)
+        blitz.dress(offense:DepthChart(Campus.roster(141)),defense:DepthChart(Campus.roster(35)),
+                    cpuOffense:true,cpuDefense:false,difficulty:1)
+        blitz.select(2); blitz.snapCPU(run:false,release:180); blitz.control(Point(-32,0))
+        blitz.advance(0.8)
+        precondition(blitz.centerMark == 2 && blitz.blocked(2) && blitz.phase == .aiming)
+        print("Practice interception, kneels, incompletion rebound and manual inside blitz passed")
+    }
     static func main() throws {
+        practiceChecks()
         specialTeams()
         checkNFL()
         checkCarrierAndCoverage()

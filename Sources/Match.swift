@@ -660,6 +660,7 @@ struct SpecialTeams {
         guard punt && cpu else { return punt ? 39:14 }
         return 16+18+8*(10-Int(skill))
     }
+    private var hangTicks = 0
     var flightAge: Int { liveTicks-(releasedAt ?? liveTicks) }
     private(set) var puntNotice: String?
     mutating func awaitPunt(_ team: String) {
@@ -730,9 +731,12 @@ struct SpecialTeams {
         if dive > 0 { dive -= 1 }
     }
     mutating func assignKickers(_ team: DepthChart,_ receiving: DepthChart) {
-        for i in 0..<22 {
+        let leg = team.starterIndices[23] == nil ? 22:23
+        let lineup = punt ? [leg,6,7,8,9,10,2,3,5,1,4,11,12,13,14,15,16,18,19,20,21,17]
+                          : [22,0,8,7,9,6,10,5,1,2,3,11,12,13,14,15,16,17,18,19,20,21]
+        for i in lineup.indices {
             let pool = i < 11 ? team.starters:receiving.starters
-            let player = pool[i]
+            let player = pool[lineup[i]]
             force[i] = 0.84+0.032*Double(player.traits[1])
             pace[i] = 0.078+0.0042*Double(player.traits[2])
         }
@@ -817,6 +821,7 @@ struct SpecialTeams {
             landing = Point(x,max(45,min(435,center-offset)))
             var z = 3.3, h = 1.0, unit = 0.0, drag = 1.0
             repeat {
+                hangTicks += 1
                 z -= 0.03; h += z; drag *= 0.9995; unit += drag
             } while h > 1
             velocity = (landing-kicker)*(1/unit); vertical = 3.3
@@ -950,6 +955,14 @@ struct SpecialTeams {
     private mutating func moveUnit() {
         let snapped = releasedAt == nil
         let last = punt ? 21:22
+        // The returner is excluded from contact assignments. Track the
+        // landing point independently, so he never teleports at the catch.
+        if punt && phase == .flight {
+            let left = Double(max(1,hangTicks-flightAge+1))
+            let delta = landing-unit[21]
+            let stride = max(delta.length/left,min(returnSpeed*0.76,delta.length*0.08))
+            unit[21] = unit[21]+delta.unit*min(stride,delta.length)
+        }
         let positions = unit
         for i in 0..<last {
             if down[i] > 0 {
@@ -1006,8 +1019,6 @@ struct SpecialTeams {
                 } else if phase == .flight {
                     target = Point(landing.x-p.x < 20 ? p.x+400:landing.x,i == 0 ? landing.y:p.y)
                 } else { target = returner }
-            } else if i == 21 {
-                target = landing; effort = 0.85
             } else if i <= 16, let lane = peel(i-11) {
                 target = lane; effort = 1.06
             } else if i >= 19 && phase != .returning {

@@ -907,6 +907,7 @@ extension Desk {
         passed = false; stopAtWhistle = false
         scene.leftward = leftward
         scene.play(model,side:side,defense:defensive,line:match.exactLine,labels:prefs.labels ? shortNames:[],steer:prefs.steer,context:context,forcePass:fieldTest == .blitz)
+        if fieldTest != nil { scene.waitForRunner() }
         GameDiagnostics.shared.event("LINEUP","side=\(side) edge=\(edge) coverage=\(pattern) disguise=\(disguise) " +
             "arm=\(ratings[1]) accuracy=\(ratings[0]) speed=\(pace) \(match.diagnosticState)")
         liveHUD()
@@ -1030,7 +1031,7 @@ extension Desk {
         let short = String(words.first?.prefix(1) ?? "")+"."+String(words.last ?? "")
         let value = short+" "+detail
         if playerLabel == nil {
-            let row = panel(box(274-scene.size.width/2,15,270,18),0,0)
+            let row = panel(box(fieldTest == nil ? 274-scene.size.width/2:96,15,270,18),0,0)
             row.isUserInteractionEnabled = false
             let stat = text(value,box(1,1,253,17),8,white,row,.left)
             stat.layer.shadowOpacity = 1; stat.layer.shadowColor = rgba(Campus.team(teams[who]).color).cgColor
@@ -1180,7 +1181,7 @@ extension Desk {
         pitch.preferredFramesPerSecond = 60
         scene.cameraZoom = prefs.cameraZoom == true
         scene.timeScale = prefs.slow ? 0.73:1
-        if fieldTest != nil { fieldControls() } else { pauseControl() }
+        if fieldTest == nil { pauseControl() }
         if drill { return }
         followCrowd()
         scoreBug()
@@ -1203,6 +1204,7 @@ extension Desk {
             }
         } else if scene.result.interceptor != nil { turnoverControls(scene.result) }
         else if defensive { switchControl() }
+        fieldControls()
         timer = Timer.scheduledTimer(withTimeInterval:0.045,repeats:true) { [weak self] _ in self?.watchPlay() }
     }
     private var defensiveInset: CGFloat {
@@ -1546,8 +1548,8 @@ extension Desk {
         stagePage(state.line)
         kickState = state
         GameDiagnostics.shared.event("KICK","start punt=\(punt) cpu=\(cpu) left=\(leftward) wind=\(state.wind.speed),\(state.wind.direction) \(match.diagnosticState)")
-        if !cpu && !punt {
-            windPanel(kicking:true)
+        if !cpu && !punt { windPanel(kicking:true) }
+        if !cpu && !punt && fieldTest == nil {
             let pat = match.stage == .conversion
             let back = pitchButton("",box(leftward ? 8:376,68,96,32)) {
                 guard self.kickState?.phase == .power else { return }
@@ -1805,7 +1807,29 @@ extension Desk {
                 }
             }
             grab("01-title"); self.home(); grab("02-home")
-            tap("EXTRAS"); grab("69-extras"); tap("Export Debug Log"); grab("70-debug-log")
+            tap("EXTRAS"); grab("69-extras")
+            let debug = self.board.subviews.first { $0.accessibilityLabel == "Export Debug Log" }!
+            precondition(debug.gestureRecognizers?.contains { $0 is UILongPressGestureRecognizer } == true)
+            let savedTeams = self.teams, savedBall = self.match.ball
+            self.openFieldTests(); grab("85-practice")
+            for test in FieldTest.allCases {
+                tap(test.rawValue)
+                precondition(self.fieldTest == test && self.inGame)
+                if test == .quarter {
+                    let edge = self.board.convert(CGPoint(x:3,y:100),from:self.view)
+                    precondition(self.board.hitTest(edge,with:nil)?.accessibilityLabel == "Continue")
+                    tap("Continue")
+                } else {
+                    tap("RETRY")
+                    if test == .qb || test == .receive { precondition(self.scene.result.canKneel) }
+                    if test == .pick { precondition(self.scene.result.interceptor != nil) }
+                    tap("DRILLS")
+                }
+                precondition(self.fieldTest == nil && self.kickState == nil)
+            }
+            tap("arrow.left")
+            precondition(self.restoreField == nil && self.teams == savedTeams && self.match.ball == savedBall)
+            tap("Export Debug Log"); grab("70-debug-log")
             let cancelled = try! self.prepareDebugLog(), cancelledFile = self.logFile!
             precondition(FileManager.default.fileExists(atPath:cancelledFile.path))
             self.documentPickerWasCancelled(cancelled)

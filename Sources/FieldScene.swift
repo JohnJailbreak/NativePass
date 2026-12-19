@@ -193,7 +193,11 @@ final class FieldScene: SKScene, ObservableObject {
         label.run(.sequence([.group([rise,fade]),.removeFromParent()]))
     }
 
+    private var waitingForTouch = false
+    func waitForRunner() { waitingForTouch = model.phase == .running }
+
     private func begin() {
+        waitingForTouch = false
         tracePerformance()
         loggedPhase = nil; loggedTick = -15; loggedTips = 0; loggedPick = nil
         GameDiagnostics.shared.event("PLAY","contest=\(contest) defense=\(defending) left=\(leftward) steer=\(steerEnabled) " +
@@ -611,6 +615,7 @@ final class FieldScene: SKScene, ObservableObject {
         let dt = max(0,min(raw,0.12))
         traceFrame(raw,applied:dt)
         lastTime = currentTime
+        if waitingForTouch { return }
         if replaying {
             replayTime += dt * 0.78
             guard let last = frames.last, replayTime*60 < Double(last.ticks)+40 else { stopReplay(); return }
@@ -1077,6 +1082,7 @@ final class FieldScene: SKScene, ObservableObject {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard screen == .playing else { return }
+        waitingForTouch = false
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             if replaying || (contest && model.phase == .dead) || (model.returning && model.phase == .inFlight) { return }
             if chasing {
