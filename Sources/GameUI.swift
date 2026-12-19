@@ -405,19 +405,22 @@ extension Desk {
         }
         for (index,test) in FieldTest.allCases.enumerated() {
             let col = CGFloat(index%3), row = CGFloat(index/3)
-            let x = 15+col*152, y = 52+row*41
+            let x = test == .quarter ? 167:15+col*152, y = 52+row*41
             let button = key(test.rawValue,box(x,y,146,34),test == .quarter ? sand:nil,9) {
                 self.runFieldTest(test)
             }
             button.accessibilityHint = test.hint
         }
-        text("ONE PLAY  ·  RETRY ANYTIME  ·  NO SAVE",box(167,216,298,34),8,dim)
+        text("ONE PLAY  ·  RETRY ANYTIME  ·  NO SAVE",box(30,27,420,18),8,dim)
     }
     private func fieldControls() {
         guard let test = fieldTest else { return }
         key("DRILLS",box(8,3,70,24),0x101e32,8) { self.fieldTests() }
         key("RETRY",box(402,3,70,24),0x101e32,8) { self.runFieldTest(test) }
-        let hint = panel(box(86,222,308,18),0,0.76)
+        // Reserve the top for the meter on kicks. On scrimmage plays the
+        // bottom edge can contain the near receiver and the route arrow.
+        let meter = test == .fieldGoal || test == .pat || test == .punt
+        let hint = panel(box(86,meter ? 222:34,308,18),0,0.76)
         hint.isUserInteractionEnabled = false
         text(test.hint,box(4,1,300,16),8,white,hint)
     }
@@ -1680,7 +1683,11 @@ extension Desk {
         if play.outOfBounds { resultStrip("OUT OF BOUNDS"); return }
         switch play.result {
         case .keeper where play.tookKnee: resultStrip("QB KNEEL")
-        case .miss, .breakup: resultStrip("INCOMPLETE")
+        case .miss, .breakup:
+            let message = resultStrip("INCOMPLETE")
+            // Keep the rebound visible near the bottom sideline, including
+            // normal games with the camera at its widest setting.
+            if play.ballSpot.y < 205 { message.frame.origin.y = 58 }
         case .out, .kickOut: resultStrip("OUT OF BOUNDS")
         case .sack: resultStrip("SACKED!",color:0xff0000,flash:true)
         case .pick:
@@ -1812,6 +1819,10 @@ extension Desk {
             precondition(debug.gestureRecognizers?.contains { $0 is UILongPressGestureRecognizer } == true)
             let savedTeams = self.teams, savedBall = self.match.ball
             self.openFieldTests(); grab("110-practice")
+            let choices = self.board.subviews.compactMap { $0 as? UIButton }
+            for (i,b) in choices.enumerated() {
+                precondition(choices.prefix(i).allSatisfy { !$0.frame.intersects(b.frame) })
+            }
             for test in FieldTest.allCases {
                 tap(test.rawValue)
                 precondition(self.fieldTest == test && self.inGame)
