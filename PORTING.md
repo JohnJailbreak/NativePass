@@ -1,6 +1,6 @@
 # Heisman 27 porting notes
 
-**Current release** — [Heisman 27 0.18.0, build 75.1](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-75.1) (bundle 20). The GitHub repository is now OpenBowl. The app remains Heisman 27. Keep the NativePass scheme, executable, bundle identifier and storage keys for existing users. This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
+**Current release** — [Heisman 27 0.19.0, build 78.1](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-78.1) (bundle 21). The GitHub repository is now OpenBowl. The app remains Heisman 27. Keep the NativePass scheme, executable, bundle identifier and storage keys for existing users. This native offline adaptation for landscape iOS 16+ is still in progress. The starting point was the 0.2 passing drill. The online head-to-head service is deliberately outside this port.
 
 Read this before starting a session. Update it at the end of every session, including sessions that leave a bug unresolved. See [AGENTS.md](AGENTS.md).
 
@@ -147,12 +147,15 @@ The gameplay checks also run scripted Texas–Florida State and Denver–Pittsbu
 
 ## Session log
 
-### December 19, 2026 · Heisman 27 0.19.0 · Native menus · bundle 21
+### December 19, 2026 · Heisman 27 0.19.0 · Native menus · build 78.1 · bundle 21
 
 - Started from OpenBowl main at 8e20fb9. The owner supplied a standalone Heisman 27 menu preview. Its Home, Play and Extras layout maps to MainMenu.swift. MenuCanvas.swift fits the 480 × 270 design inside 508 × 292.5 units, draws the bundled Pixel Operator outlines and keeps hit testing in UIKit. MenuMatchup.png is the transparent Texas and Michigan graphic from the approved preview.
 - The menu uses the actual selected program, next opponent, saved preferences, version, backup files and diagnostic counters. The mock data does not ship. The default menu navy and the Exhibition background are both #0B3069. The Exhibition layout and in-game viewport keep their existing scale.
 - Added simulator checks for disabled buttons, save switching, navigation, the long press recognizer and restoring the regular Exhibition scale. Captures 130, 133 and 136 use the reference 2048 × 946 viewport. Use 02, 132 and 69 to inspect the live views. Compare 138 and 139 with an empty slot.
-- Next check the simulator artifacts, then the log tap and hold on a physical device. No hardware test yet.
+- [Branch 76.1](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50468927616) passed. Comparing the captures with the preview exposed missing trophy handle cutouts. Corrected those and preserved the original aspect ratio of the Home graphic. [Branch 77.1](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50470139698) passed Swift gameplay, full seasons, saves, the iOS build and the iPhone 16 simulator checks. Reviewed the 852 × 393 phone captures and compared all three Exhibition screens with 0.18.0.
+- Compared the native 2048 × 946 empty-slot renders with the preview's SVG artwork rendered using Sharp. Exact RGB agreement was 96.80% for Home, 97.50% for Play and 97.36% for Extras. Over 99.8% of pixels on every tab were within two levels per channel. Remaining differences include edge smoothing, logo resampling and the live version number.
+- [PR 20](https://github.com/JohnJailbreak/OpenBowl/pull/20) merged as 026e947 with the same tree as 77.1. [Main 78.1](https://github.com/JohnJailbreak/OpenBowl/actions/runs/50471698446) reran the Swift checks, compiled the app and published the [unsigned IPA](https://github.com/JohnJailbreak/OpenBowl/releases/tag/build-78.1). Verified the bundle version, archive integrity and release SHA-256 `11354fbe748704dba0d34665dd4b8b32e5f9d05d7342bca648e3c0e464361345`.
+- No hardware test yet. The simulator checked the recognizer configuration and opened the practice field programmatically. Next, on a physical iPhone, try a quick tap on Export Debug Log and a 0.55-second hold. Confirm a hold opens the drills without also opening export.
 
 ### December 18, 2026 · Heisman 27 0.18.0 · Practice Field and live special teams · build 75.1 · bundle 20
 
