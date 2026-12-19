@@ -1400,6 +1400,20 @@ enum OfflineChecks {
             medians.append(median)
         }
         precondition(medians == medians.sorted(by:>))
+        var manual = [Int]()
+        for level in 0...3 {
+            var times = [Int]()
+            for formation in Playbook.formations.indices {
+                var p = PassingDrill(live:true,yard:32,contest:true,difficulty:3-level,scheme:0,formation:formation)
+                p.dress(offense:offense,defense:defense,cpuOffense:true,cpuDefense:false,difficulty:level)
+                p.select(2); p.snapCPU(run:false); p.control(Point(-45,0))
+                p.advance(10)
+                precondition(p.result == .sack && p.ticks > 60)
+                times.append(p.ticks)
+            }
+            manual.append(times.sorted()[5])
+        }
+        print("Held CPU quarterback against a manual inside rush, medians in ticks",manual)
         print("Kickoff cards, extended routes, stride and high catches passed. Held QB medians in ticks",medians)
     }
     static func checkCarrierAndCoverage() {
@@ -1582,7 +1596,35 @@ enum OfflineChecks {
         blitz.select(2); blitz.snapCPU(run:false,release:180); blitz.control(Point(-32,0))
         blitz.advance(0.8)
         precondition(blitz.centerMark == 2 && blitz.blocked(2) && blitz.phase == .aiming)
-        print("Practice interception, kneels, incompletion rebound and manual inside blitz passed")
+        let concept = PassingDrill.playNames.firstIndex(of:"Post wheel")!
+        for flip in [false,true] {
+            for formation in Playbook.formations.indices {
+                let wheel = PassingDrill(concept:concept,live:true,yard:32,contest:true,formation:formation,flipped:flip)
+                let route = wheel.routes[4]
+                precondition(route.name == "wheel" && route.points.count == 4)
+                var back = wheel.receivers[4]
+                for _ in 0..<155 { back.follow(route,acceleration:0.14) }
+                precondition(back.waypoint >= 3 && abs(back.pos.y-route.points[2].y) < 18)
+                for scheme in 0...4 {
+                    var short = PassingDrill(concept:concept,live:true,yard:78,contest:true,scheme:scheme,
+                                            formation:formation,flipped:flip,shortYardage:true)
+                    short.touchDown(.zero); short.drag(Point(-55,0))
+                    for i in 0..<2 {
+                        let r = short.assignments.primary[i]
+                        precondition(r >= 0 && short.coverage[i].pos.x-short.scrimmage <= 44)
+                    }
+                    short.advance(0.55)
+                    for i in 0..<2 {
+                        let r = short.assignments.primary[i]
+                        let gap = short.coverage[i].pos.x-short.receivers[r].pos.x
+                        precondition(gap < 75,"Outside cushion "+String(gap))
+                    }
+                }
+            }
+        }
+        let late = PlayContext(down:4,need:2,yard:78,quarter:2,seconds:40)
+        precondition(late.coverage(roll:0.999) != 4)
+        print("Practice interception, kneels, rebound, inside blitz, 20 wheels and 100 short-yardage shells passed")
     }
     static func main() throws {
         practiceChecks()
@@ -1627,6 +1669,14 @@ enum OfflineChecks {
                         precondition(snap.routes.count == 5 && snap.coverage.count == 7)
                         for route in snap.routes {
                             precondition(route.points.count >= 2)
+                            if yard == 50 {
+                                var receiver = Runner(route.points[0])
+                                for _ in 0..<900 {
+                                    receiver.follow(route,acceleration:0.14)
+                                    if receiver.waypoint == route.points.count { break }
+                                }
+                                precondition(receiver.waypoint == route.points.count,route.name+" in formation "+String(formation))
+                            }
                             precondition(route.points.allSatisfy { (100...2500).contains($0.x) && (72...408).contains($0.y) })
                         }
                         layouts += 1

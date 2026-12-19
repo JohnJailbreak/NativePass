@@ -785,7 +785,7 @@ extension Desk {
             text(Campus.team(teams[old]).name.uppercased(),box(16,33,448,30),16,gold)
             text(match.score[old] > prev[old] ? "SCORE  +\(match.score[old]-prev[old])":"GAME UPDATE",box(20,73,440,23),12)
             for (i,line) in match.log.prefix(4).enumerated() { text(line,box(20,104+CGFloat(i)*19,440,18),8,dim) }
-            key("CONTINUE",box(158,192,164,31),sand) { self.advance() }
+            continueArea { self.advance() }
             scoreBug(); return
         }
         if !cpu, let decision = match.kickChoice {
@@ -1059,7 +1059,7 @@ extension Desk {
 
     private func clockControl() {
         let side = defensive ? 1-match.side:match.side
-        guard !drill, !stopAtWhistle, clockButton == nil, humans[side], !match.ot,
+        guard fieldTest == nil, !drill, !stopAtWhistle, clockButton == nil, humans[side], !match.ot,
               match.stage == .scrimmage, !scene.result.returning, scene.result.interceptor == nil,
               match.timeouts[side] > 0, match.clock > scene.elapsed else { return }
         let b = UIButton(frame:box(leftward ? 384-clockInset:clockInset,48,96,32))
@@ -1811,7 +1811,7 @@ extension Desk {
             let debug = self.board.subviews.first { $0.accessibilityLabel == "Export Debug Log" }!
             precondition(debug.gestureRecognizers?.contains { $0 is UILongPressGestureRecognizer } == true)
             let savedTeams = self.teams, savedBall = self.match.ball
-            self.openFieldTests(); grab("85-practice")
+            self.openFieldTests(); grab("110-practice")
             for test in FieldTest.allCases {
                 tap(test.rawValue)
                 precondition(self.fieldTest == test && self.inGame)
@@ -2458,7 +2458,30 @@ extension Desk {
                     }
                 }
             }
-            self.checkNFL(tap,grab) { referenceScreens { returnScreens() } }
+            func practiceScreens(_ n: Int = 0) {
+                let tests: [FieldTest] = [.wheel,.short,.pick,.pat,.punt,.quarter,.bounce,.receive]
+                guard n < tests.count else {
+                    self.fieldTests(); tap("arrow.left")
+                    self.checkNFL(tap,grab) { referenceScreens { returnScreens() } }
+                    return
+                }
+                let test = tests[n]
+                self.runFieldTest(test)
+                if var kick = self.kickState {
+                    self.timer?.invalidate()
+                    kick.power = 53; kick.tap()
+                    for _ in 0..<32 { kick.tick() }
+                    precondition(kick.phase == .direction && kick.unit[11].x < kick.line+20)
+                    self.kickState = kick; self.scene.specialFrame(kick)
+                    self.kickView?.setNeedsDisplay()
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+(test == .bounce ? 0.55:0.28)) {
+                    grab(String(111+n)+"-"+test.rawValue.lowercased().replacingOccurrences(of:" ",with:"-"))
+                    practiceScreens(n+1)
+                }
+            }
+            self.openFieldTests()
+            practiceScreens()
             func kickoffChecks() {
                 self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
                 self.prefs.dynamicReplay = false; self.prefs.cameraZoom = false

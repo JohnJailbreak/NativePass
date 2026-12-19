@@ -19,6 +19,29 @@ extension DepthChart {
         if let chosen = chosenReturner { return chosen }
         return orderedSlots(["WR","RB","DB"],by:[2,3,1,0]).first.map { starters[$0] }
     }
+    // Reserve the returner before choosing jammers. An empty role uses
+    // generic ratings instead of putting a second copy of the PR on the field.
+    func puntUnit(receiving: Bool) -> [Athlete?] {
+        let pr = receiving ? puntReturner:nil
+        var used = Set<Int>()
+        func take(_ roles: [String],_ traits: [Int]) -> Athlete? {
+            let list = orderedSlots(roles,by:traits)
+            guard let slot = list.first(where: { !used.contains($0) && starters[$0].id != pr?.id }) else { return nil }
+            used.insert(slot)
+            return starters[slot]
+        }
+        func backer() -> Athlete? { take(["OLB","MLB","LB"],[1,2,0,3]) }
+        func corner() -> Athlete? { take(["DB"],[2,3,0,1]) }
+        if receiving {
+            func rush() -> Athlete? { take(["DL"],[2,3,1,0]) }
+            func safety() -> Athlete? { take(["S"],[2,0,3,1]) }
+            return [rush(),rush(),backer(),backer(),backer(),backer(),corner(),corner(),safety(),safety(),pr]
+        }
+        let leg = take(["P"],[0,1]) ?? take(["K"],[0,1])
+        func shield() -> Athlete? { take(["OL","DL"],[1,0,2,3]) }
+        return [leg,take(["TE"],[1,2]),backer(),take(["OL"],[0,1,2]),backer(),backer(),
+                corner(),corner(),shield(),shield(),shield()]
+    }
     private func orderedSlots(_ roles: [String],by traits: [Int]) -> [Int] {
         return starters.indices.filter { starterIndices[$0] != nil && roles.contains(starters[$0].position) }
             .sorted { a,b in
@@ -731,20 +754,21 @@ struct SpecialTeams {
         if dive > 0 { dive -= 1 }
     }
     mutating func assignKickers(_ team: DepthChart,_ receiving: DepthChart) {
-        let leg = team.starterIndices[23] == nil ? 22:23
-        let lineup = punt ? [leg,6,7,8,9,10,2,3,5,1,4,11,12,13,14,15,16,18,19,20,21,17]
-                          : [22,0,8,7,9,6,10,5,1,2,3,11,12,13,14,15,16,17,18,19,20,21]
-        for i in lineup.indices {
-            let pool = i < 11 ? team.starters:receiving.starters
-            let player = pool[lineup[i]]
-            force[i] = 0.84+0.032*Double(player.traits[1])
-            pace[i] = 0.078+0.0042*Double(player.traits[2])
+        let lineup: [Athlete?]
+        if punt {
+            lineup = team.puntUnit(receiving:false)+receiving.puntUnit(receiving:true)
+        } else {
+            let protection: [Athlete?] = [22,0,8,7,9,6,10,5,1,2,3].map { team.starters[$0] }
+            lineup = protection+(11...21).map { receiving.starters[$0] }
+        }
+        for (i,player) in lineup.enumerated() {
+            let traits = player?.traits ?? [5,5,5,5]
+            force[i] = 0.73+0.052*Double(traits[1])
+            pace[i] = 0.099*(0.78+0.044*Double(traits[2]))
         }
         guard punt else { return }
-        let runners = team.starters.filter { ["DB","S","WR"].contains($0.position) }
-            .sorted { $0.traits[2] > $1.traits[2] }
-        for i in 0..<3 {
-            specialistSpeed[i] *= 0.78+0.044*Double(runners[i].traits[2])
+        for (i,slot) in [6,7,10].enumerated() {
+            specialistSpeed[i] *= 0.78+0.044*Double(lineup[slot]?.traits[2] ?? 5)
         }
         let best = receiving.puntReturner?.traits[2] ?? 5
         returnSpeed = 2.5*(0.78+0.044*Double(best))
@@ -961,7 +985,8 @@ struct SpecialTeams {
             let left = Double(max(1,hangTicks-flightAge+1))
             let delta = landing-unit[21]
             let stride = max(delta.length/left,min(returnSpeed*0.76,delta.length*0.08))
-            unit[21] = unit[21]+delta.unit*min(stride,delta.length)
+            speed[21] = delta.unit*min(stride,delta.length)
+            unit[21] = unit[21]+speed[21]
         }
         let positions = unit
         for i in 0..<last {
