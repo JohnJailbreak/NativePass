@@ -39,7 +39,7 @@ enum FieldType {
 
 // The picker uses a 480 x 270 menu surface with nearest-neighbor sampling.
 // Render from team data on each visit. Touch regions use the same geometry.
-private enum TeamCardArt {
+enum TeamCardArt {
     static let background = 0x05326e
     private static func png(_ data: String) -> UIImage {
         UIImage(data:Data(base64Encoded:data)!)!
@@ -182,8 +182,8 @@ private enum TeamCardArt {
 }
 
 extension Desk {
-    func teamGrid(_ members: [School],title: String,conference: String,page: Int = 0,
-                  current: Int? = nil,change: @escaping ()->Void,back: @escaping ()->Void,
+    func teamGrid(_ members: [School],title: String,conference: String?,page: Int = 0,
+                  current: Int? = nil,back: @escaping ()->Void,
                   done: @escaping (Int)->Void) {
         screen(TeamCardArt.background)
         let shown = Array(members.dropFirst(page*16).prefix(16))
@@ -192,7 +192,8 @@ extension Desk {
         // frame spans 390 of 393 points vertically, centered in the viewport.
         // The layer's contentScaleFactor can be 1 even on a Retina screen.
         let n: CGFloat = 91
-        let fit: CGFloat = 390.0/393.0
+        let fit = MenuCanvas.Layout.teamFit
+        let firstRow = conference == nil ? 55:75
         func fitted(_ rect: CGRect) -> CGRect {
             box(240+(rect.minX-240)*fit,135+(rect.minY-135)*fit,rect.width*fit,rect.height*fit)
         }
@@ -218,14 +219,16 @@ extension Desk {
             rgba(TeamCardArt.background).setFill()
             cg.fill(box(0,0,480,270))
             TeamCardArt.heading(title)
-            TeamCardArt.plate(group,0xb59e65)
-            TeamCardArt.label(conference,CGPoint(x:242.5,y:49),width:96)
+            if let conference {
+                TeamCardArt.plate(group,0xb59e65)
+                TeamCardArt.label(conference,CGPoint(x:242.5,y:49),width:96)
+            }
             TeamCardArt.plate(arrow,TeamCardArt.background)
             TeamCardArt.arrow.draw(in:box(9.5,232,32,32))
             for (i,team) in shown.enumerated() {
                 let count = min(4,shown.count-4*(i/4))
                 let x = 25+55*(4-count)+110*(i%4)
-                let rect = box(CGFloat(x),CGFloat(75+38*(i/4)),106,34)
+                let rect = box(CGFloat(x),CGFloat(firstRow+38*(i/4)),106,34)
                 let name = NFL.clubs[team.id]?.team.team ?? team.name
                 let rating = TeamCardArt.ratings(team)
                 TeamCardArt.draw(team,name:name,mark:mark(team.id),rect:rect,rating:rating)
@@ -250,20 +253,26 @@ extension Desk {
                 if min(bytes[i],bytes[i+1],bytes[i+2]) > 240 { letters += 1 }
             }
         }
-        precondition(goldPixels > 5500 && letters > 50,"Missing conference plate or title")
+        if conference != nil {
+            precondition(goldPixels > 5500 && letters > 50,"Missing conference plate or title")
+        } else {
+            precondition(goldPixels < 100,"Unexpected conference plate on the NFL grid")
+        }
         #endif
         let surface = UIImageView(image:art)
         surface.frame = fitted(board.bounds)
         surface.layer.magnificationFilter = .nearest
         surface.layer.minificationFilter = .nearest
         board.insertSubview(surface,at:0)
-        let tab = button(conference,group,change)
-        tab.accessibilityHint = "Change conference"
+        if let conference {
+            let tab = button(conference,group,back)
+            tab.accessibilityHint = "Change conference"
+        }
         _ = button("arrow.left",arrow,back)
         if shown.isEmpty { text("NO SCHOOLS FOUND",box(40,105,400,30)) }
         func show(_ index: Int) {
             self.teamGrid(members,title:title,conference:conference,page:index,current:current,
-                          change:change,back:back,done:done)
+                          back:back,done:done)
         }
         if members.count > 16 {
             if page > 0 { key("PREV",box(80,232,85,28)) { show(page-1) } }
@@ -398,16 +407,16 @@ extension Desk {
         c.key("NEXT",box(300,230,80,29)) { self.guide((page+1)%topics.count,back) }
     }
     func credits() {
-        let c = menuPage("CREDITS") { self.home(self.activeTab) }
-        c.outline("HEISMAN 27",box(22,45,436,68))
-        c.label("OPENBOWL",240,60,14)
-        c.label("BY @JOHNJAILBREAK",240,88,9,MenuCanvas.yellow)
-        c.outline("ACKNOWLEDGMENTS",box(22,134,436,76))
-        c.label("OWEN C · KEE WHI · TFM AND JJ",240,147)
-        c.label("FIELD AND COMMUNITY ROSTER TEAMS",240,163)
-        c.label("NEW STAR GAMES · SIMON READ · @PIXELNFL",240,179)
-        c.label("HEATLEY BROS · FIVE ACES PUBLISHING · JOHN HOLDEN",240,195)
-        c.label("HEISMAN 27 · \(GameDiagnostics.version)",240,244,8,MenuCanvas.secondary)
+        let c = menuPage { self.home(self.activeTab) }
+        c.isAccessibilityElement = true
+        c.accessibilityLabel = "Credits, John Jailbreak"
+        c.art { p in
+            p.step(box(42,90,396,90),white)
+            p.step(box(44,92,392,86),MenuCanvas.navy)
+            p.rect(box(189,84,102,13),MenuCanvas.navy)
+            p.label("CREDITS",240,86,10)
+            p.label("JOHN JAILBREAK",240,128,21,MenuCanvas.yellow)
+        }
     }
     func trophies() {
         let c = menuPage("TROPHY ROOM") { self.home(3) }
@@ -616,7 +625,7 @@ extension Desk {
                 let members = all.filter { hs ? $0.state == g:$0.conference == g }
                 let groups = { self.pick(hs,title,level:level,back:back,done:done) }
                 if hs { self.highSchoolList(members,g,0,back:groups,done:done) }
-                else { self.teamGrid(members,title:title,conference:g,change:groups,back:groups,done:done) }
+                else { self.teamGrid(members,title:title,conference:g,back:groups,done:done) }
             }
         }
         key("SEARCH ALL",box(155,232,163,28)) {
@@ -630,7 +639,7 @@ extension Desk {
                 if hs { self.highSchoolList(found,"SEARCH",0,back:groups,done:done) }
                 else {
                     self.teamGrid(found.sorted { $0.name < $1.name },title:title,conference:"SEARCH",
-                                  change:groups,back:groups,done:done)
+                                  back:groups,done:done)
                 }
             })
             self.present(a,animated:true)

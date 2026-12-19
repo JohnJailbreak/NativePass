@@ -1,5 +1,13 @@
 # Heisman 27 release notes
 
+## 0.20.0
+
+### Pick an NFL conference or a practice build
+
+- In NFL Exhibition, tap **Change Team** for either side, choose **AFC** or **NFC**, then pick from a centered grid of 16 teams. Use the back arrow to switch conferences.
+- Hold **Extras → Export Debug Log** and choose **Build 75.1** to play the 13 drills introduced in v0.18.0. Builds without new drills are gray. A quick tap still opens the log.
+- **Credits** on Home and Play opens a single framed John Jailbreak credit.
+
 ## 0.19.0
 
 ### A new look for the main menu

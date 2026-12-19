@@ -6,15 +6,26 @@ import CoreText
 final class MenuCanvas: UIView {
     static let navy = 0x0b3069, secondary = 0x969aa2, yellow = 0xffd84a
     static let holdDuration: TimeInterval = 0.55
-    static func scale(_ size: CGSize) -> CGFloat { min(size.width/508, size.height/292.5) }
+    enum Layout {
+        case menu, teamPicker
+        static let teamFit: CGFloat = 390.0/393.0
+        func scale(_ size: CGSize) -> CGFloat {
+            switch self {
+            case .menu: return min(size.width/508,size.height/292.5)
+            case .teamPicker: return min(size.width/480,size.height/270)*Self.teamFit
+            }
+        }
+    }
 
     let base: Int
+    let layout: Layout
     private let controls: Overlay
     private var layers: [(MenuInk) -> Void] = []
     var toast: String? { didSet { setNeedsDisplay() } }
 
-    init(_ board: Overlay, bounds: CGRect, base: Int) {
+    init(_ board: Overlay, bounds: CGRect, base: Int, layout: Layout) {
         self.base = base
+        self.layout = layout
         controls = board
         super.init(frame:bounds)
         isUserInteractionEnabled = false
@@ -28,7 +39,7 @@ final class MenuCanvas: UIView {
         render(in:UIGraphicsGetCurrentContext()!, size:bounds.size)
     }
     func render(in context: CGContext, size: CGSize) {
-        let s = Self.scale(size)
+        let s = layout.scale(size)
         context.saveGState()
         context.setFillColor(rgba(base).cgColor)
         context.fill(CGRect(origin:.zero,size:size))

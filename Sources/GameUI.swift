@@ -372,23 +372,61 @@ enum FieldTest: String, CaseIterable {
     }
 }
 
+struct PracticeBuild {
+    let number: String
+    let version: String
+    let drills: [FieldTest]
+
+    // Group drills by the release that introduced them.
+    static let releases = [
+        PracticeBuild(number:"78.1",version:"0.19.0",drills:[]),
+        PracticeBuild(number:"75.1",version:"0.18.0",drills:[
+            .wheel,.short,.pass,.blitz,.pick,.bounce,.pat,.fieldGoal,.punt,.returnPunt,.qb,.receive,.quarter
+        ]),
+        PracticeBuild(number:"67.1",version:"0.17.0",drills:[]),
+        PracticeBuild(number:"62.1",version:"0.16.0",drills:[]),
+        PracticeBuild(number:"59.1",version:"0.15.0",drills:[])
+    ]
+}
+
 extension Desk {
     @objc func holdForPractice(_ press: UILongPressGestureRecognizer) {
         guard press.state == .began, press.view?.superview === board else { return }
         openFieldTests()
     }
 
-    // Preserve an unsaved exhibition setup too. No practice transition
-    // should enter advance(), resolve a drive, or write a program slot.
     func openFieldTests() {
-        guard restoreField == nil else { return }
+        guard practiceSession == nil else { return }
+        let c = menuPage("PRACTICE FIELD",topBack:true) { self.home(3) }
+        c.label("SELECT BUILD",240,47,8,0xafc5dd)
+        let releases = PracticeBuild.releases
+        for (i,build) in releases.enumerated() {
+            let x = i == releases.count-1 && i%2 == 0 ? 138:29+(i%2)*218
+            let rect = box(CGFloat(x),CGFloat(68+(i/2)*62),204,51)
+            let enabled = !build.drills.isEmpty
+            let title = "BUILD " + build.number
+            let count = enabled ? "\(build.drills.count) DRILLS":"NO NEW DRILLS"
+            let subtitle = "V\(build.version) · \(count)"
+            let open: (() -> Void)? = enabled ? { self.startPractice(build) }:nil
+            let button = c.tile(title,rect,art:{ p in
+                p.label(title,102,10.5,10,enabled ? white:0x979797)
+                p.label(subtitle,102,31.5,8,enabled ? MenuCanvas.yellow:0x979797)
+            },action:open)
+            button.accessibilityValue = subtitle
+        }
+    }
+
+    // Enter practice only after a playable build is chosen. Keep the
+    // unsaved exhibition setup intact while browsing the build list.
+    private func startPractice(_ build: PracticeBuild) {
+        guard practiceSession == nil, !build.drills.isEmpty else { return }
         let setup = (match,teams,kits,humans,rosters,stadiumID,ballKind)
         let play = (concept,calls,coverage,disguise,defensive,passed,stopAtWhistle)
-        restoreField = { [weak self] in
+        practiceSession = (build,{ [weak self] in
             guard let self else { return }
             (self.match,self.teams,self.kits,self.humans,self.rosters,self.stadiumID,self.ballKind) = setup
             (self.concept,self.calls,self.coverage,self.disguise,self.defensive,self.passed,self.stopAtWhistle) = play
-        }
+        })
         teams = [141,35]; kits = [1,0]; stadiumID = 1; ballKind = 0
         rosters = teams.map { Campus.roster($0) }
         linked = false; drill = false
@@ -397,13 +435,16 @@ extension Desk {
         fieldTests()
     }
     func fieldTests() {
+        guard let build = practiceSession?.build else { return }
         fieldTest = nil; kickState = nil; resumeMessage = nil
         scene.home()
         let c = menuPage("PRACTICE FIELD",topBack:true) {
-            self.restoreField?(); self.restoreField = nil
-            self.home(3)
+            self.practiceSession?.restore()
+            self.practiceSession = nil
+            self.openFieldTests()
         }
-        for (index,test) in FieldTest.allCases.enumerated() {
+        c.label("BUILD \(build.number) · \(build.drills.count) DRILLS",240,31,8,0xafc5dd)
+        for (index,test) in build.drills.enumerated() {
             let col = CGFloat(index%3), row = CGFloat(index/3)
             let x = 15+col*152, y = 52+row*41
             let button = c.key(test.rawValue,box(x,y,146,34),test == .quarter ? sand:nil,9) {
@@ -425,7 +466,7 @@ extension Desk {
         text(test.hint,box(4,1,300,16),8,white,hint)
     }
     func runFieldTest(_ test: FieldTest) {
-        guard restoreField != nil else { return }
+        guard practiceSession?.build.drills.contains(test) == true else { return }
         fieldTest = test; kickState = nil; resumeMessage = nil
         timer?.invalidate(); timer = nil
         match = Match(minutes:2,receive:0)
@@ -1820,7 +1861,7 @@ extension Desk {
             func captureMenu(_ name: String) {
                 guard let canvas = self.menuCanvas else { fatalError("Expected a menu") }
                 self.view.layoutIfNeeded()
-                let scale = MenuCanvas.scale(self.view.bounds.size)
+                let scale = canvas.layout.scale(self.view.bounds.size)
                 precondition(abs(self.board.transform.a-scale) < 0.001)
                 let size = CGSize(width:2048,height:946)
                 let f = UIGraphicsImageRendererFormat()
@@ -1849,12 +1890,18 @@ extension Desk {
             checkMenuButton("Mascot Mashup unavailable",box(362,140,104,84),false)
             checkMenuButton("Play Exhibition",box(362,48,104,84),true)
             checkMenuButton("SLOT 1 ▸ SWITCH",box(44,190,166,26),true)
+            tap("CREDITS")
+            precondition(self.menuCanvas?.accessibilityLabel == "Credits, John Jailbreak")
+            captureMenu("140-credits-frame")
+            tap("arrow.left")
+            precondition(self.activeTab == 0)
             tap("SLOT 1 ▸ SWITCH"); grab("131-slots"); tap("arrow.left")
             tap("PLAY"); grab("132-play-phone"); captureMenu("133-play")
             checkMenuButton("Mascot Mashup unavailable",box(244,162,222,62),false)
             checkMenuButton("PRACTICE",box(58,232,100,30),true)
             tap("PRACTICE"); grab("134-passing"); tap("arrow.left")
             tap("CREDITS"); grab("135-credits"); tap("arrow.left")
+            precondition(self.activeTab == 1)
             tap("EXTRAS"); grab("69-extras"); captureMenu("136-extras")
             tap("HOW TO PLAY"); tap("NEXT"); tap("PREV"); tap("arrow.left")
             tap("SAVES & BACKUPS"); tap("CAREER"); grab("137-backups"); tap("arrow.left")
@@ -1869,7 +1916,22 @@ extension Desk {
             self.slots[0] = slot
             self.home(3)
             let savedTeams = self.teams, savedBall = self.match.ball
-            self.openFieldTests(); grab("110-practice")
+            self.openFieldTests()
+            grab("141-builds-phone")
+            captureMenu("142-builds")
+            precondition(self.practiceSession == nil && self.teams == savedTeams)
+            precondition(PracticeBuild.releases.flatMap { $0.drills } == FieldTest.allCases)
+            checkMenuButton("BUILD 78.1",box(29,68,204,51),false)
+            checkMenuButton("BUILD 75.1",box(247,68,204,51),true)
+            checkMenuButton("BUILD 67.1",box(29,130,204,51),false)
+            checkMenuButton("BUILD 62.1",box(247,130,204,51),false)
+            checkMenuButton("BUILD 59.1",box(138,192,204,51),false)
+            tap("arrow.left")
+            checkMenuButton("Export Debug Log",box(14,140,222,84),true)
+            self.openFieldTests()
+            tap("BUILD 75.1")
+            grab("110-practice")
+            captureMenu("143-drills")
             let choices = self.board.subviews.compactMap { $0 as? UIButton }
             for (i,b) in choices.enumerated() {
                 precondition(choices.prefix(i).allSatisfy { !$0.frame.intersects(b.frame) })
@@ -1890,7 +1952,9 @@ extension Desk {
                 precondition(self.fieldTest == nil && self.kickState == nil)
             }
             tap("arrow.left")
-            precondition(self.restoreField == nil && self.teams == savedTeams && self.match.ball == savedBall)
+            precondition(self.practiceSession == nil && self.teams == savedTeams && self.match.ball == savedBall)
+            checkMenuButton("BUILD 75.1",box(247,68,204,51),true)
+            tap("arrow.left")
             tap("Export Debug Log"); grab("70-debug-log")
             let cancelled = try! self.prepareDebugLog(), cancelledFile = self.logFile!
             precondition(FileManager.default.fileExists(atPath:cancelledFile.path))
@@ -2527,7 +2591,7 @@ extension Desk {
             func practiceScreens(_ n: Int = 0) {
                 let tests: [FieldTest] = [.wheel,.short,.pick,.pat,.punt,.quarter,.bounce,.receive]
                 guard n < tests.count else {
-                    self.fieldTests(); tap("arrow.left")
+                    self.fieldTests(); tap("arrow.left"); tap("arrow.left")
                     self.checkNFL(tap,grab) { referenceScreens { returnScreens() } }
                     return
                 }
@@ -2547,6 +2611,7 @@ extension Desk {
                 }
             }
             self.openFieldTests()
+            tap("BUILD 75.1")
             practiceScreens()
             func kickoffChecks() {
                 self.exhibition(true); self.prefs.weather = 2; self.prefs.replay = true
